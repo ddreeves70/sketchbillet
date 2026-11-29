@@ -16,6 +16,7 @@ These pages describe how SketchBillet is designed: what it will do, how the code
 | [View options](view-options.md) | One shared service for what the viewer shows (grid, axes, and later more): options declared as data, one View menu and panel, and different values per pane when you ask for them |
 | [Copying and grouping steps](copy-and-group.md) | Duplicate, copy and paste, turning steps off together, folders in the feature tree and a Move step (built, pulled forward after Phase 0); linked copies (built in Phase 2), and groups that move together with Phase 4's assemblies |
 | [Assemblies](assemblies.md) | Phase 4's plan: parts inside an assembly or linked to their own files, components, Fusion-style joints placed exactly along chains, overlaps, exploded views, the parts list and the file layout |
+| [Drawings](drawings.md) | Phase 4's plan for drawings: projected views with hidden lines, drawing documents linked to their design, PDF and DXF, dimensions that follow the model, sections, and assembly drawings with a parts list |
 | [Naming faces and edges](naming.md) | Phase 2's topological naming (built): faces named from history, edges and vertices from their faces, references with a signature, and finding them again without guessing |
 | [UI screens](ui-screens.md) | Mockups of the main window, split views, two monitors and the Plugin manager, with a numbered breakdown of each |
 | [Design model](design-model.md) | The module map, the core domain classes, key C++ interfaces, the `.sb` file format, regeneration and naming |

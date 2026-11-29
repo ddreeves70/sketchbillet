@@ -28,7 +28,7 @@ This page covers what the student gets, in the order it gets built:
 | 4. Placing parts along chains | Exact, instant placement from joint to joint, smooth enough to drag | Built |
 | 5. In the app | The assembly tree, inserting parts, joining, dragging, editing a part | Built |
 | 6. Checks | Parts that overlap, the whole assembly's mass and balance point, measuring between parts | Built |
-| 7. Exploded views | Parts pulled apart to show how they fit, for pictures and drawings | Built (drawing views come with drawings) |
+| 7. Exploded views | Parts pulled apart to show how they fit, for pictures and drawings | Built (drawing views come with [drawings](drawings.md#7-assembly-drawings)) |
 | 8. Parts list | How many of each part, with material and mass, for printing and drawings | Built: the list, CSV, 3MF and STEP export, in the app and the command line |
 | 9. Parts from bodies | A part with several bodies turned into an assembly (copy-and-group's "groups that move together") | Built: reference bodies, then Make Parts from Bodies |
 | 10. Guides | The user's guide for each piece, and two tutorials | Built: tutorials 10 (toy car) and 11 (hinged box) |
