@@ -3,6 +3,7 @@
 sb_add_library(sb_kernel_occt
   SOURCES
     OcctKernel.cpp
+    Project.cpp
   DEPS
     sb::kernel
   PRIVATE_DEPS

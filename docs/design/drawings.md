@@ -61,38 +61,53 @@ A view is the model's edges seen straight on from one direction, flattened onto
 the paper, with the ones behind something marked hidden. That's **hidden-line
 removal**, and OCCT does it:
 
-- `HLRBRep_Algo` finds exact visible and hidden edges, and `HLRBRep_HLRToShape`
-  hands them back sorted: sharp edges, smooth edges (where two faces meet
-  without a corner, usually not drawn), and **outlines** (the edge of a
-  cylinder seen from the side, which isn't an edge of the model at all).
+- `HLRBRep_Algo` finds exact visible and hidden edges, and which are sharp
+  edges, smooth edges (where two faces meet without a corner, usually not
+  drawn), and **outlines** (the edge of a cylinder seen from the side, which
+  isn't an edge of the model at all).
 - `HLRBRep_PolyAlgo` does the same on the triangles of a mesh: faster, and close
-  enough for a big assembly, but each curve becomes short straight lines.
+  enough for a big assembly, but each curve becomes short straight lines. It
+  comes with assembly drawings (step 7), if the exact method is too slow for
+  them.
 
 It lives behind a new kernel operation, so nothing outside `sb_kernel_occt`
-mentions OCCT:
+mentions OCCT (built in step 1, in `sb/kernel/Projection.h`):
 
 ```cpp
-/// One view's lines (mm, on the paper at 1:1, x to the right and y up).
-struct ProjectedView {
-    std::vector<Curve2> visible;   ///< Thick lines.
-    std::vector<Curve2> hidden;    ///< Dashed lines.
-    std::vector<Curve2> outlines;  ///< Edges of round faces seen side-on, drawn as visible.
+/// One line in a view: a line, an arc, a circle or a polyline (mm, on the paper at 1:1).
+struct ViewLine {
+    Curve2 curve;    ///< Line2, Arc2, Circle2 or Polyline2.
+    LineKind kind;   ///< Sharp, Outline (a round face seen side-on) or Smooth.
+    int edge = -1;   ///< The model edge it lies along, or -1 for an outline.
 };
-virtual OpResult<ProjectedView> project(const ShapeHandle& shape, const ViewDirection& look,
-                                        const ProjectOptions& options) const = 0;
+/// One view's lines, x to the right and y up, the model's 0, 0, 0 at 0, 0.
+struct ProjectedView {
+    std::vector<ViewLine> visible;  ///< Thick lines.
+    std::vector<ViewLine> hidden;   ///< Dashed lines.
+    Diagnostics issues;
+};
+virtual ProjectedView project(const ShapeHandle& shape, const ViewDirection& look,
+                              const ProjectOptions& options) const = 0;
 ```
 
-- A `Curve2` is a line, a circle, an arc, or (for anything else) a polyline,
-  each with the model edge it came from when there is one, so a dimension can
-  find it.
+- Each line keeps the model edge it came from, so a dimension can find it. HLR
+  cuts some edges in two (a hole's rim, where its sides are seen side-on); the
+  pieces are found by the curve they lie along. An outline has no edge, and is
+  visible or hidden like any other line (a hole's sides seen through the block
+  are dashed).
 - Lines and circles stay exact, so a DXF for a laser cutter has real circles,
-  not hundreds of tiny lines.
-- `ProjectOptions` says whether to find hidden lines (off is much faster) and
-  whether to use the exact or the mesh method; the exact one is the default for
-  parts, and assemblies over a size the app picks use the mesh one.
+  not hundreds of tiny lines. A circle seen at an angle is short straight lines,
+  within `ProjectOptions::tolerance` (0.01 mm) of it, joined into one polyline.
+- A hidden line along a visible one is left out, as on a drawing (a box's back
+  edges, behind its front ones), and so is a second line along the same place.
+  Pieces of one edge that meet are joined again.
+- A cylinder's seam is drawn only where it's seen side-on, as part of the
+  outline.
+- `ProjectOptions` says whether to give hidden lines and smooth edges.
 - The result depends only on the shape and the direction, so a view is cached by
   its shape's id and worked out again only when the model changes. It's
-  deterministic, like every kernel operation, and gets a corpus case.
+  deterministic, like every kernel operation, and has corpus cases
+  (`project-block-hole`, `project-cylinder`).
 
 ## 2. Drawings in the design
 
@@ -348,7 +363,7 @@ as before.
 Each step is one or a few pull requests, with tests and guides as it goes:
 
 1. **Projected lines:** `IKernel::project()`, with property tests and a corpus
-   case. Plugin API bump.
+   case. Plugin API bump. (Done.)
 2. **Sheets in the design** from the command line: base and projected views,
    the title block, scales, the projection from the computer's country; schema 3.
 3. **PDF and DXF** from the command line, with outside checkers in the tests.

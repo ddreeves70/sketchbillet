@@ -2,6 +2,8 @@
 #include "sb/kernel/MeshTools.h"
 #include "sb/kernel_occt/OcctShape.h"
 
+#include "Project.h"
+
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Common.hxx>
@@ -1351,6 +1353,17 @@ public:
             if (!doc.IsNull()) app->Close(doc);
             return {error("export.failed", "The file could not be exported.", describe(e))};
         }
+    }
+
+    ProjectedView project(const ShapeHandle& h, const ViewDirection& look,
+                          const ProjectOptions& options) const override {
+        const TopoDS_Shape* s = unwrap(h);
+        if (!s) {
+            ProjectedView out;
+            out.issues.push_back(error("project.input", "There is no body to draw a view of."));
+            return out;
+        }
+        return occt::project(*s, look, options);
     }
 
     Closest distance(const ElementOf& a, const ElementOf& b) const override {

@@ -87,6 +87,12 @@ public:
     Diagnostics exportStepAssembly(const kernel::StepAssembly&, const std::filesystem::path&) const override {
         return {{"fake.export", Severity::Error, "The fake kernel doesn't write files.", {}}};
     }
+    kernel::ProjectedView project(const kernel::ShapeHandle&, const kernel::ViewDirection&,
+                                  const kernel::ProjectOptions&) const override {
+        kernel::ProjectedView out;
+        out.issues.push_back({"fake.project", Severity::Error, "The fake kernel doesn't draw views.", {}});
+        return out;
+    }
     kernel::Closest distance(const kernel::ElementOf&, const kernel::ElementOf&) const override {
         kernel::Closest out;
         out.issues.push_back({"fake.distance", Severity::Error, "The fake kernel doesn't measure.", {}});

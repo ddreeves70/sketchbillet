@@ -64,6 +64,14 @@ deterministic).
   `{"point": ...}`, found by where its middle is (within 1e-6 mm), like fillet
   edges. They're recorded as `distances` in `expect`, in the same order, and
   checked with the `length` tolerance.
+- **`views`:** optional drawing views of the result (IKernel::project()): a list of
+  `{"look": [x, y, z], "up": [x, y, z]}`, the way the view looks and which way is up
+  on the paper (default z), with `"smooth": true` to add smooth edges. Each is
+  recorded in `expect` as `views`, in the same order: for its `visible` and its
+  `hidden` lines, how many are `lines`, `arcs`, `circles` and `polylines` (checked
+  exactly) and their `length` in all (mm), and the `size` of the box around them on
+  the paper (mm), both checked with the `length` tolerance. Work these out by hand:
+  a box's front view is its width and height, a hole seen side-on two hidden lines.
 - **`expect`:** only the keys present are checked. Use `"error": "<code>"` for cases that
   must fail with a specific diagnostic.
 - **`tolerance`:** optional. `relative` applies to volume and area, `length` (mm) to bounds.
