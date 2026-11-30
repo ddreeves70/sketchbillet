@@ -166,7 +166,7 @@ int exportDrawing(const model::Document& doc, const model::RebuildReport& report
                      sheetName.c_str(), names.c_str());
         return 1;
     }
-    if (!pdf) which.resize(1);  // a DXF holds one sheet
+    if (!pdf && which.size() > 1) which.erase(which.begin() + 1, which.end());  // a DXF holds one sheet
 
     std::vector<model::DrawnSheet> drawn;
     for (const auto* s : which) {
