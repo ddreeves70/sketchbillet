@@ -428,11 +428,23 @@ In Exploded 1:
 ## Drawing sheets
 
 `--sheets` lists the design's drawing sheets (see
-[`drawing.add_sheet`](commands.md#drawingadd_sheet)): the projection they all
-use, then each sheet's paper and scale, its title block as it will show (a line
-left empty is filled in from the design, `-` if there's nothing to fill it
-with), and each view: the side it looks at, the view it's made from, and where
-it is on the sheet, in mm from the bottom left corner.
+[`drawing.add_sheet`](commands.md#drawingadd_sheet)) as they're drawn: the
+projection they all use, then each sheet's paper and scale (and whether it was
+picked by itself), its title block as it will show (a line left empty is filled
+in from the design, `-` if there's nothing to fill it with), and each view:
+
+- the side it looks at, and the view it's made from;
+- where its middle is on the sheet, in mm from the bottom left corner, and
+  whether it was placed by itself;
+- how wide and tall it is on the sheet (mm), and how many lines it has, and how
+  many of them are hidden (dashed).
+
+A scale picked by itself is the largest of 5:1, 2:1, 1:1, 1:2, 1:5, 1:10, 1:20,
+1:50 and 1:100 at which the views placed by themselves fit inside the sheet's
+10 mm border, above its title block (140 by 32 mm, in the bottom right
+corner), 20 mm apart and 20 mm from the edges. Each view made from another goes
+beside it, above it or below it, as the projection says, lined up with it. If
+they don't fit even at 1:100, a warning says so.
 
 <!-- cli-example -->
 ```console
@@ -445,7 +457,7 @@ Plate: 1 step
   Box1         ok  volume 7200.00 mm^3  mass 8.93 g (PLA)
 Drawings, first-angle projection: Sheet 1 (3 views)
 wrote Plate.sb
-$ sketchbillet_cli run --open Plate.sb --save Plate.sb drawing.add_view side=iso at=230,150 scale=1:2
+$ sketchbillet_cli run --open Plate.sb --save Plate.sb drawing.add_view side=iso at=230,90 scale=1:2
 Plate: 1 step
   Box1         ok  volume 7200.00 mm^3  mass 8.93 g (PLA)
 Drawings, first-angle projection: Sheet 1 (4 views)
@@ -454,12 +466,12 @@ $ sketchbillet_cli open Plate.sb --sheets
 Plate: 1 step
   Box1         ok  volume 7200.00 mm^3  mass 8.93 g (PLA)
 Drawings, first-angle projection:
-  Sheet 1: a4 landscape, 297 x 210 mm, scale picked by itself
+  Sheet 1: a4 landscape, 297 x 210 mm, scale 2:1 (picked by itself)
     title block: Plate, PLA, drawn by -, class -, teacher -, date 2026-11-30
-    Front      front, placed by itself
-    Top        top, from Front, placed by itself
-    Left       left, from Front, placed by itself
-    Iso        iso, scale 1:2, at 230, 150 mm
+    Front      front, at 108.5, 161 mm (placed by itself), 120 x 8 mm, 4 lines, 0 hidden
+    Top        top, from Front, at 108.5, 107 mm (placed by itself), 120 x 60 mm, 4 lines, 0 hidden
+    Left       left, from Front, at 218.5, 161 mm (placed by itself), 60 x 8 mm, 4 lines, 0 hidden
+    Iso        iso, scale 1:2, at 230, 90 mm, 31.82 x 20 mm, 9 lines, 3 hidden
 ```
 
 ## Files that can't be opened

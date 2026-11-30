@@ -374,7 +374,8 @@ Each step is one or a few pull requests, with tests and guides as it goes:
    2. Drawing them: each view's lines placed on the sheet, the scale picked,
       views placed around the ones they're made from, and what `open --sheets`
       shows of them. A design with several bodies is drawn as one, so one body
-      hides another (`project()` takes several shapes).
+      hides another (`project()` takes several shapes); an assembly is drawn
+      as its parts where they're placed. (Done: `model::drawSheet()`.)
 3. **PDF and DXF** from the command line, with outside checkers in the tests.
 4. **The drawing tab** in the app: the sheet, placing and dragging views,
    printing and exporting.

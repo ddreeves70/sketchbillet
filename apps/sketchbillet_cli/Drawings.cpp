@@ -1,5 +1,7 @@
 #include "Drawings.h"
 
+#include "sb/model/DrawingLayout.h"
+
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -31,10 +33,14 @@ std::string region() {
     return {};
 }
 
+// A length on the sheet: to 0.01 mm, without zeros at the end (12.5, not 12.50).
 std::string mm(double v) {
     char text[32];
-    std::snprintf(text, sizeof text, "%g", v);
-    return text;
+    std::snprintf(text, sizeof text, "%.2f", v);
+    std::string out = text;
+    while (out.back() == '0') out.pop_back();
+    if (out.back() == '.') out.pop_back();
+    return out == "-0" ? "0" : out;
 }
 
 std::string plural(std::size_t n, const char* one, const char* many) {
@@ -57,7 +63,7 @@ void printDrawingsLine(const model::Document& doc) {
     std::printf("Drawings, %s-angle projection: %s\n", model::projectionName(*d.projection), sheets.c_str());
 }
 
-void printSheets(const model::Document& doc, const model::RebuildReport& report) {
+void printSheets(const model::Document& doc, const model::RebuildReport& report, kernel::IKernel& kernel) {
     const auto& d = doc.drawings();
     if (d.empty()) {
         std::printf("%s has no drawing sheets. Add one with drawing.add_sheet.\n", doc.name().c_str());
@@ -65,28 +71,33 @@ void printSheets(const model::Document& doc, const model::RebuildReport& report)
     }
     std::printf("Drawings, %s-angle projection:\n", model::projectionName(*d.projection));
     for (const auto& s : d.sheets) {
-        const auto size = model::sheetSize(s);
-        std::printf("  %s: %s %s, %s x %s mm, scale %s\n", s.name.c_str(), model::paperName(s.paper),
-                    s.portrait ? "portrait" : "landscape", mm(size.x).c_str(), mm(size.y).c_str(),
-                    s.scale ? model::scaleText(*s.scale).c_str() : "picked by itself");
-        std::vector<std::string> materials;
-        for (const auto& body : report.bodies()) materials.push_back(doc.materialOf(body).name);
-        const auto t = model::titleShown(doc, materials, s.title);
+        const auto drawn = model::drawSheet(doc, report, kernel, s);
+        std::printf("  %s: %s %s, %s x %s mm, scale %s%s\n", s.name.c_str(), model::paperName(s.paper),
+                    s.portrait ? "portrait" : "landscape", mm(drawn.size.x).c_str(), mm(drawn.size.y).c_str(),
+                    model::scaleText(drawn.scale).c_str(), drawn.scalePicked ? " (picked by itself)" : "");
+        const auto& t = drawn.title;
         const auto line = [](const std::string& text) { return text.empty() ? std::string("-") : text; };
         std::printf("    title block: %s, %s, drawn by %s, class %s, teacher %s, date %s\n",
                     line(t.title).c_str(), line(t.material).c_str(), line(t.drawnBy).c_str(),
                     line(t.className).c_str(), line(t.teacher).c_str(), line(t.date).c_str());
-        for (const auto& v : s.views) {
+        for (std::size_t i = 0; i < s.views.size(); ++i) {
+            const auto& v = s.views[i];
+            const auto& w = drawn.views[i];
             std::string how = model::sideName(v.side);
             if (const auto* base = v.from.isNil() ? nullptr : s.findView(v.from))
                 how += ", from " + base->name;
             if (v.scale) how += ", scale " + model::scaleText(*v.scale);
-            how +=
-                v.at ? ", at " + mm(v.at->x) + ", " + mm(v.at->y) + " mm" : std::string(", placed by itself");
-            if (!v.hidden) how += ", no hidden lines";
+            how += ", at " + mm(w.at.x) + ", " + mm(w.at.y) + " mm";
+            if (w.placedByItself) how += " (placed by itself)";
+            how += ", " + mm(w.size.x) + " x " + mm(w.size.y) + " mm, " +
+                   plural(w.visible.size(), "line", "lines");
+            if (v.hidden) how += ", " + std::to_string(w.hidden.size()) + " hidden";
             if (v.smooth) how += ", smooth edges";
             std::printf("    %-10s %s\n", v.name.c_str(), how.c_str());
         }
+        for (const auto& issue : drawn.issues)
+            std::printf("    %s [%s]: %s\n", issue.severity == Severity::Error ? "error" : "warning",
+                        issue.code.c_str(), issue.message.c_str());
     }
 }
 

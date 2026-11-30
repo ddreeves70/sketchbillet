@@ -278,3 +278,46 @@ TEST_CASE("A view that can't be worked out says why", "[kernel][project]") {
     CHECK(codeOf(k->project(ShapeHandle{}, kFront, {})) == "project.input");
     CHECK_FALSE(k->project(ShapeHandle{}, kFront, {}).ok());
 }
+
+TEST_CASE("Shapes seen together hide each other, and each line says which it's on", "[kernel][project]") {
+    auto k = makeOcctKernel();
+    // A tall block behind a short one: from the front, the short one hides the
+    // bottom of the tall one's sides; the tall one's bottom edge is behind it.
+    auto front = k->makeBox({0, 0, 0}, 40, 10, 10).shape;
+    auto back = k->makeBox({10, 20, 0}, 20, 10, 30).shape;
+    auto view = k->project(std::vector<ShapeHandle>{front, back}, kFront, {});
+    INFO(text(view.visible) << "hidden:\n" << text(view.hidden));
+    REQUIRE(view.ok());
+    std::vector<ViewLine> onBack;
+    for (const auto& l : view.visible) {
+        CHECK((l.shape == 0 || l.shape == 1));
+        if (l.shape == 1) onBack.push_back(l);
+    }
+    // What shows of the back block: its top, and its sides above the front block.
+    CHECK(same(segments(onBack, LineKind::Sharp), {{10, 10, 10, 30}, {10, 30, 30, 30}, {30, 10, 30, 30}}));
+    // Its sides below 10 mm are behind the front block: dashed. Its bottom edge
+    // lies along the front block's, so it isn't drawn twice.
+    std::vector<ViewLine> hiddenBack;
+    for (const auto& l : view.hidden)
+        if (l.shape == 1) hiddenBack.push_back(l);
+    CHECK(same(segments(hiddenBack, LineKind::Sharp), {{10, 0, 10, 10}, {30, 0, 30, 10}}));
+    // Edge numbers are each shape's own.
+    const auto backEdges = k->elements(back).edges;
+    for (const auto& l : onBack) {
+        REQUIRE(l.edge >= 0);
+        REQUIRE(static_cast<std::size_t>(l.edge) < backEdges.size());
+        CHECK(backEdges[static_cast<std::size_t>(l.edge)].center.y ==
+              Catch::Approx(20));  // its front face's edges
+    }
+
+    // One shape alone is the same as a list of one.
+    CHECK(text(k->project(front, kFront, {}).visible) ==
+          text(k->project(std::vector<ShapeHandle>{front}, kFront, {}).visible));
+    // No shapes, no lines.
+    auto none = k->project(std::vector<ShapeHandle>{}, kFront, {});
+    CHECK(none.ok());
+    CHECK(none.visible.empty());
+    // A shape that isn't there.
+    CHECK(k->project(std::vector<ShapeHandle>{front, ShapeHandle{}}, kFront, {}).issues.front().code ==
+          "project.input");
+}

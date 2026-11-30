@@ -5,11 +5,14 @@
 
 #include <TopoDS_Shape.hxx>
 
+#include <vector>
+
 #include "sb/kernel/Projection.h"
 
 namespace sb::kernel::occt {
 
-// The lines of one view of a shape (see IKernel::project()). Never throws.
-ProjectedView project(const TopoDS_Shape& shape, const ViewDirection& look, const ProjectOptions& options);
+// The lines of one view of shapes seen together (see IKernel::project()). Never throws.
+ProjectedView project(const std::vector<TopoDS_Shape>& shapes, const ViewDirection& look,
+                      const ProjectOptions& options);
 
 }  // namespace sb::kernel::occt

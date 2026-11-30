@@ -1355,15 +1355,20 @@ public:
         }
     }
 
-    ProjectedView project(const ShapeHandle& h, const ViewDirection& look,
+    using IKernel::project;
+    ProjectedView project(const std::vector<ShapeHandle>& handles, const ViewDirection& look,
                           const ProjectOptions& options) const override {
-        const TopoDS_Shape* s = unwrap(h);
-        if (!s) {
-            ProjectedView out;
-            out.issues.push_back(error("project.input", "There is no body to draw a view of."));
-            return out;
+        std::vector<TopoDS_Shape> shapes;
+        for (const auto& h : handles) {
+            const TopoDS_Shape* s = unwrap(h);
+            if (!s) {
+                ProjectedView out;
+                out.issues.push_back(error("project.input", "There is no body to draw a view of."));
+                return out;
+            }
+            shapes.push_back(*s);
         }
-        return occt::project(*s, look, options);
+        return occt::project(shapes, look, options);
     }
 
     Closest distance(const ElementOf& a, const ElementOf& b) const override {
