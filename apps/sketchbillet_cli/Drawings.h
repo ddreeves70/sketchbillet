@@ -17,7 +17,8 @@ void useComputersCountry();
 // The one line `open` and `run` print about a design's drawings, if it has any.
 void printDrawingsLine(const model::Document& doc);
 
-// Every sheet, with its paper, scale, title block and views (open --sheets).
-void printSheets(const model::Document& doc, const model::RebuildReport& report);
+// Every sheet as it's drawn: its paper, scale, title block, and where each
+// view is, how big, and how many lines it has (open --sheets).
+void printSheets(const model::Document& doc, const model::RebuildReport& report, kernel::IKernel& kernel);
 
 }  // namespace sb::cli

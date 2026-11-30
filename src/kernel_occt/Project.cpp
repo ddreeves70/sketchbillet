@@ -168,6 +168,7 @@ struct Piece {
     Curve2 curve;
     LineKind kind = LineKind::Sharp;
     int edge = -1;
+    int shape = 0;
 };
 
 class Tidier {
@@ -180,6 +181,7 @@ public:
             std::size_t carrier;
             LineKind kind;
             int edge;
+            int shape;
             std::vector<Stretch> stretches;
         };
         std::vector<Group> groups;
@@ -190,7 +192,7 @@ public:
             const auto found = carrierOf(p.curve);
             if (!found) {
                 order.push_back({false, polylines.size()});
-                polylines.push_back(ViewLine{p.curve, p.kind, p.edge});
+                polylines.push_back(ViewLine{p.curve, p.kind, p.edge, p.shape});
                 continue;
             }
             const auto& [index, stretches] = *found;
@@ -201,10 +203,10 @@ public:
             for (const auto& s : stretches) covered_[index].push_back(s);
             if (left.empty()) continue;
             auto g = std::find_if(groups.begin(), groups.end(), [&](const Group& x) {
-                return x.carrier == index && x.kind == p.kind && x.edge == p.edge;
+                return x.carrier == index && x.kind == p.kind && x.edge == p.edge && x.shape == p.shape;
             });
             if (g == groups.end()) {
-                groups.push_back({index, p.kind, p.edge, {}});
+                groups.push_back({index, p.kind, p.edge, p.shape, {}});
                 order.push_back({true, groups.size() - 1});
                 g = groups.end() - 1;
             }
@@ -218,7 +220,7 @@ public:
             }
             const auto& g = groups[i];
             for (const auto& curve : curvesOf(carriers_[g.carrier], joined(g.stretches)))
-                out.push_back({curve, g.kind, g.edge});
+                out.push_back({curve, g.kind, g.edge, g.shape});
         }
         return out;
     }
@@ -234,7 +236,8 @@ private:
             joinedAny = false;
             for (std::size_t i = 0; i < lines.size(); ++i) {
                 for (std::size_t j = i + 1; lines[i] && j < lines.size(); ++j) {
-                    if (!lines[j] || lines[j]->edge != lines[i]->edge || lines[j]->kind != lines[i]->kind)
+                    if (!lines[j] || lines[j]->edge != lines[i]->edge || lines[j]->shape != lines[i]->shape ||
+                        lines[j]->kind != lines[i]->kind)
                         continue;
                     auto& a = std::get<Polyline2>(lines[i]->curve).points;
                     auto b = std::get<Polyline2>(lines[j]->curve).points;
@@ -435,7 +438,8 @@ bool sideOn(const TopoDS_Edge& edge, const TopTools_IndexedDataMapOfShapeListOfS
 
 }  // namespace
 
-ProjectedView project(const TopoDS_Shape& shape, const ViewDirection& view, const ProjectOptions& options) {
+ProjectedView project(const std::vector<TopoDS_Shape>& shapes, const ViewDirection& view,
+                      const ProjectOptions& options) {
     ProjectedView out;
     const double lookLength = length(view.look);
     if (lookLength < 1e-12) {
@@ -465,7 +469,7 @@ ProjectedView project(const TopoDS_Shape& shape, const ViewDirection& view, cons
         const gp_Dir upDir(up.x, up.y, up.z);
         const gp_Dir right = upDir.Crossed(toViewer);
         Handle(HLRBRep_Algo) algo = new HLRBRep_Algo();
-        algo->Add(shape);
+        for (const auto& shape : shapes) algo->Add(shape);
         algo->Projector(HLRAlgo_Projector(gp_Ax2(gp_Pnt(0, 0, 0), toViewer, right)));
         algo->Update();
         algo->Hide();
@@ -489,7 +493,17 @@ ProjectedView project(const TopoDS_Shape& shape, const ViewDirection& view, cons
             for (int f = 1; f <= data->FaceMap().Extent(); ++f) builder.Add(all, data->FaceMap()(f));
             TopExp::MapShapesAndAncestors(all, TopAbs_EDGE, TopAbs_FACE, faces);
         }
-        const EdgeFinder model(shape);
+        // Which shape each edge HLR worked with is on, and each shape's edges.
+        std::vector<int> owner(static_cast<std::size_t>(data->NbEdges()) + 1, 0);
+        for (int i = 1; i <= algo->NbShapes(); ++i) {
+            int v1 = 0, v2 = 0, e1 = 0, e2 = 0, f1 = 0, f2 = 0;
+            algo->ShapeBounds(i).Bounds(v1, v2, e1, e2, f1, f2);
+            for (int ie = std::max(e1, 1); ie <= std::min(e2, data->NbEdges()); ++ie)
+                owner[static_cast<std::size_t>(ie)] = i - 1;
+        }
+        std::vector<EdgeFinder> models;
+        models.reserve(shapes.size());
+        for (const auto& shape : shapes) models.emplace_back(shape);
 
         std::vector<Piece> visible, hidden;
         for (int ie = 1; ie <= data->NbEdges(); ++ie) {
@@ -498,6 +512,8 @@ ProjectedView project(const TopoDS_Shape& shape, const ViewDirection& view, cons
             const TopoDS_Shape& edge = data->EdgeMap().FindKey(ie);
             LineKind kind = LineKind::Sharp;
             int index = -1;
+            const int on = owner[static_cast<std::size_t>(ie)];
+            const EdgeFinder& model = models[static_cast<std::size_t>(on)];
             if (added[static_cast<std::size_t>(ie)]) {
                 kind = LineKind::Outline;
             } else if (ed.Rg1Line() || ed.RgNLine()) {
@@ -520,13 +536,13 @@ ProjectedView project(const TopoDS_Shape& shape, const ViewDirection& view, cons
             for (it.InitVisible(ed.Status()); it.MoreVisible(); it.NextVisible()) {
                 it.Visible(a, ta, b, tb);
                 if (auto c = piece(curve, a, b, options.tolerance))
-                    visible.push_back({std::move(*c), kind, index});
+                    visible.push_back({std::move(*c), kind, index, on});
             }
             if (!options.hidden) continue;
             for (it.InitHidden(ed.Status()); it.MoreHidden(); it.NextHidden()) {
                 it.Hidden(a, ta, b, tb);
                 if (auto c = piece(curve, a, b, options.tolerance))
-                    hidden.push_back({std::move(*c), kind, index});
+                    hidden.push_back({std::move(*c), kind, index, on});
             }
         }
         data->Projector().Scaled(Standard_False);

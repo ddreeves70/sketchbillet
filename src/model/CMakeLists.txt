@@ -7,6 +7,7 @@ sb_add_library(sb_model
     Document.cpp
     Drawing.cpp
     DrawingRegistry.cpp
+    DrawingLayout.cpp
     Commands.cpp
     AssemblyCommands.cpp
     CommandRegistry.cpp

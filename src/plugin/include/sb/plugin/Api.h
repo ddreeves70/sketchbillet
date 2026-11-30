@@ -216,7 +216,10 @@ class PluginContext;
 /// Version 77 added a design's drawings (sb/model/Drawing.h and DrawingCommands.h:
 /// Document::drawings(), which changes Document's layout, SetDrawingsCommand and
 /// the drawing.* commands).
-inline constexpr int kPluginApiVersion = 77;
+/// Version 78 draws sheets: IKernel::project() takes several shapes seen
+/// together (a kernel must now override that one), kernel::ViewLine::shape, and
+/// model::drawSheet() in sb/model/DrawingLayout.h.
+inline constexpr int kPluginApiVersion = 78;
 
 /// The function every plugin provides. SketchBillet calls it once, at start, to let the
 /// plugin add its commands and start listening to events.

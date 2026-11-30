@@ -59,6 +59,9 @@ struct ViewLine {
     /// The model edge it lies along, by its number in IKernel::elements(), so a size can
     /// find it; -1 for an outline. One edge may give several lines (parts of it hidden).
     int edge = -1;
+    /// Which of the shapes it's on, when several are seen together: 0 for the
+    /// first. An outline is on the shape whose face it outlines.
+    int shape = 0;
 };
 
 /// One view's lines, from IKernel::project(): on the paper at 1:1 (mm), x to the

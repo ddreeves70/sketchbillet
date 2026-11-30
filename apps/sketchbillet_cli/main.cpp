@@ -401,7 +401,7 @@ int openDesign(int argc, char** argv) {
         }
         const bool ok = sb::cli::printAssembly(doc, report, *kernel, showComponents);
         if (showSheets)
-            sb::cli::printSheets(doc, report);
+            sb::cli::printSheets(doc, report, *kernel);
         else
             sb::cli::printDrawingsLine(doc);
         if (showExploded) {
@@ -492,7 +492,7 @@ int openDesign(int argc, char** argv) {
     }
     sb::cli::printParameters(doc);
     if (showSheets)
-        sb::cli::printSheets(doc, report);
+        sb::cli::printSheets(doc, report, *kernel);
     else
         sb::cli::printDrawingsLine(doc);
     if (showSketch) {

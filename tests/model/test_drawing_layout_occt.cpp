@@ -1,0 +1,201 @@
+// Drawing a sheet (drawSheet()): the scale picked by itself, views placed around
+// the one they're made from and lined up with it, lines moved onto the sheet,
+// and assemblies drawn as their parts where they're placed. The places are
+// worked out by hand from the sizes in DrawingLayout.h.
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <memory>
+#include <string>
+#include <string_view>
+
+#include "sb/kernel_occt/OcctKernel.h"
+#include "sb/model/AssemblyCommands.h"
+#include "sb/model/CommandRegistry.h"
+#include "sb/model/Commands.h"
+#include "sb/model/Document.h"
+#include "sb/model/DrawingCommands.h"
+#include "sb/model/DrawingLayout.h"
+
+using namespace sb;
+using namespace sb::model;
+using Catch::Approx;
+
+namespace {
+
+void run(Document& doc, const std::string& name, const Args& args = {}) {
+    auto made = CommandRegistry::builtin().create(name, args, doc);
+    REQUIRE(made.ok());
+    REQUIRE(doc.execute(std::move(made.command)).empty());
+}
+
+std::unique_ptr<Document> box(double x, double y, double z, const std::string& name = "Block") {
+    auto doc = std::make_unique<Document>(DocKind::Part, name);
+    REQUIRE(doc->execute(std::make_unique<AddFeatureCommand>(
+                             std::make_unique<BoxFeature>("Box1", kernel::Vec3{}, kernel::Vec3{x, y, z})))
+                .empty());
+    return doc;
+}
+
+const DrawnView& view(const DrawnSheet& s, std::string_view name) {
+    for (const auto& v : s.views)
+        if (v.name == name) return v;
+    FAIL("no view " << name);
+    return s.views.front();
+}
+
+DrawnSheet draw(Document& doc, kernel::IKernel& k, std::size_t sheet = 0) {
+    const auto report = doc.regenerate(k);
+    return drawSheet(doc, report, k, doc.drawings().sheets.at(sheet));
+}
+
+}  // namespace
+
+TEST_CASE("A new sheet's views are placed around the front, at the largest scale that fits",
+          "[model][drawing]") {
+    auto k = kernel::makeOcctKernel();
+    auto doc = box(40, 20, 10);
+    run(*doc, "drawing.add_sheet", {{"projection", std::string("third")}, {"paper", std::string("a4")}});
+    const auto s = draw(*doc, *k);
+    INFO(s.issues.size());
+    CHECK(s.issues.empty());
+
+    // A4 landscape is 297 x 210 mm. The views go inside the 10 mm border, above the
+    // 32 mm title block: 277 x 158 mm, less 20 mm all round: 237 x 118 mm.
+    CHECK(s.area.size().x == Approx(277));
+    CHECK(s.area.size().y == Approx(158));
+    // At 5:1 the front and right side are 200 + 20 + 100 = 320 mm wide: too wide.
+    // At 2:1 they're 80 + 20 + 40 = 140 mm, and the front and top 20 + 20 + 40 = 80 mm tall.
+    CHECK(s.scalePicked);
+    CHECK(s.scale == DrawingScale{2, 1});
+
+    // The group is in the middle of the area: x from 148.5 - 70 = 78.5, y around 121
+    // (its rows go from -10 to 70 mm around the front's middle).
+    const auto& front = view(s, "Front");
+    const auto& top = view(s, "Top");
+    const auto& right = view(s, "Right");
+    CHECK(front.at.x == Approx(118.5));
+    CHECK(front.at.y == Approx(91));
+    CHECK(front.size.x == Approx(80));
+    CHECK(front.size.y == Approx(20));
+    // Third-angle: the top above the front, the right side to its right, 20 mm away,
+    // lined up with it.
+    CHECK(top.at.x == Approx(front.at.x));
+    CHECK(top.at.y == Approx(91 + 10 + 20 + 20));
+    CHECK(right.at.y == Approx(front.at.y));
+    CHECK(right.at.x == Approx(118.5 + 40 + 20 + 20));
+    CHECK(right.size.x == Approx(40));  // the box's 20 mm depth, at 2:1
+
+    // The front's lines are its rectangle, on the sheet: 80 x 20 mm around its middle.
+    REQUIRE(front.visible.size() == 4);
+    for (const auto& l : front.visible) {
+        const auto& line = std::get<kernel::Line2>(l.curve);
+        for (const auto& p : {line.start, line.end}) {
+            CHECK((p.x == Approx(78.5) || p.x == Approx(158.5)));
+            CHECK((p.y == Approx(81) || p.y == Approx(101)));
+        }
+    }
+    CHECK(s.title.title == "Block");
+    CHECK(s.title.material == "PLA");
+    CHECK(s.shapes == std::vector<std::string>{"Box1"});
+}
+
+TEST_CASE("First-angle puts the top below the front and the left side to its right", "[model][drawing]") {
+    auto k = kernel::makeOcctKernel();
+    auto doc = box(40, 20, 10);
+    run(*doc, "drawing.add_sheet", {{"projection", std::string("first")}, {"paper", std::string("a4")}});
+    const auto s = draw(*doc, *k);
+    const auto& front = view(s, "Front");
+    const auto& top = view(s, "Top");
+    const auto& left = view(s, "Left");
+    CHECK(top.at.x == Approx(front.at.x));
+    CHECK(top.at.y == Approx(front.at.y - 10 - 20 - 20));
+    CHECK(left.at.y == Approx(front.at.y));
+    CHECK(left.at.x == Approx(front.at.x + 40 + 20 + 20));
+}
+
+TEST_CASE("Views the student moved, and scales the student set", "[model][drawing]") {
+    auto k = kernel::makeOcctKernel();
+    auto doc = box(40, 20, 10);
+    run(*doc, "drawing.add_sheet", {{"projection", std::string("third")}, {"paper", std::string("a4")}});
+
+    // A scale the student set is used, picked or not.
+    run(*doc, "drawing.set_scale", {{"scale", std::string("1:1")}});
+    auto s = draw(*doc, *k);
+    CHECK_FALSE(s.scalePicked);
+    CHECK(view(s, "Front").size.x == Approx(40));
+
+    // The front moved: the views made from it come along, placed around it.
+    run(*doc, "drawing.move_view", {{"view", std::string("Front")}, {"at", sketch::Point2{100, 100}}});
+    s = draw(*doc, *k);
+    CHECK(view(s, "Front").at.x == Approx(100));
+    CHECK_FALSE(view(s, "Front").placedByItself);
+    CHECK(view(s, "Top").at.x == Approx(100));
+    CHECK(view(s, "Top").at.y == Approx(100 + 5 + 20 + 10));
+    CHECK(view(s, "Right").at.x == Approx(100 + 20 + 20 + 10));
+
+    // The top moved by hand stays above the front: only its height changes.
+    run(*doc, "drawing.move_view", {{"view", std::string("Top")}, {"at", sketch::Point2{50, 170}}});
+    s = draw(*doc, *k);
+    CHECK(view(s, "Top").at.x == Approx(100));
+    CHECK(view(s, "Top").at.y == Approx(170));
+
+    // An iso view with a scale of its own, put somewhere.
+    run(*doc, "drawing.add_view",
+        {{"side", std::string("iso")}, {"at", sketch::Point2{240, 160}}, {"scale", std::string("1:2")}});
+    s = draw(*doc, *k);
+    const auto& iso = view(s, "Iso");
+    CHECK(iso.scale == DrawingScale{1, 2});
+    CHECK(iso.at.x == Approx(240));
+    CHECK(iso.hidden.size() == 3);  // a box from a corner: the three edges round the back corner
+
+    // Without hidden lines, there are none.
+    run(*doc, "drawing.set_view", {{"view", std::string("Iso")}, {"hidden", false}});
+    CHECK(view(draw(*doc, *k), "Iso").hidden.empty());
+}
+
+TEST_CASE("Views too big for the sheet say so", "[model][drawing]") {
+    auto k = kernel::makeOcctKernel();
+    auto doc = box(30000, 100, 100, "Bridge");  // 30 m: 300 mm long even at 1:100
+    run(*doc, "drawing.add_sheet", {{"projection", std::string("third")}, {"paper", std::string("a4")}});
+    const auto s = draw(*doc, *k);
+    CHECK(s.scale == DrawingScale{1, 100});
+    REQUIRE(s.issues.size() == 1);
+    CHECK(s.issues.front().code == "drawing.too_big");
+    CHECK(s.issues.front().severity == Severity::Warning);
+}
+
+TEST_CASE("A design with nothing built yet draws empty views", "[model][drawing]") {
+    auto k = kernel::makeOcctKernel();
+    Document doc{DocKind::Part, "Empty"};
+    run(doc, "drawing.add_sheet", {{"projection", std::string("third")}});
+    const auto s = draw(doc, *k);
+    REQUIRE(s.views.size() == 3);
+    for (const auto& v : s.views) {
+        CHECK(v.visible.empty());
+        CHECK(v.size.x == 0);
+    }
+    CHECK(s.scale == DrawingScale{5, 1});  // anything fits
+}
+
+TEST_CASE("An assembly is drawn as its parts, where they're placed", "[model][drawing]") {
+    auto k = kernel::makeOcctKernel();
+    Document doc{DocKind::Part, "Stack"};
+    REQUIRE(doc.execute(std::make_unique<MakeAssemblyCommand>()).empty());
+    REQUIRE(doc.execute(std::make_unique<InsertPartCommand>(box(40, 20, 10), 1)).empty());
+    REQUIRE(doc.execute(std::make_unique<InsertPartCommand>(box(20, 20, 10, "Cap"), 1)).empty());
+    // The cap on top of the block.
+    run(doc, "component.place", {{"component", std::string("Cap 1")}, {"origin", kernel::Vec3{10, 0, 10}}});
+    run(doc, "drawing.add_sheet", {{"projection", std::string("third")}, {"paper", std::string("a4")}});
+    const auto s = draw(doc, *k);
+    CHECK(s.shapes == std::vector<std::string>{"Block 1", "Cap 1"});
+    const auto& front = view(s, "Front");
+    // 40 mm wide and 20 mm tall in all, at the scale picked.
+    CHECK(front.size.x == Approx(40 * s.scale.factor()));
+    CHECK(front.size.y == Approx(20 * s.scale.factor()));
+    bool capLines = false;
+    for (const auto& l : front.visible) capLines = capLines || l.shape == 1;
+    CHECK(capLines);
+    CHECK(s.title.material.empty());  // each part has its own
+}

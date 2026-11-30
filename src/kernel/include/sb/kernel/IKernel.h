@@ -257,24 +257,37 @@ public:
 
     // Added in Phase 4: drawings.
 
-    /// Works out one view of a shape for a drawing: its edges seen straight on from
+    /// Works out one view of shapes for a drawing: their edges seen straight on from
     /// one side, flattened onto the paper, with the ones behind something marked
-    /// hidden (hidden-line removal).
+    /// hidden (hidden-line removal). The shapes are seen together, so one hides
+    /// another: a design's bodies, or an assembly's parts where they're placed.
     /// @code
     /// auto box = kernel.makeBox({0, 0, 0}, 40, 20, 10).shape;
     /// auto front = kernel.project(box, {{0, 1, 0}, {0, 0, 1}}, {});
     /// // front.visible: the four sides of a 40 by 10 mm rectangle.
     /// @endcode
-    /// @param shape The shape: a solid, or several.
+    /// @param shapes The shapes, each a solid or several. ViewLine::shape says
+    ///        which one a line is on.
     /// @param look Which way the view looks, and which way is up on the paper.
     /// @param options Whether to give hidden lines and smooth edges, and how closely
     ///        to follow curves that aren't lines or circles.
     /// @return The lines (mm, at 1:1), or project.direction if @p look points
-    ///     nowhere or up points along it, project.input if there's no shape, or
-    ///     project.tolerance if @p options asks for a tolerance of 0 mm or less, or
-    ///     project.failed. The same shape and direction always give the same lines.
-    virtual ProjectedView project(const ShapeHandle& shape, const ViewDirection& look,
+    ///     nowhere or up points along it, project.input if one of the shapes isn't
+    ///     there, or project.tolerance if @p options asks for a tolerance of 0 mm
+    ///     or less, or project.failed. The same shapes and direction always give
+    ///     the same lines. No shapes give no lines.
+    virtual ProjectedView project(const std::vector<ShapeHandle>& shapes, const ViewDirection& look,
                                   const ProjectOptions& options) const = 0;
+
+    /// Works out one view of one shape (see the other project()).
+    /// @param shape The shape.
+    /// @param look Which way the view looks, and which way is up on the paper.
+    /// @param options Whether to give hidden lines and smooth edges.
+    /// @return The lines, as project({shape}, look, options) gives them.
+    ProjectedView project(const ShapeHandle& shape, const ViewDirection& look,
+                          const ProjectOptions& options) const {
+        return project(std::vector<ShapeHandle>{shape}, look, options);
+    }
 };
 
 }  // namespace sb::kernel

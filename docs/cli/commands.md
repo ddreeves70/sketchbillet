@@ -4169,8 +4169,8 @@ Bracket: 1 step
 Drawings, third-angle projection:
   Bracket views: tabloid landscape, 431.8 x 279.4 mm, scale 2:1
     title block: Bracket, PLA, drawn by Ana Ruiz, class Engineering 1, teacher Mr. Lee, date 2026-11-30
-    Front      front, at 110, 80 mm
-    Top        top, from Front, placed by itself
-    Right      right, from Front, placed by itself
-    Iso        iso, scale 1:2, at 360, 220 mm, no hidden lines
+    Front      front, at 110, 80 mm, 80 x 20 mm, 4 lines, 0 hidden
+    Top        top, from Front, at 110, 130 mm (placed by itself), 80 x 40 mm, 4 lines, 0 hidden
+    Right      right, from Front, at 190, 80 mm (placed by itself), 40 x 20 mm, 4 lines, 0 hidden
+    Iso        iso, scale 1:2, at 360, 220 mm, 21.21 x 16.33 mm, 9 lines
 ```
