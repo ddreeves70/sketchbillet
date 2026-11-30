@@ -13,6 +13,7 @@ sketchbillet_cli open <file.sb> --edges <name>
 sketchbillet_cli open <file.sb> --faces <name>
 sketchbillet_cli open <file.sb> --points <name>
 sketchbillet_cli open <file.sb> --components
+sketchbillet_cli open <file.sb> --sheets
 sketchbillet_cli open <assembly.sb> --edges <component>
 sketchbillet_cli open <assembly.sb> --export <out.3mf|out.step>
 ```
@@ -29,6 +30,7 @@ sketchbillet_cli open <assembly.sb> --export <out.3mf|out.step>
 | `--faces <name>` | Also list the faces of this step's body, numbered |
 | `--points <name>` | Also list the points (corners) of this step's body, numbered |
 | `--components` | For an [assembly](#an-assembly): also say which way each component faces |
+| `--sheets` | Also list the design's [drawing sheets](#drawing-sheets): each one's paper, scale and title block, and its views |
 | `--export <out.3mf>` | For an assembly: write it as a 3MF file, put together, each part once with a copy where each component is (see [below](#export-an-assembly)) |
 | `--export <out.step>` | For an assembly: write it as a STEP file that other CAD programs open as an assembly, each part once with a named copy for each component (see [below](#export-an-assembly)) |
 | `--edges "Wheel 1"` | For an assembly: list a component's edges (or `--faces`, `--points`), numbered as [joints](commands.md#jointadd) take them (see [below](#a-components-edges-faces-and-points)) |
@@ -46,7 +48,8 @@ Each step shows one of these:
 A step number that comes from a formula is listed under its step, like
 `    distance = wall * 4  (12 mm)`. A design with
 [parameters](../user-guide/parameters.md) lists them after its steps, each with its formula and, if that isn't just a number, what it works out
-to. A parameter SketchBillet can't work out shows the problem under it.
+to. A parameter SketchBillet can't work out shows the problem under it. A design
+with [drawing sheets](#drawing-sheets) says how many, and how many views each has.
 
 ## Examples
 
@@ -420,6 +423,43 @@ Balance point: 40, 16.23, 4.71 mm
 In Exploded 1:
   Wheel 1      at 10, -26, 0 mm (moved 0, -20, 0 mm)
   Wheel 2      at 70, -26, 0 mm (moved 0, -20, 0 mm)
+```
+
+## Drawing sheets
+
+`--sheets` lists the design's drawing sheets (see
+[`drawing.add_sheet`](commands.md#drawingadd_sheet)): the projection they all
+use, then each sheet's paper and scale, its title block as it will show (a line
+left empty is filled in from the design, `-` if there's nothing to fill it
+with), and each view: the side it looks at, the view it's made from, and where
+it is on the sheet, in mm from the bottom left corner.
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --save Plate.sb feature.add_box size=60,30,4
+Plate: 1 step
+  Box1         ok  volume 7200.00 mm^3  mass 8.93 g (PLA)
+wrote Plate.sb
+$ sketchbillet_cli run --open Plate.sb --save Plate.sb --projection first drawing.add_sheet paper=a4 date=2026-11-30
+Plate: 1 step
+  Box1         ok  volume 7200.00 mm^3  mass 8.93 g (PLA)
+Drawings, first-angle projection: Sheet 1 (3 views)
+wrote Plate.sb
+$ sketchbillet_cli run --open Plate.sb --save Plate.sb drawing.add_view side=iso at=230,150 scale=1:2
+Plate: 1 step
+  Box1         ok  volume 7200.00 mm^3  mass 8.93 g (PLA)
+Drawings, first-angle projection: Sheet 1 (4 views)
+wrote Plate.sb
+$ sketchbillet_cli open Plate.sb --sheets
+Plate: 1 step
+  Box1         ok  volume 7200.00 mm^3  mass 8.93 g (PLA)
+Drawings, first-angle projection:
+  Sheet 1: a4 landscape, 297 x 210 mm, scale picked by itself
+    title block: Plate, PLA, drawn by -, class -, teacher -, date 2026-11-30
+    Front      front, placed by itself
+    Top        top, from Front, placed by itself
+    Left       left, from Front, placed by itself
+    Iso        iso, scale 1:2, at 230, 150 mm
 ```
 
 ## Files that can't be opened

@@ -16,6 +16,7 @@
 #include <system_error>
 #include <vector>
 
+#include "Drawings.h"
 #include "sb/io/LinkedParts.h"
 #include "sb/io/SketchBilletFile.h"
 #include "sb/kernel_occt/OcctKernel.h"
@@ -632,7 +633,7 @@ int runCommand(int argc, char** argv) {
     auto usage = [] {
         std::fprintf(stderr,
                      "usage: sketchbillet_cli run [--plugins <folder>]... [--open <in.sb>] [--save <out.sb>] "
-                     "[--part <name>] [<command> [name=value]...]\n");
+                     "[--part <name>] [--projection third|first] [<command> [name=value]...]\n");
         return 2;
     };
     std::vector<std::string_view> args(argv + 2, argv + argc);
@@ -643,6 +644,17 @@ int runCommand(int argc, char** argv) {
     const auto openPath = takeOption(args, "--open");
     const auto savePath = takeOption(args, "--save");
     const auto partName = takeOption(args, "--part");
+    // A new drawing's projection, whatever the computer's country.
+    if (const auto projection = takeOption(args, "--projection")) {
+        const auto p = model::parseProjection(*projection);
+        if (!p) {
+            std::fprintf(stderr, "error: --projection is third or first, not %s.\n", projection->c_str());
+            return 2;
+        }
+        auto defaults = model::drawingDefaults();
+        defaults.projection = *p;
+        model::setDrawingDefaults(defaults);
+    }
     // No command: open and save again (an assembly's linked parts, updated as it opened).
     if (args.empty() && !(openPath && savePath)) return usage();
     if (partName && args.empty()) return usage();
@@ -751,6 +763,7 @@ int runCommand(int argc, char** argv) {
         printIssues(r->issues, "    ");
     }
     if (!assembly) printParameters(design);
+    printDrawingsLine(design);
     for (const auto& p : host.plugins()) {
         for (const auto& line : p.messages) std::printf("[%s] %s\n", p.manifest.id.c_str(), line.c_str());
     }

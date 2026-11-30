@@ -21,6 +21,17 @@ loaded   sb.modeling 0.1.0  Modeling (built in)
            command component.place
            command component.rename
            command document.set_units
+           command drawing.add_projected_view
+           command drawing.add_sheet
+           command drawing.add_view
+           command drawing.delete_sheet
+           command drawing.delete_view
+           command drawing.move_view
+           command drawing.set_projection
+           command drawing.set_scale
+           command drawing.set_sheet
+           command drawing.set_title
+           command drawing.set_view
            command explode.add
            command explode.add_step
            command explode.delete

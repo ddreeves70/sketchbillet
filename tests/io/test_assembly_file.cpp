@@ -157,7 +157,8 @@ TEST_CASE("a part is still saved as schema 1", "[io][assembly]") {
     REQUIRE(io::writeBytes(*part, bytes).empty());
     CHECK(readZip(bytes).at("manifest.json").find(R"("schema": 1)") != std::string::npos);
     CHECK(kPartSchemaVersion == 1);
-    CHECK(kFileSchemaVersion == 2);
+    CHECK(kAssemblySchemaVersion == 2);
+    CHECK(kFileSchemaVersion == 3);
 }
 
 TEST_CASE("a damaged assembly says what's wrong", "[io][assembly]") {

@@ -1,0 +1,198 @@
+// Drawings in a design's file (schema 3): drawings.json, saved and opened again
+// the same, the schema that keeps an older SketchBillet from losing them, and
+// what a damaged one says.
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <zip.h>
+
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <string>
+
+#include "sb/core/Version.h"
+#include "sb/io/SketchBilletFile.h"
+#include "sb/model/AssemblyCommands.h"
+#include "sb/model/CommandRegistry.h"
+#include "sb/model/Commands.h"
+#include "sb/model/Document.h"
+#include "sb/model/DrawingCommands.h"
+
+using namespace sb;
+
+namespace {
+
+std::map<std::string, std::string> readZip(const io::Bytes& bytes) {
+    std::map<std::string, std::string> out;
+    zip_error_t err;
+    zip_error_init(&err);
+    zip_source_t* src = zip_source_buffer_create(bytes.data(), bytes.size(), 0, &err);
+    zip_t* za = zip_open_from_source(src, ZIP_RDONLY, &err);
+    if (!za) {
+        zip_source_free(src);
+        return out;
+    }
+    for (zip_int64_t i = 0; i < zip_get_num_entries(za, 0); ++i) {
+        zip_stat_t st;
+        zip_stat_index(za, static_cast<zip_uint64_t>(i), 0, &st);
+        std::string text(static_cast<std::size_t>(st.size), '\0');
+        zip_file_t* f = zip_fopen_index(za, static_cast<zip_uint64_t>(i), 0);
+        zip_fread(f, text.data(), st.size);
+        zip_fclose(f);
+        out[st.name] = text;
+    }
+    zip_close(za);
+    return out;
+}
+
+io::Bytes makeZip(const std::map<std::string, std::string>& entries) {
+    zip_error_t err;
+    zip_error_init(&err);
+    zip_source_t* src = zip_source_buffer_create(nullptr, 0, 0, &err);
+    zip_t* za = zip_open_from_source(src, ZIP_TRUNCATE, &err);
+    zip_source_keep(src);
+    for (const auto& [name, text] : entries) {
+        zip_file_add(za, name.c_str(), zip_source_buffer(za, text.data(), text.size(), 0), ZIP_FL_OVERWRITE);
+    }
+    zip_close(za);
+    zip_source_open(src);
+    zip_source_seek(src, 0, SEEK_END);
+    const auto size = zip_source_tell(src);
+    zip_source_seek(src, 0, SEEK_SET);
+    io::Bytes out(static_cast<std::size_t>(size));
+    zip_source_read(src, out.data(), out.size());
+    zip_source_close(src);
+    zip_source_free(src);
+    return out;
+}
+
+void run(model::Document& doc, const std::string& name, const model::Args& args = {}) {
+    auto made = model::CommandRegistry::builtin().create(name, args, doc);
+    REQUIRE(made.ok());
+    REQUIRE(doc.execute(std::move(made.command)).empty());
+}
+
+// A box with two sheets: every field of a sheet and a view set to something.
+std::unique_ptr<model::Document> drawnPart() {
+    auto doc = std::make_unique<model::Document>(model::DocKind::Part, "Bracket");
+    REQUIRE(doc->execute(std::make_unique<model::AddFeatureCommand>(std::make_unique<model::BoxFeature>(
+                             "Box1", kernel::Vec3{}, kernel::Vec3{40, 20, 10})))
+                .empty());
+    run(*doc, "drawing.add_sheet",
+        {{"projection", std::string("third")},
+         {"paper", std::string("letter")},
+         {"date", std::string("2026-11-30")}});
+    run(*doc, "drawing.add_sheet",
+        {{"name", std::string("Details")},
+         {"paper", std::string("a3")},
+         {"portrait", true},
+         {"scale", std::string("1:2")},
+         {"date", std::string("2026-12-01")}});
+    run(*doc, "drawing.set_title",
+        {{"sheet", std::string("Details")},
+         {"title", std::string("Shelf bracket")},
+         {"material", std::string("Oak")},
+         {"drawn_by", std::string("Ana")},
+         {"class", std::string("Eng 1")},
+         {"teacher", std::string("Mr. Lee")}});
+    run(*doc, "drawing.add_view",
+        {{"sheet", std::string("Details")},
+         {"side", std::string("iso")},
+         {"at", sketch::Point2{150.5, 300.25}},
+         {"scale", std::string("2:1")}});
+    run(*doc, "drawing.set_view",
+        {{"sheet", std::string("Details")},
+         {"view", std::string("Iso")},
+         {"hidden", false},
+         {"smooth", true}});
+    run(*doc, "drawing.move_view", {{"view", std::string("Front")}, {"at", sketch::Point2{90, 70}}});
+    return doc;
+}
+
+}  // namespace
+
+TEST_CASE("a design's drawings are saved in drawings.json, as schema 3, and open the same", "[io][drawing]") {
+    const auto doc = drawnPart();
+    io::Bytes bytes;
+    REQUIRE(io::writeBytes(*doc, bytes).empty());
+    const auto entries = readZip(bytes);
+    REQUIRE(entries.count("drawings.json"));
+    CHECK(entries.at("manifest.json").find(R"("schema": 3)") != std::string::npos);
+    CHECK(entries.at("manifest.json").find(R"("drawings.json")") != std::string::npos);
+
+    auto opened = io::readBytes(bytes, "Bracket.sb");
+    REQUIRE(opened.ok());
+    CHECK(opened.document->drawings() == doc->drawings());
+    CHECK_FALSE(opened.document->canUndo());  // opening isn't a step to undo
+
+    // Saved again, it's the same bytes.
+    io::Bytes again;
+    REQUIRE(io::writeBytes(*opened.document, again).empty());
+    CHECK(again == bytes);
+}
+
+TEST_CASE("a design without drawings is saved as before", "[io][drawing]") {
+    auto doc = drawnPart();
+    while (!doc->drawings().empty()) doc->undo();
+    io::Bytes bytes;
+    REQUIRE(io::writeBytes(*doc, bytes).empty());
+    const auto entries = readZip(bytes);
+    CHECK_FALSE(entries.count("drawings.json"));
+    CHECK(entries.at("manifest.json").find(R"("schema": 1)") != std::string::npos);
+}
+
+TEST_CASE("an assembly whose part has drawings is schema 3 all through", "[io][drawing]") {
+    auto doc = std::make_unique<model::Document>(model::DocKind::Part, "Shelf");
+    REQUIRE(doc->execute(std::make_unique<model::MakeAssemblyCommand>()).empty());
+    REQUIRE(doc->execute(std::make_unique<model::InsertPartCommand>(drawnPart(), 1)).empty());
+    io::Bytes bytes;
+    REQUIRE(io::writeBytes(*doc, bytes).empty());
+    const auto entries = readZip(bytes);
+    // The assembly has no drawings of its own, but an older SketchBillet must not
+    // open it and lose its part's.
+    CHECK(entries.at("manifest.json").find(R"("schema": 3)") != std::string::npos);
+    CHECK_FALSE(entries.count("drawings.json"));
+    const auto* part = doc->parts().front();
+    const std::string where = "parts/" + part->id().toString() + "/";
+    REQUIRE(entries.count(where + "drawings.json"));
+    CHECK(entries.at(where + "manifest.json").find(R"("schema": 3)") != std::string::npos);
+
+    auto opened = io::readBytes(bytes, "Shelf.sb");
+    REQUIRE(opened.ok());
+    CHECK(opened.document->parts().front()->drawings() == part->drawings());
+}
+
+TEST_CASE("damaged drawings say what's wrong", "[io][drawing]") {
+    const auto doc = drawnPart();
+    io::Bytes bytes;
+    REQUIRE(io::writeBytes(*doc, bytes).empty());
+    const auto good = readZip(bytes);
+    const auto open = [&](const std::string& drawings) {
+        auto entries = good;
+        entries["drawings.json"] = drawings;
+        return io::readBytes(makeZip(entries), "Bracket.sb");
+    };
+    for (
+        const char* broken :
+        {R"({"projection": "sideways", "sheets": []})", R"({"projection": "third"})",
+         R"({"projection": "third", "sheets": [{"name": "Sheet 1"}]})", "not json",
+         R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
+              "paper": "letter", "views": [{"id": "00000000-0000-4000-8000-000000000002", "name": "Top",
+              "side": "top", "from": "00000000-0000-4000-8000-000000000009"}]}]})"}) {
+        INFO(broken);
+        auto r = open(broken);
+        REQUIRE_FALSE(r.ok());
+        CHECK(r.issues.front().code == "file.damaged");
+    }
+}
+
+TEST_CASE("a schema 3 file saved by this version still opens", "[io][drawing]") {
+    auto r = io::openFile(std::filesystem::path(SB_TEST_FILES_DIR) / "schema3-bracket-drawing.sb");
+    REQUIRE(r.ok());
+    const auto& d = r.document->drawings();
+    REQUIRE(d.sheets.size() == 1);
+    CHECK(d.projection == model::Projection::ThirdAngle);
+    CHECK(d.sheets[0].views.size() == 4);
+    CHECK(d.sheets[0].title.drawnBy == "Ana");
+}

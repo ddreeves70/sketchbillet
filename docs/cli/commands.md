@@ -79,6 +79,17 @@ volumes and sketch lengths in the design's unit. Positions and sizes are written
 | [`part.relink`](#partrelink) | Links a part to its file where it is now |
 | [`part.make_inside`](#partmake_inside) | Makes a linked part an inside part |
 | [`part.save_as`](#partsave_as) | Saves a part to its own file, and links it |
+| [`drawing.add_sheet`](#drawingadd_sheet) | Adds a drawing sheet: the front, top and side views, lined up, and a title block |
+| [`drawing.set_sheet`](#drawingset_sheet) | Renames a sheet, or changes its paper |
+| [`drawing.delete_sheet`](#drawingdelete_sheet) | Takes a sheet out |
+| [`drawing.set_projection`](#drawingset_projection) | Third-angle or first-angle: where the views go around the front |
+| [`drawing.set_title`](#drawingset_title) | Changes the lines of a sheet's title block |
+| [`drawing.add_view`](#drawingadd_view) | Adds a view of the model, from one side or a corner |
+| [`drawing.add_projected_view`](#drawingadd_projected_view) | Adds a view lined up with another, from a side next to it |
+| [`drawing.move_view`](#drawingmove_view) | Moves a view, and the views made from it |
+| [`drawing.set_view`](#drawingset_view) | Renames a view, or shows or hides its hidden lines and smooth edges |
+| [`drawing.set_scale`](#drawingset_scale) | Sets the scale of a sheet's views, or of one view |
+| [`drawing.delete_view`](#drawingdelete_view) | Takes a view off its sheet |
 
 Plugins can add more commands. [`sketchbillet_cli help`](help.md) lists every command
 SketchBillet has right now.
@@ -3853,4 +3864,313 @@ Saving it again would replace the file, so it doesn't:
 ```console
 $ sketchbillet_cli run --open Box.sb part.save_as part=Lid file=Lid.sb
 error [part.file_there]: Lid.sb is there already. Pick another name, or link Lid to it with part.relink.
+```
+
+## drawing.add_sheet
+
+Adds a **drawing sheet** to the design: a page of paper with views of the model
+on it, saved in the design's own file. A new sheet has the **front**, the
+**top** and a **side** view, lined up, and a **title block** in the corner.
+The views are placed, and the scale picked, by themselves until you say
+otherwise ([`drawing.move_view`](#drawingmove_view),
+[`drawing.set_scale`](#drawingset_scale)). See the sheets with
+[`open --sheets`](open.md#drawing-sheets).
+
+Where the views go around the front depends on the **projection**, which the
+design's first sheet picks from your computer's country: **third-angle** in the
+US, Canada, Japan and Australia (the top view above the front, the right side
+to its right), and **first-angle** everywhere else (the top view below, the
+left side to its right). Every sheet of a design uses the same one; change it
+with [`drawing.set_projection`](#drawingset_projection). The paper size starts
+as Letter in the US, Canada, Mexico, the Philippines, Chile and Colombia, and
+A4 everywhere else.
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `name` | text | no | Its name. Default the next free one of `Sheet 1`, `Sheet 2`, ... |
+| `paper` | `letter`, `a4`, `tabloid` or `a3` | no | Its paper size. Default the one your computer's country uses |
+| `portrait` | true or false | no | `true` for taller than wide. Default `false` |
+| `projection` | `third` or `first` | no | Only for the design's first sheet. Default from your computer's country |
+| `scale` | text | no | Its scale, like `1:2` for half size. Default picked by itself |
+| `date` | text | no | The date in its title block. Default today, like `2026-11-30` |
+
+A bracket, and a sheet of it. `--projection third` asks for third-angle,
+whatever country the computer is in (the examples here use it so they come out
+the same everywhere):
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --save Bracket.sb feature.add_box size=40,20,10
+Bracket: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+wrote Bracket.sb
+$ sketchbillet_cli run --open Bracket.sb --save Bracket.sb --projection third drawing.add_sheet paper=letter date=2026-11-30
+Bracket: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+Drawings, third-angle projection: Sheet 1 (3 views)
+wrote Bracket.sb
+```
+
+A design with a sheet is saved as schema 3, which a SketchBillet older than
+drawings won't open (it says to update), so it can't lose the sheet by saving
+over it. See [the file format](../file-format.md#drawings-schema-3).
+
+## drawing.set_sheet
+
+Renames a sheet, or changes its paper size or which way round it is.
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `sheet` | text | no | Which sheet, like `Sheet 2`. Default the first |
+| `name` | text | no | Its new name |
+| `paper` | `letter`, `a4`, `tabloid` or `a3` | no | Its paper size |
+| `portrait` | true or false | no | `true` for taller than wide, `false` for wider than tall |
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Bracket.sb --save Bracket.sb drawing.set_sheet name="Bracket views" paper=tabloid
+Bracket: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+Drawings, third-angle projection: Bracket views (3 views)
+wrote Bracket.sb
+```
+
+## drawing.delete_sheet
+
+Takes a sheet out of the design, with its views. The model doesn't change. A
+design whose last sheet is gone is saved as it was before drawings.
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `sheet` | text | yes | Which sheet, like `Sheet 2` |
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Bracket.sb --save Spare.sb drawing.add_sheet
+Bracket: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+Drawings, third-angle projection: Bracket views (3 views), Sheet 1 (3 views)
+wrote Spare.sb
+$ sketchbillet_cli run --open Spare.sb --save Spare.sb drawing.delete_sheet sheet="Sheet 1"
+Bracket: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+Drawings, third-angle projection: Bracket views (3 views)
+wrote Spare.sb
+```
+
+## drawing.set_projection
+
+Changes where the views go around the front view, on every sheet: `third`
+(third-angle: the top view above the front, the right side to its right, as in
+the US) or `first` (first-angle: the top view below, the left side to its
+right, as in Europe). The title block shows which. Views made from another view
+go back where they belong.
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `projection` | `third` or `first` | yes | Which projection |
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Spare.sb --save Spare.sb drawing.set_projection projection=first
+Bracket: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+Drawings, first-angle projection: Bracket views (3 views)
+wrote Spare.sb
+```
+
+## drawing.set_title
+
+Changes the lines of a sheet's **title block**, the box in the corner that says
+what the drawing is. A line left empty (`""`) is filled in from the design: the
+title is the design's name, and the material its body's. Your name, class and
+teacher come from Settings in the desktop app.
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `sheet` | text | no | Which sheet, like `Sheet 2`. Default the first |
+| `title` | text | no | What the part is called |
+| `material` | text | no | What it's made of |
+| `drawn_by` | text | no | Who drew it |
+| `class` | text | no | The class, like `"Engineering 1, period 3"` |
+| `teacher` | text | no | The teacher |
+| `date` | text | no | The date, like `2026-11-30` |
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Bracket.sb --save Bracket.sb drawing.set_title drawn_by="Ana Ruiz" class="Engineering 1" teacher="Mr. Lee"
+Bracket: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+Drawings, third-angle projection: Bracket views (3 views)
+wrote Bracket.sb
+```
+
+## drawing.add_view
+
+Adds a view of the model to a sheet, seen straight on from one side, or from a
+corner (`iso`, from the front, right and above at once).
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `sheet` | text | no | Which sheet, like `Sheet 2`. Default the first |
+| `side` | `front`, `back`, `left`, `right`, `top`, `bottom` or `iso` | yes | Which side it looks at |
+| `name` | text | no | Its name. Default the side's, like `Iso` |
+| `at` | x,y | no | Where its middle goes, in mm from the sheet's bottom left corner. Default placed by itself |
+| `scale` | text | no | Its own scale, like `1:2`. Default the sheet's |
+
+An iso view in the top right corner, at half size:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Bracket.sb --save Bracket.sb drawing.add_view side=iso at=360,220 scale=1:2
+Bracket: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+Drawings, third-angle projection: Bracket views (4 views)
+wrote Bracket.sb
+```
+
+## drawing.add_projected_view
+
+Adds a view made from another view on the sheet, seen from a side next to it.
+It's **lined up** with it (straight above or below it, or beside it, as the
+projection says), at its scale, and moves when it moves. A side that isn't next
+to it (the back, from the front) can't be made this way: make it from a view
+it's next to, or add it with [`drawing.add_view`](#drawingadd_view).
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `sheet` | text | no | Which sheet, like `Sheet 2`. Default the first |
+| `from` | text | yes | The view it's made from, like `Front` |
+| `side` | `front`, `back`, `left`, `right`, `top`, `bottom` or `iso` | yes | Which side it looks at |
+| `name` | text | no | Its name. Default the side's, like `Back` |
+| `at` | x,y | no | Where its middle goes, in mm from the sheet's bottom left corner. Default placed by itself |
+
+The back, made from the right side view:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Bracket.sb --save Bracket.sb drawing.add_projected_view from=Right side=back
+Bracket: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+Drawings, third-angle projection: Bracket views (5 views)
+wrote Bracket.sb
+```
+
+From the front, the back isn't next to it:
+
+<!-- cli-example exit=1 -->
+```console
+$ sketchbillet_cli run --open Bracket.sb drawing.add_projected_view from=Front side=back name="Back 2"
+error [drawing.side]: Back 2 on Bracket views can't be made from Front: the back isn't next to the front. Pick a side that is, like the top or the right.
+```
+
+## drawing.move_view
+
+Moves a view on its sheet. The views made from it that you've moved yourself
+move with it, so they stay where you put them next to it; the rest are placed by
+themselves around it. Leave `at` out to let the view be placed by itself again.
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `sheet` | text | no | Which sheet, like `Sheet 2`. Default the first |
+| `view` | text | yes | Which view, like `Front` |
+| `at` | x,y | no | Where its middle goes, in mm from the sheet's bottom left corner, like `100,80` |
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Bracket.sb --save Bracket.sb drawing.move_view view=Front at=110,80
+Bracket: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+Drawings, third-angle projection: Bracket views (5 views)
+wrote Bracket.sb
+```
+
+## drawing.set_view
+
+Renames a view, or shows or hides its **hidden lines** (edges behind something,
+drawn dashed) and **smooth edges** (where faces meet without a corner, like the
+edges of a fillet seen face-on).
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `sheet` | text | no | Which sheet, like `Sheet 2`. Default the first |
+| `view` | text | yes | Which view, like `Iso` |
+| `name` | text | no | Its new name |
+| `hidden` | true or false | no | `true` to show lines behind something, dashed |
+| `smooth` | true or false | no | `true` to show edges where faces meet smoothly |
+
+An iso view usually leaves hidden lines out:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Bracket.sb --save Bracket.sb drawing.set_view view=Iso hidden=false
+Bracket: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+Drawings, third-angle projection: Bracket views (5 views)
+wrote Bracket.sb
+```
+
+## drawing.set_scale
+
+Sets the **scale** of a sheet's views, or of one view and the views made from
+it: `1:2` is half size, `2:1` twice the size. Sizes written on the drawing are
+always the real ones. A sheet's scale `auto` picks the largest standard scale
+(`5:1`, `2:1`, `1:1`, `1:2`, `1:5`, `1:10`, `1:20`, `1:50` or `1:100`) its
+views fit at; a view's scale `sheet` gives it the sheet's again. A view made
+from another has that view's scale.
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `sheet` | text | no | Which sheet, like `Sheet 2`. Default the first |
+| `view` | text | no | Just this view, like `Iso`. Default every view on the sheet |
+| `scale` | text | yes | Like `1:2`; `auto` for a sheet, `sheet` for a view |
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Bracket.sb --save Bracket.sb drawing.set_scale scale=2:1
+Bracket: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+Drawings, third-angle projection: Bracket views (5 views)
+wrote Bracket.sb
+```
+
+<!-- cli-example exit=1 -->
+```console
+$ sketchbillet_cli run --open Bracket.sb drawing.set_scale scale=half
+error [drawing.scale]: A scale is two whole numbers from 1 to 1000, like 1:2 for half size or 2:1 for twice the size. You wrote half.
+```
+
+## drawing.delete_view
+
+Takes a view off its sheet, with the views made from it.
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `sheet` | text | no | Which sheet, like `Sheet 2`. Default the first |
+| `view` | text | yes | Which view, like `Back` |
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Bracket.sb --save Bracket.sb drawing.delete_view view=Back
+Bracket: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+Drawings, third-angle projection: Bracket views (4 views)
+wrote Bracket.sb
+```
+
+The bracket's drawing after all the examples above, listed with
+[`open --sheets`](open.md#drawing-sheets):
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli open Bracket.sb --sheets
+Bracket: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+Drawings, third-angle projection:
+  Bracket views: tabloid landscape, 431.8 x 279.4 mm, scale 2:1
+    title block: Bracket, PLA, drawn by Ana Ruiz, class Engineering 1, teacher Mr. Lee, date 2026-11-30
+    Front      front, at 110, 80 mm
+    Top        top, from Front, placed by itself
+    Right      right, from Front, placed by itself
+    Iso        iso, scale 1:2, at 360, 220 mm, no hidden lines
 ```

@@ -28,6 +28,17 @@ Commands for sketchbillet_cli run:
   component.place          Move component
   component.rename         Rename component
   document.set_units       Set units
+  drawing.add_projected_view Add projected view
+  drawing.add_sheet        Add drawing sheet
+  drawing.add_view         Add drawing view
+  drawing.delete_sheet     Delete drawing sheet
+  drawing.delete_view      Delete drawing view
+  drawing.move_view        Move drawing view
+  drawing.set_projection   Set drawing projection
+  drawing.set_scale        Set drawing scale
+  drawing.set_sheet        Change drawing sheet
+  drawing.set_title        Change title block
+  drawing.set_view         Change drawing view
   explode.add              Add exploded view
   explode.add_step         Add explode step
   explode.delete           Delete exploded view

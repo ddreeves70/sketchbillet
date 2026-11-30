@@ -1,4 +1,5 @@
 #include "sb/model/CommandRegistry.h"
+#include "DrawingRegistry.h"
 
 #include "sb/model/AssemblyCommands.h"
 
@@ -2767,6 +2768,7 @@ CommandRegistry makeBuiltin() {
               return std::make_unique<DeleteParameterCommand>(argText(a, "name"));
           });
 
+    addDrawingCommands(r);
     return r;
 }
 

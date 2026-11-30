@@ -28,6 +28,11 @@ A few things about `.sb` files:
   file, so version control only shows real changes.
 - **Older SketchBillet can't open newer files.** A file saved by a newer SketchBillet says
   "Update SketchBillet to open it" rather than opening wrongly.
+- **Drawings are saved in the design.** A design's drawing sheets (see
+  [`drawing.add_sheet`](../cli/commands.md#drawingadd_sheet)) are kept in its
+  own `.sb` file, with the model, so the drawing always matches it. A
+  SketchBillet from before drawings asks to be updated before it opens one, so
+  it can't lose the sheets by saving over them.
 
 ## Exporting
 

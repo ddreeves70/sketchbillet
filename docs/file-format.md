@@ -1,4 +1,4 @@
-# The .sb file format (schemas 1 and 2)
+# The .sb file format (schemas 1 to 3)
 
 A `.sb` file is a design. It is an ordinary zip file holding JSON text files, so
 you can rename it to `.zip`, open it and read every step. The code that reads and
@@ -10,7 +10,9 @@ when you change a number.
 
 A part (one design with steps) is saved as schema 1. An assembly (parts put
 together) is saved as schema 2, with each of its parts inside it as a schema 1
-part; see [Assemblies (schema 2)](#assemblies-schema-2).
+part; see [Assemblies (schema 2)](#assemblies-schema-2). A design with drawing
+sheets, part or assembly, is saved as schema 3; see
+[Drawings (schema 3)](#drawings-schema-3).
 
 ## What's inside
 
@@ -59,7 +61,7 @@ which can be binary.
 | Key | Meaning |
 | --- | --- |
 | `format` | Always `"sketchbillet"`. A file without it is not a SketchBillet design. |
-| `schema` | The format version, a whole number. A part is schema 1; an assembly is schema 2. |
+| `schema` | The format version, a whole number. A part is schema 1; an assembly is schema 2; a design with drawings (or an assembly with a part that has them) is schema 3. |
 | `app` | The SketchBillet version that saved the file. For information only. |
 | `units` | Units of every number in the file: lengths in millimeters, angles in radians. |
 | `document.id` | The design's UUID. It never changes, even when the file is renamed. |
@@ -597,6 +599,59 @@ name, kind or sides, or joins components that aren't there. An assembly that say
 schema 1 is damaged too. A SketchBillet that only knows schema 1 says the file is
 `file.too_new` and to update SketchBillet.
 
+## Drawings (schema 3)
+
+A design's drawing sheets are saved in its own file, in `drawings.json` (see
+the [drawings plan](design/drawings.md)). Only a design with at least one sheet
+has it, and such a design is saved as **schema 3**, part or assembly
+(`document.kind` still says which). A part inside an assembly keeps its own
+sheets in its own folder, `parts/<id>/drawings.json`, and makes the whole
+assembly schema 3. An older SketchBillet sees a schema newer than it knows and
+says to update (`file.too_new`), rather than opening the model and losing the
+sheets the next time it saves.
+
+```json
+{
+  "projection": "third",
+  "sheets": [
+    {
+      "id": "c0b8e1de-...",
+      "name": "Sheet 1",
+      "paper": "letter",
+      "portrait": false,
+      "scale": "1:2",
+      "title": { "class": "", "date": "2026-11-30", "drawn_by": "Ana", "material": "", "teacher": "", "title": "" },
+      "views": [
+        { "id": "5f0e...", "name": "Front", "side": "front", "at": [90.0, 70.0], "hidden": true, "smooth": false },
+        { "id": "9a3c...", "name": "Top", "side": "top", "from": "5f0e...", "hidden": true, "smooth": false }
+      ]
+    }
+  ]
+}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `projection` | `"third"` (third-angle) or `"first"` (first-angle): where views go around the view they're made from, for every sheet. Picked with the first sheet and kept, so the drawing comes out the same on any computer. |
+| `sheets` | The sheets, in the order of their page tabs. |
+| `id`, `name` | A sheet's UUID and name. No two sheets share a name. |
+| `paper` | `"letter"` (279.4 by 215.9 mm), `"a4"` (297 by 210 mm), `"tabloid"` (431.8 by 279.4 mm) or `"a3"` (420 by 297 mm). |
+| `portrait` | `true` if the sheet is taller than wide. |
+| `scale` | The views' scale, like `"1:2"`. Left out, it's picked each time the sheet is drawn: the largest standard scale the views fit at. |
+| `title` | The title block's lines. An empty one is filled in from the design when it's drawn: the `title` is the design's name, the `material` its body's. |
+| `views` | The sheet's views. A view made from another comes after it. |
+| `views[].id`, `name` | A view's UUID and name. No two views on a sheet share a name. |
+| `views[].side` | Which side it looks at: `"front"`, `"back"`, `"left"`, `"right"`, `"top"`, `"bottom"` or `"iso"`. |
+| `views[].from` | For a projected view, the id of the view on the same sheet it's made from, of a side next to it. It's lined up with that view and has its scale. |
+| `views[].scale` | A base view's own scale, like `"2:1"`. Left out, the sheet's. |
+| `views[].at` | Where its middle is on the sheet, `[x, y]` in mm from the sheet's bottom left corner. Left out, it's placed by itself. |
+| `views[].hidden`, `smooth` | Whether it shows hidden lines (dashed) and smooth edges. |
+
+A design is `file.damaged` if `drawings.json` isn't a list of sheets, a sheet or
+view is missing its id, name, paper or side, a scale or projection can't be
+read, two sheets (or two views on a sheet) share a name, or a view is made from
+a view that isn't before it on its sheet, or of a side that isn't next to it.
+
 ## Changing the format
 
 - Adding a step type, or an optional key that older SketchBillet can ignore, keeps schema 1.
@@ -630,6 +685,9 @@ schema 1 is damaged too. A SketchBillet that only knows schema 1 says the file i
   assembly as an empty part. A part is still saved as schema 1, so a part saved
   by a newer SketchBillet still opens in an older one. A part inside an assembly
   is saved as schema 1 too.
+- Drawings (Nov 2026) are schema 3, because an older SketchBillet would open the
+  model and drop the sheets the next time it saved. A design without drawings is
+  still saved as schema 1 or 2.
 - Anything an older SketchBillet would read wrongly bumps `schema` (in
   `src/core/include/sb/core/Version.h`) and adds a migration from the old schema.
 - `tests/files/` holds files saved with each schema. They are checked in and never

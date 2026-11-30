@@ -355,7 +355,7 @@ as before.
 - **sb_io:** reading and writing sheets (schema 3), the PDF and DXF writers.
 - **sb.drawings:** the page tabs, the sheet canvas, the Drawing ribbon tab, the
   tree and properties, printing.
-- **sketchbillet_cli:** `drawing.*` commands, `open --views`, `--export` to PDF and
+- **sketchbillet_cli:** `drawing.*` commands, `open --sheets`, `--export` to PDF and
   DXF.
 
 ## Building it
@@ -364,8 +364,17 @@ Each step is one or a few pull requests, with tests and guides as it goes:
 
 1. **Projected lines:** `IKernel::project()`, with property tests and a corpus
    case. Plugin API bump. (Done.)
-2. **Sheets in the design** from the command line: base and projected views,
-   the title block, scales, the projection from the computer's country; schema 3.
+2. **Sheets in the design** from the command line, in two pull requests:
+   1. Sheets and views as data: the `drawing.*` commands, the title block, the
+      projection and paper from the computer's country, schema 3, and
+      `open --sheets`. (Done.) A sheet's scale and a view's place can be left
+      to be picked by themselves, each time the sheet is drawn, so a new sheet
+      needs no geometry to make, and follows the model as it grows until the
+      student sets them.
+   2. Drawing them: each view's lines placed on the sheet, the scale picked,
+      views placed around the ones they're made from, and what `open --sheets`
+      shows of them. A design with several bodies is drawn as one, so one body
+      hides another (`project()` takes several shapes).
 3. **PDF and DXF** from the command line, with outside checkers in the tests.
 4. **The drawing tab** in the app: the sheet, placing and dragging views,
    printing and exporting.
