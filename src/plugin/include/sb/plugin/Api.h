@@ -219,7 +219,10 @@ class PluginContext;
 /// Version 78 draws sheets: IKernel::project() takes several shapes seen
 /// together (a kernel must now override that one), kernel::ViewLine::shape, and
 /// model::drawSheet() in sb/model/DrawingLayout.h.
-inline constexpr int kPluginApiVersion = 78;
+/// Version 79 draws a sheet's frame (DrawnSheet::frame and texts: the border, the
+/// title block, the projection symbol) and one view alone (model::drawView()),
+/// and writes drawings out (sb/io/DrawingExport.h: PDF and DXF).
+inline constexpr int kPluginApiVersion = 79;
 
 /// The function every plugin provides. SketchBillet calls it once, at start, to let the
 /// plugin add its commands and start listening to events.

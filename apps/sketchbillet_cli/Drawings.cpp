@@ -1,7 +1,9 @@
 #include "Drawings.h"
 
+#include "sb/io/DrawingExport.h"
 #include "sb/model/DrawingLayout.h"
 
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -41,6 +43,16 @@ std::string mm(double v) {
     while (out.back() == '0') out.pop_back();
     if (out.back() == '.') out.pop_back();
     return out == "-0" ? "0" : out;
+}
+
+// Problems, as main.cpp prints them.
+void printIssues(const Diagnostics& issues) {
+    for (const auto& d : issues) {
+        const char* kind = d.severity == Severity::Error     ? "error"
+                           : d.severity == Severity::Warning ? "warning"
+                                                             : "note";
+        std::fprintf(stderr, "%s [%s]: %s\n", kind, d.code.c_str(), d.message.c_str());
+    }
 }
 
 std::string plural(std::size_t n, const char* one, const char* many) {
@@ -99,6 +111,80 @@ void printSheets(const model::Document& doc, const model::RebuildReport& report,
             std::printf("    %s [%s]: %s\n", issue.severity == Severity::Error ? "error" : "warning",
                         issue.code.c_str(), issue.message.c_str());
     }
+}
+
+bool isDrawingFile(const std::filesystem::path& out) {
+    std::string ext = out.extension().string();
+    for (auto& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return ext == ".pdf" || ext == ".dxf";
+}
+
+int exportDrawing(const model::Document& doc, const model::RebuildReport& report, kernel::IKernel& kernel,
+                  const std::filesystem::path& out, const std::string& sheetName,
+                  const std::string& viewSide) {
+    std::string ext = out.extension().string();
+    for (auto& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const bool pdf = ext == ".pdf";
+
+    // One view by itself, for a cutter.
+    if (!viewSide.empty()) {
+        const auto side = model::parseSide(viewSide);
+        if (pdf || !side) {
+            std::fprintf(
+                stderr,
+                pdf ? "error: --view writes one view by itself as a DXF, for a cutter. Use a name ending "
+                      "in .dxf, or leave --view out to put the drawing sheets in the PDF.\n"
+                    : "error: --view is a side: front, back, left, right, top, bottom or iso.\n");
+            return 2;
+        }
+        const auto view = model::drawView(doc, report, kernel, *side, false);
+        if (auto issues = io::writeViewDxf(view, out); !issues.empty()) {
+            printIssues(issues);
+            return 1;
+        }
+        std::printf("wrote %s: the %s view at 1:1, %s x %s mm, %s\n", out.string().c_str(),
+                    model::sideName(*side), mm(view.size.x).c_str(), mm(view.size.y).c_str(),
+                    plural(view.visible.size(), "line", "lines").c_str());
+        return 0;
+    }
+
+    const auto& sheets = doc.drawings().sheets;
+    if (sheets.empty()) {
+        std::fprintf(stderr,
+                     "error [export.no_sheet]: %s has no drawing sheets to export. Add one with "
+                     "drawing.add_sheet%s.\n",
+                     doc.name().c_str(), pdf ? "" : ", or export one view by itself with --view top");
+        return 1;
+    }
+    std::vector<const model::Sheet*> which;
+    for (const auto& s : sheets)
+        if (sheetName.empty() || s.name == sheetName) which.push_back(&s);
+    if (which.empty()) {
+        std::string names;
+        for (const auto& s : sheets) names += (names.empty() ? "" : ", ") + s.name;
+        std::fprintf(stderr, "error: %s has no sheet called %s. Its sheets are: %s.\n", doc.name().c_str(),
+                     sheetName.c_str(), names.c_str());
+        return 1;
+    }
+    if (!pdf) which.resize(1);  // a DXF holds one sheet
+
+    std::vector<model::DrawnSheet> drawn;
+    for (const auto* s : which) {
+        drawn.push_back(model::drawSheet(doc, report, kernel, *s));
+        printIssues(drawn.back().issues);
+    }
+    const auto issues = pdf ? io::writePdf(drawn, doc.name(), out) : io::writeDxf(drawn.front(), out);
+    if (!issues.empty()) {
+        printIssues(issues);
+        return 1;
+    }
+    std::string what;
+    for (const auto& d : drawn)
+        what += (what.empty() ? "" : ", ") + d.name + " at " + model::scaleText(d.scale);
+    std::printf("wrote %s: %s\n", out.string().c_str(), what.c_str());
+    if (!pdf && sheets.size() > 1 && sheetName.empty())
+        std::printf("(a DXF holds one sheet: pick another with --sheet \"%s\")\n", sheets[1].name.c_str());
+    return 0;
 }
 
 }  // namespace sb::cli

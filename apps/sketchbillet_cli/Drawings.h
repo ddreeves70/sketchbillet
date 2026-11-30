@@ -3,6 +3,8 @@
 // The command line's side of drawings: what new drawings start with, from the
 // computer's country, and listing a design's sheets.
 
+#include <filesystem>
+#include <string>
 #include <string_view>
 
 #include "sb/model/Document.h"
@@ -20,5 +22,15 @@ void printDrawingsLine(const model::Document& doc);
 // Every sheet as it's drawn: its paper, scale, title block, and where each
 // view is, how big, and how many lines it has (open --sheets).
 void printSheets(const model::Document& doc, const model::RebuildReport& report, kernel::IKernel& kernel);
+
+// Whether a file name is a drawing to export: ends in .pdf or .dxf.
+bool isDrawingFile(const std::filesystem::path& out);
+
+// open --export out.pdf|out.dxf [--sheet <name>] [--view <side>]: writes the
+// design's sheets (a PDF: every sheet, or the one named; a DXF: one sheet), or
+// with --view one view by itself at 1:1 as a DXF. Returns the exit code.
+int exportDrawing(const model::Document& doc, const model::RebuildReport& report, kernel::IKernel& kernel,
+                  const std::filesystem::path& out, const std::string& sheetName,
+                  const std::string& viewSide);
 
 }  // namespace sb::cli

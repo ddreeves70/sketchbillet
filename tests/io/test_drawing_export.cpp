@@ -1,0 +1,127 @@
+// The PDF and DXF writers, on a sheet made by hand: page sizes, pens, curves,
+// text (escaped, in Windows-1252), the PDF's cross-reference table, the DXF's
+// layers, and the same bytes every time. tools/drawings/check_exports.py reads
+// real exports back with outside programs.
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <filesystem>
+#include <string>
+
+#include "sb/io/DrawingExport.h"
+
+using namespace sb;
+using model::Pen;
+
+namespace {
+
+std::size_t count(const std::string& text, const std::string& what) {
+    std::size_t n = 0;
+    for (auto at = text.find(what); at != std::string::npos; at = text.find(what, at + what.size())) ++n;
+    return n;
+}
+
+model::DrawnSheet sheet() {
+    model::DrawnSheet s;
+    s.name = "Sheet 1";
+    s.size = {279.4, 215.9};  // Letter, landscape
+    s.frame.push_back({kernel::Line2{{10, 10}, {269.4, 10}}, Pen::Border});
+    s.frame.push_back({kernel::Circle2{{250, 20}, 4}, Pen::Thin});
+    model::DrawnView v;
+    v.name = "Front";
+    v.visible.push_back({kernel::Line2{{50, 50}, {90, 50}}});
+    v.visible.push_back({kernel::Arc2{{70, 70}, 10, 3.14159265358979 / 2, 3.14159265358979}});
+    v.visible.push_back({kernel::Polyline2{{{0, 0}, {10, 0}, {10, 10}, {0, 0}}}});
+    v.hidden.push_back({kernel::Line2{{60, 50}, {60, 60}}});
+    s.views.push_back(v);
+    s.texts.push_back({{20, 20}, 3.5, "Drawn by: Zoë (me) \\o/", model::TextAlign::Left});
+    s.texts.push_back({{70, 40}, 3.5, "Front", model::TextAlign::Center});
+    s.texts.push_back({{70, 30}, 3.5, "日本", model::TextAlign::Right});
+    return s;
+}
+
+}  // namespace
+
+TEST_CASE("a PDF has a page of each sheet's real size, drawn in mm", "[io][drawing]") {
+    auto two = sheet();
+    two.size = {210, 297};  // A4, portrait
+    const std::string pdf = io::pdfBytes({sheet(), two}, "Bracket");
+    REQUIRE(pdf.rfind("%PDF-1.4\n", 0) == 0);
+    CHECK(pdf.find("/Count 2") != std::string::npos);
+    // Letter is 792 x 612 points; A4 595.2756 x 841.8898.
+    CHECK(pdf.find("/MediaBox [0 0 792 612]") != std::string::npos);
+    CHECK(pdf.find("/MediaBox [0 0 595.2756 841.8898]") != std::string::npos);
+    // Drawn in mm: 72 / 25.4 points each.
+    CHECK(pdf.find("2.8346 0 0 2.8346 0 0 cm") != std::string::npos);
+    // The pens: visible 0.5 mm, hidden 0.25 mm and dashed, the border 0.7 mm.
+    CHECK(pdf.find("0.5 w [] 0 d") != std::string::npos);
+    CHECK(pdf.find("0.25 w [3 1.5] 0 d") != std::string::npos);
+    CHECK(pdf.find("0.7 w [] 0 d") != std::string::npos);
+    CHECK(pdf.find("50 50 m 90 50 l S") != std::string::npos);
+    // A circle is four curves, a quarter-turn arc one.
+    CHECK(count(pdf, " c\n") == 2 * (4 + 1));
+    // Text: Helvetica, ( ) and \ escaped, ë in Windows-1252, other letters as ?.
+    CHECK(pdf.find("/BaseFont /Helvetica /Encoding /WinAnsiEncoding") != std::string::npos);
+    CHECK(pdf.find("(Drawn by: Zo\\353 \\(me\\) \\\\o/) Tj") != std::string::npos);
+    CHECK(pdf.find("(\?\?) Tj") != std::string::npos);
+    CHECK(pdf.find("/Title (Bracket)") != std::string::npos);
+    // Centered: "Front" is 2.334 em wide (F 611 + r 333 + o 556 + n 556 + t 278
+    // thousandths), at 3.5 / 0.718 = 4.8747 mm: 11.3774 mm, so it starts at 70 - 5.6887.
+    CHECK(pdf.find("BT /F1 4.8747 Tf 64.3113 40 Td (Front) Tj ET") != std::string::npos);
+
+    // The cross-reference table points at each object.
+    const auto xref = pdf.find("\nxref\n");
+    REQUIRE(xref != std::string::npos);
+    const auto start = std::stoul(pdf.substr(pdf.find("startxref\n") + 10));
+    CHECK(start == xref + 1);
+    const auto free = pdf.find("0000000000 65535 f \n", xref);
+    REQUIRE(free == xref + std::string("\nxref\n0 9\n").size());
+    for (int n = 1; n <= 8; ++n) {  // each entry is 20 bytes
+        const auto offset = std::stoul(pdf.substr(free + 20 * static_cast<std::size_t>(n), 10));
+        const std::string object = std::to_string(n) + " 0 obj";
+        CHECK(pdf.compare(offset, object.size(), object) == 0);
+    }
+
+    // The same sheets, the same bytes.
+    CHECK(io::pdfBytes({sheet(), two}, "Bracket") == pdf);
+}
+
+TEST_CASE("a DXF puts each line on its layer, exact", "[io][drawing]") {
+    const std::string dxf = io::dxfBytes(sheet());
+    CHECK(dxf.find("$ACADVER\n1\nAC1009\n") != std::string::npos);
+    CHECK(dxf.find("2\nHIDDEN\n70\n0\n62\n5\n6\nHIDDEN\n") !=
+          std::string::npos);  // the HIDDEN layer is dashed
+    CHECK(dxf.find("0\nLINE\n8\nVISIBLE\n10\n50\n20\n50\n30\n0\n11\n90\n21\n50\n") != std::string::npos);
+    CHECK(dxf.find("0\nLINE\n8\nHIDDEN\n10\n60\n") != std::string::npos);
+    CHECK(dxf.find("0\nCIRCLE\n8\nBORDER\n10\n250\n20\n20\n30\n0\n40\n4\n") != std::string::npos);
+    // An arc's angles are in degrees.
+    CHECK(dxf.find("0\nARC\n8\nVISIBLE\n10\n70\n20\n70\n30\n0\n40\n10\n50\n90\n51\n180\n") !=
+          std::string::npos);
+    // A closed polyline is closed (70 = 1), its last point not repeated.
+    CHECK(dxf.find("0\nPOLYLINE\n8\nVISIBLE\n66\n1\n10\n0\n20\n0\n30\n0\n70\n1\n") != std::string::npos);
+    CHECK(count(dxf, "0\nVERTEX\n") == 3);
+    // Text: centered with 72 = 1 and its point again in 11; letters in Windows-1252.
+    CHECK(dxf.find("1\nFront\n72\n1\n11\n70\n21\n40\n") != std::string::npos);
+    CHECK(dxf.find("1\nDrawn by: Zo\xEB (me) \\o/\n") != std::string::npos);
+    CHECK(dxf.substr(dxf.size() - 6) == "0\nEOF\n");
+    CHECK(io::dxfBytes(sheet()) == dxf);
+}
+
+TEST_CASE("a view by itself goes into a DXF at 1:1", "[io][drawing]") {
+    model::DrawnView v;
+    v.at = {30, 20};
+    v.size = {60, 40};
+    v.visible.push_back({kernel::Circle2{{30, 20}, 8}});
+    const std::string dxf = io::viewDxfBytes(v);
+    CHECK(dxf.find("$EXTMIN\n10\n0\n20\n0\n") != std::string::npos);
+    CHECK(dxf.find("$EXTMAX\n10\n60\n20\n40\n") != std::string::npos);
+    CHECK(dxf.find("0\nCIRCLE\n8\nVISIBLE\n10\n30\n20\n20\n30\n0\n40\n8\n") != std::string::npos);
+}
+
+TEST_CASE("exports that can't be made say why", "[io][drawing]") {
+    const auto folder = std::filesystem::temp_directory_path() / "sb_no_such_folder" / "deeper";
+    CHECK(io::writePdf({}, "Bracket", "out.pdf").front().code == "export.no_sheet");
+    CHECK(io::writeViewDxf({}, "out.dxf").front().code == "export.empty");
+    CHECK(io::writePdf({sheet()}, "Bracket", folder / "out.pdf").front().code == "export.cant_write");
+    CHECK(io::writeDxf(sheet(), folder / "out.dxf").front().code == "export.cant_write");
+}

@@ -47,6 +47,8 @@ shape, not the steps, so keep the `.sb` file too. In the desktop app, use
 | STL | `.stl` | 3D printing: open it in your slicer (Cura, PrusaSlicer, Bambu Studio, ...) |
 | 3MF | `.3mf` | 3D printing too, with more than an STL holds: the part's name, its material and color, and that it's in millimeters, so it never opens 25 times too big or small |
 | STEP | `.step` or `.stp` | Other CAD programs (Fusion, SolidWorks, FreeCAD, Onshape), and machine shops |
+| PDF | `.pdf` | A [drawing](../cli/commands.md#drawingadd_sheet) to print or send to a teacher or a shop: each sheet a page of its real size. Print it at 100% |
+| DXF | `.dxf` | A drawing sheet for other CAD programs, or one view by itself at 1:1 for a laser cutter, vinyl cutter or CNC router (`--view top`). See [Export a drawing](../cli/open.md#export-a-drawing) |
 
 <!-- cli-example -->
 ```console

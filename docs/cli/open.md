@@ -14,6 +14,8 @@ sketchbillet_cli open <file.sb> --faces <name>
 sketchbillet_cli open <file.sb> --points <name>
 sketchbillet_cli open <file.sb> --components
 sketchbillet_cli open <file.sb> --sheets
+sketchbillet_cli open <file.sb> --export <out.pdf|out.dxf> [--sheet <name>]
+sketchbillet_cli open <file.sb> --export <out.dxf> --view <side>
 sketchbillet_cli open <assembly.sb> --edges <component>
 sketchbillet_cli open <assembly.sb> --export <out.3mf|out.step>
 ```
@@ -31,6 +33,10 @@ sketchbillet_cli open <assembly.sb> --export <out.3mf|out.step>
 | `--points <name>` | Also list the points (corners) of this step's body, numbered |
 | `--components` | For an [assembly](#an-assembly): also say which way each component faces |
 | `--sheets` | Also list the design's [drawing sheets](#drawing-sheets): each one's paper, scale and title block, and its views |
+| `--export <out.pdf>` | Write the design's [drawing sheets](#export-a-drawing) as a PDF, a page each, to print or send |
+| `--export <out.dxf>` | Write one drawing sheet as a DXF, for other CAD programs |
+| `--sheet <name>` | With `--export`: just this sheet, like `"Sheet 2"`. A DXF holds one sheet: without it, the first |
+| `--view <side>` | With `--export <out.dxf>`: just one view, by itself at 1:1 with no sheet, for a laser cutter, vinyl cutter or CNC router: `top`, `front`, `back`, `left`, `right`, `bottom` or `iso` |
 | `--export <out.3mf>` | For an assembly: write it as a 3MF file, put together, each part once with a copy where each component is (see [below](#export-an-assembly)) |
 | `--export <out.step>` | For an assembly: write it as a STEP file that other CAD programs open as an assembly, each part once with a named copy for each component (see [below](#export-an-assembly)) |
 | `--edges "Wheel 1"` | For an assembly: list a component's edges (or `--faces`, `--points`), numbered as [joints](commands.md#jointadd) take them (see [below](#a-components-edges-faces-and-points)) |
@@ -472,6 +478,71 @@ Drawings, first-angle projection:
     Top        top, from Front, at 108.5, 107 mm (placed by itself), 120 x 60 mm, 4 lines, 0 hidden
     Left       left, from Front, at 218.5, 161 mm (placed by itself), 60 x 8 mm, 4 lines, 0 hidden
     Iso        iso, scale 1:2, at 230, 90 mm, 31.82 x 20 mm, 9 lines, 3 hidden
+```
+
+## Export a drawing
+
+`--export` with a name ending in `.pdf` writes every drawing sheet as a page of
+its real size: a Letter sheet is a Letter page. Its lines are lines, not a
+picture, so it prints sharp and measures true; print it at **100%** (or
+"actual size"), not "fit to page". Visible lines are 0.5 mm wide, hidden lines
+0.25 mm and dashed. A name ending in `.dxf` writes one sheet for other CAD
+programs: its lines on layers `VISIBLE`, `HIDDEN`, `BORDER` and `TEXT`, in mm,
+with lines, arcs and circles kept exact.
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --save Tag.sb feature.add_box size=60,30,4
+...
+$ sketchbillet_cli run --open Tag.sb --save Tag.sb feature.add_cylinder base=10,15,-1 radius=4 height=6
+...
+$ sketchbillet_cli run --open Tag.sb --save Tag.sb feature.add_boolean operation=cut a=Box1 b=Cylinder1
+...
+$ sketchbillet_cli run --open Tag.sb --save Tag.sb --projection third drawing.add_sheet paper=letter date=2026-11-30
+...
+$ sketchbillet_cli open Tag.sb --export Tag.pdf
+Tag: 3 steps
+  Box1         ok  volume 7200.00 mm^3
+  Cylinder1    ok  volume 301.59 mm^3
+  Cut1         ok  volume 6998.94 mm^3  mass 8.68 g (PLA)
+Drawings, third-angle projection: Sheet 1 (3 views)
+wrote Tag.pdf: Sheet 1 at 2:1
+$ sketchbillet_cli open Tag.sb --export Tag.dxf
+Tag: 3 steps
+  Box1         ok  volume 7200.00 mm^3
+  Cylinder1    ok  volume 301.59 mm^3
+  Cut1         ok  volume 6998.94 mm^3  mass 8.68 g (PLA)
+Drawings, third-angle projection: Sheet 1 (3 views)
+wrote Tag.dxf: Sheet 1 at 2:1
+```
+
+For a **laser cutter**, a vinyl cutter or a CNC router, `--view` writes just one
+view, by itself at 1:1, with no border or title block, and no hidden lines
+(a cutter would cut them). Its lines are where the model's are: the model's
+0, 0, 0 is the DXF's 0, 0. A flat part's top view is its outline, with real
+circles for its holes. It doesn't need a drawing sheet.
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli open Tag.sb --export Tag-cut.dxf --view top
+Tag: 3 steps
+  Box1         ok  volume 7200.00 mm^3
+  Cylinder1    ok  volume 301.59 mm^3
+  Cut1         ok  volume 6998.94 mm^3  mass 8.68 g (PLA)
+Drawings, third-angle projection: Sheet 1 (3 views)
+wrote Tag-cut.dxf: the top view at 1:1, 60 x 30 mm, 5 lines
+```
+
+A design without drawing sheets has nothing to put in a PDF:
+
+<!-- cli-example exit=1 -->
+```console
+$ sketchbillet_cli run --save Plain.sb feature.add_box size=20,20,20
+...
+$ sketchbillet_cli open Plain.sb --export Plain.pdf
+Plain: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+error [export.no_sheet]: Plain has no drawing sheets to export. Add one with drawing.add_sheet.
 ```
 
 ## Files that can't be opened

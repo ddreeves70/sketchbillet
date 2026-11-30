@@ -377,6 +377,10 @@ Each step is one or a few pull requests, with tests and guides as it goes:
       hides another (`project()` takes several shapes); an assembly is drawn
       as its parts where they're placed. (Done: `model::drawSheet()`.)
 3. **PDF and DXF** from the command line, with outside checkers in the tests.
+   (Done: `sb/io/DrawingExport.h`, `open --export` with `--sheet` and `--view`,
+   and the `drawings.exports` test, which reads them back with pypdf, ezdxf and
+   qpdf. The sheet's frame, title block and projection symbol are drawn by
+   `drawSheet()`, so the app will draw the same.)
 4. **The drawing tab** in the app: the sheet, placing and dragging views,
    printing and exporting.
 5. **Sizes:** first the ones added by themselves (sketch dimensions, then each
