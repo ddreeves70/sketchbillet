@@ -1,9 +1,10 @@
 # Drawings
 
 > **Draft, for review.** Phase 4's second item (see the [roadmap](roadmap.md)),
-> after [Assemblies](assemblies.md). Nothing here is built yet. Three choices need
-> a decision before building starts; they're marked **Proposed** below and
-> listed under [Questions for review](#questions-for-review). Changes to
+> after [Assemblies](assemblies.md). Nothing here is built yet. Four choices were
+> made on Nov 30, 2026: a design's drawings are saved **inside its own file**;
+> the projection **follows the computer's country**; PDF and DXF come from **our
+> own small writers**; and a new drawing **adds its sizes by itself**. Changes to
 > `sb_model`, `sb_kernel`, naming and the file format need a line-by-line human
 > review, as always.
 
@@ -21,10 +22,10 @@ This page covers what the student gets, in the order it gets built:
 | Part | What the student gets | Status |
 | --- | --- | --- |
 | 1. Projected lines | The model's edges seen from one side, with hidden edges found | Planned |
-| 2. Drawing documents | A drawing of a part or an assembly: sheets, views, scale, title block | Planned |
+| 2. Drawings in the design | Sheets saved in the part's or assembly's own file: views, scale, title block | Planned |
 | 3. PDF and DXF | A drawing exported to print or send, and one view to a laser cutter | Planned |
-| 4. In the app | A drawing tab: placing and dragging views, printing | Planned |
-| 5. Dimensions | Sizes picked on the views, which follow the model when it changes; center marks | Planned |
+| 4. In the app | Sheets as page tabs in the design's tab: placing and dragging views, printing | Planned |
+| 5. Dimensions | Sizes added by themselves from the model's own numbers, more picked on the views, all following the model when it changes; center marks | Planned |
 | 6. Section views | A view cut through the part, with the cut faces hatched | Planned |
 | 7. Assembly drawings | Assembly and exploded views, a parts list table and balloons | Planned |
 | 8. Guides | The user's guide, a tutorial, and reference drawings | Planned |
@@ -33,8 +34,8 @@ This page covers what the student gets, in the order it gets built:
 
 These words mean one thing each, in the app, the guides and the code:
 
-- A **drawing** is a document of the kind `drawing`: pictures of a part or an
-  assembly on sheets of paper.
+- A **drawing** is pictures of a part or an assembly on sheets of paper. A
+  design's drawings are saved in its own `.sb` file.
 - A **sheet** is one page of a drawing, with a size (Letter, A4, Tabloid, A3)
   and a **title block**: the box in the corner with the name, the student, the
   scale and the date.
@@ -47,9 +48,9 @@ These words mean one thing each, in the app, the guides and the code:
 - **Visible** edges are drawn as thick lines, **hidden** edges (behind
   something) as thin dashed lines, and **center lines** as thin long-and-short
   dashes.
-- A **dimension** is a size written on a view, with arrows: a length, a
-  diameter, a radius or an angle.
-- **Third-angle projection** (used in the US and Canada) puts the top view
+- A **dimension** (a **size**, in the app) is a number written on a view, with
+  arrows: a length, a diameter, a radius or an angle.
+- **Third-angle projection** (used in the US, Canada, Japan and Australia) puts the top view
   above the front view and the right side to its right. **First-angle** (most
   other countries, ISO) puts them the other way round. A symbol in the title
   block says which.
@@ -93,25 +94,28 @@ virtual OpResult<ProjectedView> project(const ShapeHandle& shape, const ViewDire
   its shape's id and worked out again only when the model changes. It's
   deterministic, like every kernel operation, and gets a corpus case.
 
-## 2. Drawing documents
+## 2. Drawings in the design
 
-**Proposed:** a drawing is its own `.sb` file, of the kind `drawing`, **linked** to
-the part or assembly it draws, exactly as an assembly links a part
-([Assemblies, 1](assemblies.md#1-where-parts-live)):
+A design's drawings are saved **inside its own `.sb` file**, with the model
+(decided Nov 30, 2026):
 
-- It finds the design by its id if the file moves, and keeps a copy of it
-  inside, so a drawing always opens and prints, even sent by itself to a
-  teacher or a shop.
-- When the design changes, the drawing updates when it's opened, and says so.
-- It has its own undo history, so arranging a sheet never mixes with modeling
-  steps.
-- **File > New Drawing** in a part or an assembly makes one of it, with three
-  views and the title block filled in, and opens it in a tab of its own.
+- **One file per project.** A student hands in one file, and the drawing always
+  matches the model: there's no second file to lose, move or forget to update.
+- **Sheets are pages of the design.** The design's tab gets a row of page tabs
+  at the bottom, like a spreadsheet's: **Model**, then **Sheet 1**, **Sheet 2**.
+  **Insert > Drawing Sheet** (or **New Drawing** on the Model tab) adds one,
+  with three views and the title block filled in.
+- **One undo history,** as each file has one: undo after placing a view takes
+  the view away; undo after a modeling step takes the step away, and the views
+  are drawn again.
+- **An assembly's file holds its parts' drawings too:** a sheet can draw the
+  assembly, or any part inside it, so a whole project (the car, its parts and
+  every drawing) is one file. A linked part's own drawings stay in the part's
+  file.
+- **Sending a drawing** to a teacher or a shop means sending its PDF (part 3),
+  which needs no SketchBillet to open.
 
-(The other way, sheets saved inside the design's own file, is under
-[Questions for review](#questions-for-review).)
-
-A drawing holds:
+A design's drawings hold:
 
 - **Sheets,** each with a size, landscape or portrait, a title block, and its
   views. Letter and A4 come first; the default follows the computer's paper
@@ -121,8 +125,8 @@ A drawing holds:
   the units, the projection symbol, and "Sheet 1 of 2". Each line can be
   changed on the sheet.
 - **Views,** each with:
-  - what it draws: the drawing's design, or one part of an assembly (so an
-    assembly's drawing can hold its parts' drawings too, one per sheet);
+  - what it draws: the design, or one part inside an assembly (so an assembly
+    can hold its parts' drawings too, one per sheet);
   - which way it looks: front, back, top, bottom, left, right, or the iso
     corner, or turned from one of them;
   - for a projected view, the view it's projected from: it stays lined up with
@@ -132,14 +136,22 @@ A drawing holds:
   - a name ("Front", "Section A-A").
 - **Annotations:** dimensions, center marks, notes, the parts list table and
   balloons (parts 5 to 7).
-- **The projection,** third-angle or first-angle. **Proposed:** third-angle by
-  default, as most of SketchBillet's first users are in US schools, with the
-  choice in **Settings** and on each drawing.
+- **The projection,** third-angle or first-angle. It **follows the computer's
+  country** (decided Nov 30, 2026): third-angle in the US, Canada, Japan and
+  Australia, which use ASME, JIS and AS 1100 drawings, and first-angle (ISO
+  128) everywhere else. The list lives in one place, so a teacher can ask for a
+  country to be added. **Settings** can always say otherwise, and the first
+  sheet saves the choice in the file, so a drawing made in Ohio and opened in
+  Germany still comes out the same. The command line follows the computer's
+  region the same way (its `LC_ALL`, `LC_PAPER` or `LANG`), and
+  `--projection third|first` says it outright, so tests don't depend on where
+  they run.
 
 Like everything else, it changes only through commands, so undo, scripting and
-the command line work: `drawing.new file=car.sb`, `drawing.add_view`,
+the command line work: `drawing.add_sheet`, `drawing.add_view`,
 `drawing.add_projected_view`, `drawing.move_view`, `drawing.set_scale`,
-`drawing.add_sheet`, `drawing.set_title`.
+`drawing.set_title`, each run on the design itself
+(`run --open car.sb --save car.sb drawing.add_sheet`).
 
 **Scale:** a new drawing picks the largest standard scale (1:1, 1:2, 1:5, 1:10,
 2:1, 5:1) at which its three views fit the sheet with room for dimensions.
@@ -150,7 +162,7 @@ Writing sizes on a drawing never depends on its scale.
 Drawings are made to leave SketchBillet: printed, emailed or sent to a machine.
 
 - **PDF:** `File > Export` with a name ending in `.pdf`, or
-  `sketchbillet_cli open car-drawing.sb --export car.pdf`, writes every sheet as
+  `sketchbillet_cli open car.sb --export car.pdf`, writes every sheet as
   a page of its real size: lines as lines, not a picture, so it prints sharp and
   measures true. Visible lines are 0.5 mm wide, hidden lines, center lines and
   dimensions 0.25 mm, as ISO 128 and ASME Y14.2 ask.
@@ -159,9 +171,11 @@ Drawings are made to leave SketchBillet: printed, emailed or sent to a machine.
   programs. And one view by itself at 1:1, with no sheet: a flat part's top
   view for a laser cutter, a vinyl cutter or a CNC router
   (`--export plate.dxf --view Top`).
+- A design with no sheets has nothing to put in a PDF, so the message says to
+  add one with **New Drawing**, or makes one with `--sheet` on the command line.
 - **Printing** in the app goes through the computer's print window, at 100%.
 
-**Proposed:** our own small writers in `sb_io`, with no new library:
+Our own small writers in `sb_io`, with no new library (decided Nov 30, 2026):
 
 - A PDF of lines, arcs (as curves), dashes and text in Helvetica, one of the
   14 fonts every PDF reader has, so nothing is embedded. PDF libraries exist
@@ -175,19 +189,21 @@ Drawings are made to leave SketchBillet: printed, emailed or sent to a machine.
 
 ## 4. In the app
 
-A drawing opens in a tab, like a part or an assembly, with the **Drawing** tab in
-the ribbon:
+A design's sheets are pages of its tab. A row of page tabs along the bottom of
+the design, like a spreadsheet's, says **Model**, **Sheet 1**, **Sheet 2**, with
+a **+** to add a sheet. On a sheet, the ribbon shows the **Drawing** tab:
 
 - **The sheet** fills the middle, white, at its paper size, with the title
   block; scroll to zoom, drag to pan, as in the 3D view.
 - **Views:** **Base View** asks what to draw and which way to look; **Projected
   View** is made by dragging out from a view (up for the top, right for the
   side). Drag a view to move it; projected views stay lined up.
-- **The drawing tree** (the feature tree, for a drawing) lists sheets, views and
-  annotations; pick one to change it in Properties.
-- **Print** and **Export** are on the File menu.
-- A view's lines are worked out in the background and cached, so the sheet
-  stays smooth while a big assembly draws.
+- **The feature tree** lists the sheet's views and annotations under it while
+  a sheet is showing; pick one to change it in Properties.
+- **Print** and **Export** are on the File menu, and print the sheets.
+- Changing the model and going back to a sheet shows it drawn again. A view's
+  lines are worked out in the background and cached, so the sheet stays smooth
+  while a big assembly draws.
 
 The sheet is a Qt 2D canvas in a new `sb.drawings` plugin: drawing views needs no
 OpenGL, so it works on every computer, even where the 3D view falls back to
@@ -197,28 +213,64 @@ built-in plugin.
 ## 5. Dimensions
 
 A drawing that only shows shapes isn't enough to make the part: it needs its sizes.
+A new sheet **adds them by itself** (decided Nov 30, 2026), and the student
+moves, removes or adds to them.
+
+**Sizes added by themselves** are the model's own numbers, the ones the student
+typed, so the drawing says what they meant:
+
+- **Sketch dimensions:** each distance, radius, diameter and angle in a sketch.
+  They lie in the sketch's plane, so they're placed from the sketch's own
+  geometry and stored by the sketch's and the dimension's ids, with no guessing.
+- **Step numbers that are sizes:** a box's width, depth and height, a
+  cylinder's diameter and height, an extrude's distance, a hole's diameter and
+  depth, a fillet's radius, a shell's thickness. Each kind of step says which of
+  its numbers can be shown and what each one measures in the finished body,
+  through [names](naming.md), so they follow a Move or a cut that comes later.
+- **Each goes on one view,** the one where it's seen true size (its line
+  parallel to the paper), and the one with the fewest sizes if there are two;
+  one seen true size nowhere is left off. A number shared by linked copies is
+  shown once.
+- **Overall sizes** (width, depth, height) fill in any direction left without
+  one, so an imported part, with no numbers of its own, still gets its sizes.
+- **Laid out** outside the view, smallest nearest, so lines don't cross, 10 mm
+  from the outline then 7 mm apart, with the text never on a line.
+- **A number from a parameter** can show its name too (`width = 80`).
+- **Double-clicking one** opens its step or sketch to change it: the model
+  changes there, and the drawing follows.
+- **Later steps' numbers are added too,** by the same rules. A size the student
+  removed or moved stays the way they left it, and **Arrange Sizes** lays them
+  all out again.
+- **An assembly's sheet** gets no sizes by itself, but the parts list and
+  balloons (part 7); its parts' sheets get theirs.
+
+**More sizes** can be picked on the views, for what the steps don't say (the
+distance between two holes made by two steps):
 
 - **Kinds:** a length (horizontal, vertical, or along the line between two
   points), a diameter or a radius (of a circle or arc), and an angle between two
   lines. Click the things to measure, then where the text goes.
-- **They follow the model.** A dimension is stored against the model's own
-  vertices and edges, with [names](naming.md) (`GeometryRef`), not against lines
-  on the paper. When the part changes, the views are drawn again and the
-  dimension measures the new size. If what it measured is gone (the hole was
-  deleted), it turns red and says so, and is never silently moved to something
-  else. This is the "store dimensions as model data" from
-  [SolidWorks-class scope](solidworks-scope.md), and later becomes PMI.
-- **They're measured, not driving.** Changing a dimension on the drawing doesn't
-  change the model (in Phase 4): the model's own numbers do that.
+- **They follow the model.** A picked size is stored against the model's own
+  vertices and edges, with names (`GeometryRef`), not against lines on the
+  paper.
+
+**For every size:**
+
+- **It follows the model.** When the part changes, the views are drawn again
+  and each size shows its new value. If what it measured is gone (the hole was
+  deleted), a picked size turns red and says so, and a size from a step goes
+  with its step; neither is ever silently moved to something else. This is the
+  "store dimensions as model data" from [SolidWorks-class scope](solidworks-scope.md),
+  and later becomes PMI.
+- **It's measured, not driving.** Changing a size on the sheet doesn't change
+  the model in Phase 4: the model's own numbers do that.
 - **Text** is in the design's unit, with as many decimals as the sheet says (two
   by default, or a fraction for inches if a teacher asks), and a diameter starts
   with Ø.
-- **Center marks** (a cross on a hole seen end-on) and **center lines** (along a
-  hole or a cylinder seen side-on) are added by themselves, and can be turned off.
-- **Notes:** text with an arrow, or without, anywhere on the sheet.
 
-A later step can put a part's sketch and step dimensions on the drawing by
-themselves; for Phase 4, the student picks them, which teaches what to measure.
+**Center marks** (a cross on a hole seen end-on) and **center lines** (along a
+hole or a cylinder seen side-on) are added by themselves, and can be turned off.
+**Notes** are text with an arrow, or without, anywhere on the sheet.
 
 ## 6. Section views
 
@@ -242,8 +294,9 @@ A section view shows the inside: holes, walls, the pocket in a box.
   disagree.
 - **Balloons:** a circle with the item number and an arrow to one component of
   each part, placed by themselves at first and draggable.
-- An assembly's drawing can hold a sheet for each of its parts, made with **Add
-  Sheets for Parts**: the project's whole set of drawings in one file.
+- An assembly can hold a sheet for each of its parts, made with **Add Sheets for
+  Parts**, each with its sizes added by itself: the project's whole set of
+  drawings in its one file.
 
 ## 8. Guides
 
@@ -257,29 +310,36 @@ A section view shows the inside: holes, walls, the pocket in a box.
 
 ## File format
 
-A drawing is a `.sb` file like any other (a zip with JSON inside), laid out as
-an assembly is ([File format](../file-format.md#assemblies-schema-2)):
+A design's sheets are saved in its own `.sb` file (a zip with JSON inside), next
+to its steps:
 
-- `manifest.json`: `"kind": "drawing"`, schema 3.
-- `drawing.json`: the sheets, views, annotations and title block, each with its
-  UUID. A view says what it draws by the part's or assembly's id; a dimension
-  says what it measures with `GeometryRef`s, as a sketch on a face does.
-- `designs/<id>/`: the copy of the design it draws, laid out exactly like its own
-  `.sb` file, as an assembly keeps its parts, with the file it came from.
-- A preview picture of the first sheet, for the file browser.
+- `drawings.json`: the sheets, views, annotations and title blocks, each with its
+  UUID. A view says what it draws: the design, or a part inside an assembly, by
+  its id. A size from the model says which sketch dimension or which step's
+  number it shows, by their ids; a picked size says what it measures with
+  `GeometryRef`s, as a sketch on a face does. Sizes the student removed are
+  listed, so they aren't added back. The sheets' projection, chosen once, is
+  saved here too.
+- `previews/sheet-1.png`: a picture of the first sheet, for the file browser.
+- An assembly's parts keep their own sheets in their own folders.
 
-Older SketchBillet versions refuse a drawing with a plain message (schema 3 is
-newer than they know), rather than opening it wrong.
+**Schema 3.** A design with at least one sheet is saved as schema 3, whether
+it's a part or an assembly (`kind` still says which). An older SketchBillet sees
+a schema newer than it knows and says to update ([`file.too_new`](../file-format.md)),
+rather than opening the model and losing the sheets the next time it saves. A
+design with no sheets is still saved as schema 1 or 2, so older versions open it
+as before.
 
 ## How it's built
 
 - **sb_kernel / sb_kernel_occt:** `project()`, `ProjectedView`, `Curve2`, a half-space
   cut for sections.
-- **sb_model:** the drawing document, sheets, views, annotations, their commands,
-  and resolving dimensions against a rebuild.
-- **sb_io:** reading and writing drawings, the PDF and DXF writers.
-- **sb.drawings:** the sheet canvas, the Drawing ribbon tab, the tree and
-  properties, printing.
+- **sb_model:** a design's sheets, views and annotations, their commands, the
+  numbers each kind of step can show (and what each measures), laying out the
+  sizes, and resolving them against a rebuild.
+- **sb_io:** reading and writing sheets (schema 3), the PDF and DXF writers.
+- **sb.drawings:** the page tabs, the sheet canvas, the Drawing ribbon tab, the
+  tree and properties, printing.
 - **sketchbillet_cli:** `drawing.*` commands, `open --views`, `--export` to PDF and
   DXF.
 
@@ -289,12 +349,14 @@ Each step is one or a few pull requests, with tests and guides as it goes:
 
 1. **Projected lines:** `IKernel::project()`, with property tests and a corpus
    case. Plugin API bump.
-2. **Drawing documents** from the command line: base and projected views, the
-   title block, scales; the file format.
+2. **Sheets in the design** from the command line: base and projected views,
+   the title block, scales, the projection from the computer's country; schema 3.
 3. **PDF and DXF** from the command line, with outside checkers in the tests.
 4. **The drawing tab** in the app: the sheet, placing and dragging views,
    printing and exporting.
-5. **Dimensions** and center marks, from the command line and then the app.
+5. **Sizes:** first the ones added by themselves (sketch dimensions, then each
+   kind of step's numbers, then overall sizes, then laying them out), then
+   picked sizes and center marks, from the command line and then the app.
 6. **Section views.**
 7. **Assembly drawings:** the parts list table, balloons, exploded views,
    sheets for parts.
@@ -312,9 +374,18 @@ Each step is one or a few pull requests, with tests and guides as it goes:
   lib3mf: page sizes, line widths, layers, every circle still a circle. These
   are test tools only, never shipped, and go in
   [Dependencies](../dependencies.md) when they're added.
-- **Dimensions:** a dimension still measures the right edge after the model
-  changes (the hole moves, the box gets wider), and turns red, never wrong, when
-  its edge is deleted.
+- **Sizes added by themselves:** a box gets its three sizes, one per view, each
+  on the view where it's true size; a sketch's dimensions land on the view facing
+  its plane; nothing seen at an angle is shown; an imported part gets overall
+  sizes; a removed size stays removed after the model changes; the layout never
+  puts text on a line (checked by overlap of their boxes).
+- **Following the model:** a size still measures the right edge after the model
+  changes (the hole moves, the box gets wider), shows the new value, and turns
+  red, never wrong, when its edge is deleted.
+- **Files:** saving and opening every field; a design with sheets is schema 3
+  and an older reader refuses it; one without is still schema 1 or 2.
+- **Projection:** third-angle for a US, Canadian, Japanese or Australian region,
+  first-angle for others, Settings over both, and the saved choice over all.
 - **Reference drawings,** like the reference parts and assemblies: drawings of a
   few reference parts and the reference assemblies, built on every change, with
   each dimension's text and each view's size checked against values worked out
@@ -322,6 +393,16 @@ Each step is one or a few pull requests, with tests and guides as it goes:
 
 ## Choices
 
+- **Drawings live in the design's own file** (decided Nov 30, 2026): one file per
+  project, one undo history, and nothing to keep in step. A drawing leaves
+  SketchBillet as a PDF.
+- **The projection follows the computer's country** (decided Nov 30, 2026), and
+  is saved with the sheets once chosen.
+- **Our own PDF and DXF writers** (decided Nov 30, 2026): a few hundred lines
+  each, deterministic, and no GPL DXF library.
+- **Sizes added by themselves** (decided Nov 30, 2026), from the model's own
+  numbers first, so the drawing says what the student meant; overall sizes only
+  fill gaps.
 - **Drawings follow the model, one way.** A model change updates the drawing;
   the drawing never changes the model (in Phase 4).
 - **Dimensions point at the model,** through names, not at lines on the paper,
@@ -331,8 +412,9 @@ Each step is one or a few pull requests, with tests and guides as it goes:
 ## Not yet
 
 - Detail, broken, auxiliary and crop views.
-- Driving dimensions (changing the model from the drawing), and putting a
-  part's own dimensions on the drawing by themselves.
+- Driving dimensions (changing a model number by editing its size on the sheet).
+- Sizes added by themselves for the kinds of step that don't say what their
+  numbers measure yet (lofts, sweeps); they get overall sizes until then.
 - Ordinate dimensions, hole tables, thread callouts, tolerances, surface finish,
   weld symbols, GD&T and datums, and revision tables (Stage 4's
   [production drawings](solidworks-scope.md)).
@@ -341,14 +423,9 @@ Each step is one or a few pull requests, with tests and guides as it goes:
 
 ## Questions for review
 
-- **Where drawings live.** Proposed: a drawing is its own `.sb` file, linked to
-  its design with a copy kept inside, like a linked part, with its own undo. The
-  other way: sheets saved inside the part's or assembly's own file, so a project
-  is always one file, but drawing edits share the model's undo history, and a
-  drawing can't be sent without the model.
-- **Third-angle by default** (US schools first), with first-angle in Settings: or
-  should the default follow the computer's country?
-- **Our own PDF and DXF writers,** with no new library: or use libharu (zlib) for
-  PDF, for fonts and compression sooner?
-- Should a new drawing add dimensions by itself (from the part's sketches and
-  steps), or leave that to the student in Phase 4?
+- Should a size from a parameter show the parameter's name by default
+  (`width = 80`), or only its value, with the name a choice on the sheet?
+- Is "an older SketchBillet refuses a design with sheets" right, or should it
+  open the model and keep the sheets untouched in the file when it saves?
+- Should the overall sizes always be added, as a check on the others, or only
+  where a direction has none?
