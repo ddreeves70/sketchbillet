@@ -12,6 +12,7 @@
 #include "sb/core/Id.h"
 #include "sb/core/Units.h"
 #include "sb/model/Assembly.h"
+#include "sb/model/Drawing.h"
 #include "sb/model/Feature.h"
 #include "sb/model/Folder.h"
 #include "sb/model/Material.h"
@@ -101,6 +102,10 @@ public:
     /// Gives an assembly's exploded views to change in place.
     /// @return The list (see Document::explodedViews()).
     std::vector<ExplodedView>& explodedViews();
+
+    /// Gives the design's drawings to change in place.
+    /// @return They (see Document::drawings()).
+    Drawings& drawings();
 
     /// Adds an inside part to an assembly.
     /// @param part The part. The assembly takes ownership.

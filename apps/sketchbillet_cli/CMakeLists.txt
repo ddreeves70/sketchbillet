@@ -1,5 +1,7 @@
 add_executable(sketchbillet_cli
   main.cpp
+  Drawings.cpp
+  Drawings.h
   Plugins.cpp
   Plugins.h
   Regression.cpp

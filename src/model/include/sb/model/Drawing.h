@@ -1,0 +1,289 @@
+#pragma once
+
+/// @file
+/// A design's drawings: sheets of paper with views of the model on them, saved in
+/// the design's own file. See docs/design/drawings.md.
+
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "sb/core/Diagnostic.h"
+#include "sb/core/Id.h"
+#include "sb/kernel/Projection.h"
+
+namespace sb::model {
+
+class Document;
+
+/// Where the views go around the front view: the two ways drawings are laid out.
+enum class Projection {
+    /// The top view above the front view, the right side to its right (ASME, used
+    /// in the US, Canada, Japan and Australia).
+    ThirdAngle,
+    /// The top view below the front view, the left side to its right (ISO 128,
+    /// used in most other countries).
+    FirstAngle,
+};
+
+/// A sheet's paper size. Sheets are landscape unless they say portrait.
+enum class PaperSize {
+    Letter,   ///< US Letter, 279.4 by 215.9 mm (11 by 8.5 inches).
+    A4,       ///< A4, 297 by 210 mm.
+    Tabloid,  ///< US Tabloid (ANSI B), 431.8 by 279.4 mm (17 by 11 inches).
+    A3,       ///< A3, 420 by 297 mm.
+};
+
+/// Which side of the model a view looks at, as the app's standard views do.
+enum class ViewSide {
+    Front,   ///< From -y, looking toward +y, z up.
+    Back,    ///< From +y, z up.
+    Left,    ///< From -x, z up.
+    Right,   ///< From +x, z up.
+    Top,     ///< From +z, looking down, y up.
+    Bottom,  ///< From -z, looking up, -y up.
+    Iso,     ///< From the front, right and above at once (+x, -y, +z), z up.
+};
+
+/// A drawing's scale: how big the views are against the real part. Sizes written
+/// on the drawing are always the real ones.
+struct DrawingScale {
+    int paper = 1;  ///< The paper side: 1 in 1:2. 1 or more.
+    int model = 1;  ///< The model side: 2 in 1:2 (half size). 1 or more.
+
+    /// How many mm on the paper one mm of the model is.
+    /// @return paper / model: 0.5 for 1:2.
+    double factor() const { return static_cast<double>(paper) / model; }
+
+    /// Compares two scales as written (1:2 isn't 2:4).
+    /// @param other The other scale.
+    /// @return True if both sides are the same.
+    bool operator==(const DrawingScale& other) const = default;
+};
+
+/// One view on a sheet: the model seen straight on from one side.
+struct DrawingView {
+    DrawingViewId id{};               ///< Stays the same for as long as it's there.
+    std::string name;                 ///< Its name on the sheet, like "Front". No two on a sheet share one.
+    ViewSide side = ViewSide::Front;  ///< Which side it looks at.
+    /// For a projected view, the view it's made from: it stays lined up with it
+    /// (straight above or below it, or beside it), and moves when it moves. Nil
+    /// for a base view.
+    DrawingViewId from{};
+    /// Its own scale; none for its sheet's. A projected view always has its base
+    /// view's.
+    std::optional<DrawingScale> scale;
+    /// Where its middle is on the sheet (mm from the sheet's bottom left corner);
+    /// none to be placed by itself, around the base view it's made from. A
+    /// projected view stays lined up with its base view whatever this says.
+    std::optional<kernel::Point2> at;
+    bool hidden = true;   ///< Shows hidden lines (behind something), dashed.
+    bool smooth = false;  ///< Shows smooth edges, where faces meet without a corner.
+
+    /// Compares two views, for tests and undo.
+    /// @param other The other view.
+    /// @return True if every field is the same.
+    bool operator==(const DrawingView& other) const;
+};
+
+/// The box in a sheet's corner that says what the drawing is. A line left empty
+/// is filled in from the design when it's drawn (the title is the design's
+/// name, the material its body's); one with words in it shows them.
+struct TitleBlock {
+    std::string title;      ///< What the part is called. Empty: the design's name.
+    std::string material;   ///< What it's made of. Empty: its body's material.
+    std::string drawnBy;    ///< Who drew it: the student.
+    std::string className;  ///< The class, like "Engineering 1, period 3".
+    std::string teacher;    ///< The teacher.
+    std::string date;       ///< When it was drawn, like 2026-11-30.
+
+    /// Compares two title blocks.
+    /// @param other The other title block.
+    /// @return True if every line is the same.
+    bool operator==(const TitleBlock& other) const = default;
+};
+
+/// One sheet of paper with views of the model on it.
+struct Sheet {
+    SheetId id{};                         ///< Stays the same for as long as it's there.
+    std::string name;                     ///< Its name on its page tab, like "Sheet 1". No two share one.
+    PaperSize paper = PaperSize::Letter;  ///< Its paper size.
+    bool portrait = false;                ///< True for taller than wide.
+    /// The views' scale; none to pick the largest standard one (scales()) at which
+    /// the views fit, each time it's drawn, until the student sets one.
+    std::optional<DrawingScale> scale;
+    TitleBlock title;                ///< The title block.
+    std::vector<DrawingView> views;  ///< Its views; a projected view after the view it's made from.
+
+    /// Finds a view by id.
+    /// @param view The view.
+    /// @return It, or nullptr.
+    const DrawingView* findView(const DrawingViewId& view) const;
+
+    /// Finds a view by name (exact).
+    /// @param viewName For example "Front".
+    /// @return It, or nullptr.
+    const DrawingView* findView(std::string_view viewName) const;
+
+    /// Compares two sheets, for tests and undo.
+    /// @param other The other sheet.
+    /// @return True if every field is the same.
+    bool operator==(const Sheet& other) const;
+};
+
+/// A design's drawings: its sheets, and the projection they all use.
+struct Drawings {
+    /// Third-angle or first-angle, chosen with the first sheet (from the
+    /// computer's country, unless the student says) and saved, so a drawing
+    /// comes out the same on any computer. None while there are no sheets.
+    std::optional<Projection> projection;
+    std::vector<Sheet> sheets;  ///< The sheets, in page-tab order.
+
+    /// Finds a sheet by id.
+    /// @param id The sheet.
+    /// @return It, or nullptr.
+    const Sheet* findSheet(const SheetId& id) const;
+
+    /// Finds a sheet by name (exact).
+    /// @param name For example "Sheet 1".
+    /// @return It, or nullptr.
+    const Sheet* findSheet(std::string_view name) const;
+
+    /// Checks whether there are no sheets.
+    /// @return True if there are none: the design is saved as it was before drawings.
+    bool empty() const { return sheets.empty(); }
+
+    /// Compares two designs' drawings, for tests and undo.
+    /// @param other The other drawings.
+    /// @return True if the projection and every sheet are the same.
+    bool operator==(const Drawings& other) const;
+};
+
+// ---- Words and numbers ----------------------------------------------------------
+
+/// Gives a paper size's width and height, landscape.
+/// @param paper The size.
+/// @return {width, height} (mm), the width the longer.
+kernel::Point2 paperSize(PaperSize paper);
+
+/// Gives a sheet's width and height as it's turned.
+/// @param sheet The sheet.
+/// @return {width, height} (mm).
+kernel::Point2 sheetSize(const Sheet& sheet);
+
+/// Gives a paper size's name, as commands and files spell it.
+/// @param paper The size.
+/// @return "letter", "a4", "tabloid" or "a3".
+const char* paperName(PaperSize paper);
+
+/// Reads a paper size's name.
+/// @param name "letter", "a4", "tabloid" or "a3" (upper or lower case).
+/// @return The size, or none.
+std::optional<PaperSize> parsePaper(std::string_view name);
+
+/// Gives a projection's name, as commands and files spell it.
+/// @param projection The projection.
+/// @return "third" or "first".
+const char* projectionName(Projection projection);
+
+/// Reads a projection's name.
+/// @param name "third" or "first" (or "third-angle", "first-angle").
+/// @return The projection, or none.
+std::optional<Projection> parseProjection(std::string_view name);
+
+/// Gives a side's name, as commands and files spell it.
+/// @param side The side.
+/// @return "front", "back", "left", "right", "top", "bottom" or "iso".
+const char* sideName(ViewSide side);
+
+/// Gives a side's name for a view on a sheet.
+/// @param side The side.
+/// @return "Front", "Back", "Left", "Right", "Top", "Bottom" or "Iso".
+const char* sideTitle(ViewSide side);
+
+/// Reads a side's name.
+/// @param name For example "front" or "Top".
+/// @return The side, or none.
+std::optional<ViewSide> parseSide(std::string_view name);
+
+/// Gives the direction a view of one side looks in, for IKernel::project().
+/// @param side The side.
+/// @return Which way it looks, and which way is up on the paper.
+kernel::ViewDirection viewDirection(ViewSide side);
+
+/// Writes a scale as people do.
+/// @param scale The scale.
+/// @return For example "1:2" or "2:1".
+std::string scaleText(const DrawingScale& scale);
+
+/// Reads a scale.
+/// @param text For example "1:2", "2:1" or "1".
+/// @return The scale, or none if it isn't two whole numbers from 1 to 1000.
+std::optional<DrawingScale> parseScale(std::string_view text);
+
+/// Gives the standard scales a new drawing picks from, largest first: 5:1, 2:1,
+/// 1:1, 1:2, 1:5, 1:10, 1:20, 1:50, 1:100.
+/// @return The scales.
+const std::vector<DrawingScale>& scales();
+
+/// Says where a projected view of one side goes around the view it's made from.
+/// @param base The side the base view looks at.
+/// @param side The side the projected view looks at.
+/// @param projection Third-angle or first-angle.
+/// @return {x, y}: {0, 1} above it, {0, -1} below, {1, 0} to the right, {-1, 0}
+///         to the left; {1, 1} for an iso view (up and to the right, not lined
+///         up); none if @p side can't be projected from @p base (it isn't next to
+///         it, like the back from the front).
+std::optional<kernel::Point2> projectedPlace(ViewSide base, ViewSide side, Projection projection);
+
+/// Fills in a title block's empty lines from the design, as the sheet shows them:
+/// the title is the design's name, the material its finished bodies' (each one
+/// once, in order; none for an assembly, whose parts each have their own).
+/// @param doc The design.
+/// @param bodyMaterials The names of its finished bodies' materials, in order.
+/// @param title The title block as the student left it.
+/// @return The title block as it's shown.
+TitleBlock titleShown(const Document& doc, const std::vector<std::string>& bodyMaterials,
+                      const TitleBlock& title);
+
+// ---- Where the computer is -----------------------------------------------------
+
+/// What a new drawing starts with, from the computer's country, or Settings.
+struct DrawingDefaults {
+    Projection projection = Projection::FirstAngle;  ///< For a design's first sheet.
+    PaperSize paper = PaperSize::A4;                 ///< For a new sheet.
+    std::string drawnBy;                             ///< The student's name, for the title block.
+    std::string className;                           ///< The class, for the title block.
+    std::string teacher;                             ///< The teacher, for the title block.
+
+    /// Compares two sets of defaults.
+    /// @param other The other.
+    /// @return True if every field is the same.
+    bool operator==(const DrawingDefaults& other) const = default;
+};
+
+/// Picks the country out of a locale name.
+/// @param locale For example "en_US.UTF-8", "de-DE", "fr_CA" or "US".
+/// @return The two-letter country code, upper case ("US"), or empty if there is
+///         none ("C", "POSIX", "en").
+std::string localeCountry(std::string_view locale);
+
+/// Gives the projection and paper a country uses: third-angle in the US, Canada,
+/// Japan and Australia, first-angle elsewhere; Letter in the US, Canada, Mexico,
+/// the Philippines, Chile and Colombia, A4 elsewhere.
+/// @param country A two-letter country code, like "US", or a locale name, like
+///        "en_US.UTF-8". Empty or unknown gives first-angle and A4 (ISO).
+/// @return The defaults, with no names in them.
+DrawingDefaults defaultsForCountry(std::string_view country);
+
+/// Gives what new drawings start with. The app and the command line set it at
+/// start from the computer's country and Settings; until then, first-angle and A4.
+/// @return The defaults.
+const DrawingDefaults& drawingDefaults();
+
+/// Sets what new drawings start with (see drawingDefaults()).
+/// @param defaults The defaults.
+void setDrawingDefaults(DrawingDefaults defaults);
+
+}  // namespace sb::model

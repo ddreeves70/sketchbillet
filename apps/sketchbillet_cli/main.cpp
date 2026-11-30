@@ -6,6 +6,7 @@
 //   sketchbillet_cli open <file.sb> --sketch <name>               ... and list a sketch, solved
 //   sketchbillet_cli open <file.sb> --components                  ... and list an assembly's components
 //   sketchbillet_cli open <file.sb> --exploded <view>             ... and where an exploded view moves them
+//   sketchbillet_cli open <file.sb> --sheets                      ... and list its drawing sheets
 //   sketchbillet_cli open <file.sb> --edges|--faces|--points <name>  ... and list a body's edges, faces
 //                                       or points, numbered
 //   sketchbillet_cli check <file.sb> [--step <name>] [--min-wall <mm>]  check a part is ready to 3D print
@@ -36,6 +37,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Drawings.h"
 #include "Plugins.h"
 #include "Regression.h"
 #include "sb/core/Version.h"
@@ -65,6 +67,7 @@ int usage() {
         "       sketchbillet_cli open <file.sb> --points <name>\n"
         "       sketchbillet_cli open <file.sb> --components\n"
         "       sketchbillet_cli open <file.sb> --exploded <view>\n"
+        "       sketchbillet_cli open <file.sb> --sheets\n"
         "       sketchbillet_cli check <file.sb> [--step <name>] [--min-wall <mm>]\n"
         "       sketchbillet_cli check <assembly.sb> [--overlaps]\n"
         "       sketchbillet_cli measure <file.sb> <name> face|edge|point <n> [<name> face|edge|point <n>]\n"
@@ -74,7 +77,7 @@ int usage() {
         "       sketchbillet_cli plugins [--plugins <folder>]... [--slow-start-ms <n>] [--strict]\n"
         "       sketchbillet_cli help [--plugins <folder>]... [<command>]\n"
         "       sketchbillet_cli run [--plugins <folder>]... [--open <in.sb>] [--save <out.sb>] [--part "
-        "<name>] <command> "
+        "<name>] [--projection third|first] <command> "
         "[name=value]...");
     return 2;
 }
@@ -346,8 +349,9 @@ int openDesign(int argc, char** argv) {
     const bool showPoints = argc == 5 && std::string_view(argv[3]) == "--points";
     const bool showComponents = argc == 4 && std::string_view(argv[3]) == "--components";
     const bool showExploded = argc == 5 && std::string_view(argv[3]) == "--exploded";
-    if (argc != 3 && !(argc == 5 && exporting) && !oneStep && !showSketch && !showEdges && !showFaces &&
-        !showPoints && !showComponents && !showExploded) {
+    const bool showSheets = argc == 4 && std::string_view(argv[3]) == "--sheets";
+    if (argc != 3 && !showSheets && !(argc == 5 && exporting) && !oneStep && !showSketch && !showEdges &&
+        !showFaces && !showPoints && !showComponents && !showExploded) {
         return usage();
     }
     auto opened = sb::io::openFile(argv[2]);
@@ -387,7 +391,7 @@ int openDesign(int argc, char** argv) {
             std::printf("wrote %s\n", out.string().c_str());
             return 0;
         }
-        if (argc != 3 && !showComponents && !listing && !showExploded) {
+        if (argc != 3 && !showComponents && !listing && !showExploded && !showSheets) {
             std::fprintf(stderr,
                          "error: %s is an assembly. List it with --components or --exploded, a "
                          "component's edges, faces or points with --edges \"Wheel 1\", or export it "
@@ -396,6 +400,10 @@ int openDesign(int argc, char** argv) {
             return 1;
         }
         const bool ok = sb::cli::printAssembly(doc, report, *kernel, showComponents);
+        if (showSheets)
+            sb::cli::printSheets(doc, report);
+        else
+            sb::cli::printDrawingsLine(doc);
         if (showExploded) {
             // Where an exploded view draws each component it moves.
             const auto* view = doc.findExplodedView(std::string_view(argv[4]));
@@ -483,6 +491,10 @@ int openDesign(int argc, char** argv) {
         printIssues(r->issues, folder ? "      " : "    ");
     }
     sb::cli::printParameters(doc);
+    if (showSheets)
+        sb::cli::printSheets(doc, report);
+    else
+        sb::cli::printDrawingsLine(doc);
     if (showSketch) {
         const sb::model::Feature* found = nullptr;
         for (std::size_t i = 0; i < doc.featureCount(); ++i) {
@@ -941,6 +953,7 @@ int main(int argc, char** argv) {
     // they happen (the CLI reference's examples are checked against it).
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     if (argc < 2) return usage();
+    sb::cli::useComputersCountry();  // a new drawing's projection and paper
     const std::string_view cmd = argv[1];
     if (cmd == "--version") {
         std::printf("sketchbillet_cli %.*s\n", static_cast<int>(sb::version().size()), sb::version().data());

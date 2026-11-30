@@ -5,6 +5,8 @@ sb_add_library(sb_model
     Feature.cpp
     Naming.cpp
     Document.cpp
+    Drawing.cpp
+    DrawingRegistry.cpp
     Commands.cpp
     AssemblyCommands.cpp
     CommandRegistry.cpp

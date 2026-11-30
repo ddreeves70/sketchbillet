@@ -25,6 +25,7 @@
 #include "sb/model/AssemblyCommands.h"
 #include "sb/model/Commands.h"
 #include "sb/model/ConstructionPlane.h"
+#include "sb/model/DrawingCommands.h"
 #include "sb/model/Holes.h"
 #include "sb/model/Import.h"
 #include "sb/model/Mirror.h"
@@ -1304,6 +1305,137 @@ json documentJson(const Document& doc) {
     return document;
 }
 
+// ---------------------------------------------------------------------------
+// Drawings (schema 3): drawings.json
+// ---------------------------------------------------------------------------
+
+json drawingsJson(const model::Drawings& drawings) {
+    json sheets = json::array();
+    for (const auto& sheet : drawings.sheets) {
+        json views = json::array();
+        for (const auto& v : sheet.views) {
+            json view{{"id", v.id.toString()}, {"name", v.name}, {"side", model::sideName(v.side)}};
+            if (!v.from.isNil()) view["from"] = v.from.toString();
+            if (v.scale) view["scale"] = model::scaleText(*v.scale);
+            if (v.at) view["at"] = json::array({v.at->x, v.at->y});
+            view["hidden"] = v.hidden;
+            view["smooth"] = v.smooth;
+            views.push_back(std::move(view));
+        }
+        const auto& t = sheet.title;
+        json one{{"id", sheet.id.toString()},
+                 {"name", sheet.name},
+                 {"paper", model::paperName(sheet.paper)},
+                 {"portrait", sheet.portrait}};
+        if (sheet.scale) one["scale"] = model::scaleText(*sheet.scale);  // none: picked by itself
+        one["title"] = {{"title", t.title},     {"material", t.material}, {"drawn_by", t.drawnBy},
+                        {"class", t.className}, {"teacher", t.teacher},   {"date", t.date}};
+        one["views"] = std::move(views);
+        sheets.push_back(std::move(one));
+    }
+    json out{{"sheets", sheets}};
+    if (drawings.projection) out["projection"] = model::projectionName(*drawings.projection);
+    return out;
+}
+
+// Reads drawings.json; on a problem, says what's wrong in `why`.
+std::optional<model::Drawings> drawingsFromJson(const json& j, std::string& why) {
+    model::Drawings out;
+    const auto text = [](const json& o, const char* key) -> std::optional<std::string> {
+        if (!o.is_object() || !o.contains(key) || !o[key].is_string()) return std::nullopt;
+        return o[key].get<std::string>();
+    };
+    if (const auto p = text(j, "projection")) {
+        out.projection = model::parseProjection(*p);
+        if (!out.projection) {
+            why = "drawings.json has a projection that isn't third or first";
+            return std::nullopt;
+        }
+    }
+    const json sheets = j.is_object() ? j.value("sheets", json()) : json();
+    if (!sheets.is_array()) {
+        why = "drawings.json has no sheet list";
+        return std::nullopt;
+    }
+    for (const auto& sj : sheets) {
+        model::Sheet sheet;
+        const auto id = text(sj, "id") ? SheetId::parse(*text(sj, "id")) : std::nullopt;
+        const auto name = text(sj, "name");
+        const auto paper = text(sj, "paper") ? model::parsePaper(*text(sj, "paper")) : std::nullopt;
+        const json views = sj.is_object() ? sj.value("views", json()) : json();
+        if (!id || !name || !paper || !views.is_array()) {
+            why = "a sheet in drawings.json is missing its id, name, paper or views";
+            return std::nullopt;
+        }
+        sheet.id = *id;
+        sheet.name = *name;
+        sheet.paper = *paper;
+        sheet.portrait = sj.value("portrait", false);
+        if (const auto scale = text(sj, "scale")) {
+            sheet.scale = model::parseScale(*scale);
+            if (!sheet.scale) {
+                why = "sheet " + *name + " has a scale that can't be read";
+                return std::nullopt;
+            }
+        }
+        const json t = sj.value("title", json::object());
+        auto line = [&](const char* key) { return text(t, key).value_or(""); };
+        sheet.title = {line("title"), line("material"), line("drawn_by"),
+                       line("class"), line("teacher"),  line("date")};
+        for (const auto& vj : views) {
+            model::DrawingView v;
+            const auto vid = text(vj, "id") ? DrawingViewId::parse(*text(vj, "id")) : std::nullopt;
+            const auto vname = text(vj, "name");
+            const auto side = text(vj, "side") ? model::parseSide(*text(vj, "side")) : std::nullopt;
+            if (!vid || !vname || !side) {
+                why = "a view on sheet " + *name + " is missing its id, name or side";
+                return std::nullopt;
+            }
+            v.id = *vid;
+            v.name = *vname;
+            v.side = *side;
+            if (const auto from = text(vj, "from")) {
+                const auto fid = DrawingViewId::parse(*from);
+                if (!fid) {
+                    why = "view " + *vname + " is made from a view without a valid id";
+                    return std::nullopt;
+                }
+                v.from = *fid;
+            }
+            if (const auto scale = text(vj, "scale")) {
+                v.scale = model::parseScale(*scale);
+                if (!v.scale) {
+                    why = "view " + *vname + " has a scale that can't be read";
+                    return std::nullopt;
+                }
+            }
+            if (vj.contains("at")) {
+                const auto& at = vj["at"];
+                if (!at.is_array() || at.size() != 2 || !at[0].is_number() || !at[1].is_number()) {
+                    why = "view " + *vname + " has a place that isn't two numbers";
+                    return std::nullopt;
+                }
+                v.at = kernel::Point2{at[0].get<double>(), at[1].get<double>()};
+            }
+            v.hidden = vj.value("hidden", true);
+            v.smooth = vj.value("smooth", false);
+            sheet.views.push_back(std::move(v));
+        }
+        out.sheets.push_back(std::move(sheet));
+    }
+    return out;
+}
+
+// The schema a design is written with: kFileSchemaVersion (3) if it or any of
+// its parts has drawings, so an older SketchBillet refuses it rather than losing
+// them; otherwise as before drawings.
+int schemaOf(const Document& doc) {
+    if (!doc.drawings().empty()) return kFileSchemaVersion;
+    for (const auto* part : doc.parts())
+        if (!part->drawings().empty()) return kFileSchemaVersion;
+    return doc.kind() == model::DocKind::Assembly ? kAssemblySchemaVersion : kPartSchemaVersion;
+}
+
 // A part's files, as a part's .sb file has them (schema 1).
 void partEntries(const Document& doc, Entries& entries) {
     json timeline = json::array();
@@ -1344,8 +1476,13 @@ void partEntries(const Document& doc, Entries& entries) {
         entries.emplace_back("folders.json", dump(json{{"folders", list}}));
         files.push_back("folders.json");
     }
+    if (!doc.drawings().empty()) {
+        // Only designs with drawings get this file (and schema 3).
+        entries.emplace_back("drawings.json", dump(drawingsJson(doc.drawings())));
+        files.push_back("drawings.json");
+    }
     const json manifest{
-        {"format", "sketchbillet"},      {"schema", kPartSchemaVersion},
+        {"format", "sketchbillet"},      {"schema", schemaOf(doc)},
         {"app", std::string(version())}, {"units", {{"length", "mm"}, {"angle", "rad"}}},
         {"document", documentJson(doc)}, {"files", files},
     };
@@ -1520,8 +1657,12 @@ void assemblyEntries(const Document& doc, Entries& entries, const std::filesyste
             files.push_back(where + "link.json");
         }
     }
+    if (!doc.drawings().empty()) {
+        entries.emplace_back("drawings.json", dump(drawingsJson(doc.drawings())));
+        files.push_back("drawings.json");
+    }
     const json manifest{
-        {"format", "sketchbillet"},      {"schema", kFileSchemaVersion},
+        {"format", "sketchbillet"},      {"schema", schemaOf(doc)},
         {"app", std::string(version())}, {"units", {{"length", "mm"}, {"angle", "rad"}}},
         {"document", documentJson(doc)}, {"files", files},
     };
@@ -1621,6 +1762,23 @@ OpenResult readDesign(zip_t* za, const std::string& prefix, std::string_view dis
                         std::to_string(kFileSchemaVersion)));
     }
     if (schema < 1) return fail(damaged(displayName, "bad schema number"));
+
+    // Its drawings, last: they only look at the model. (A design without drawings
+    // has no drawings.json.)
+    auto readDrawings = [&](Document& into) -> std::optional<Diagnostic> {
+        const auto j = readJson("drawings.json");
+        if (!j) {
+            if (why.rfind("missing", 0) != 0) return damaged(displayName, why);
+            return std::nullopt;
+        }
+        auto drawings = drawingsFromJson(*j, why);
+        if (!drawings) return damaged(displayName, why);
+        if (auto issues =
+                into.execute(std::make_unique<model::SetDrawingsCommand>(std::move(*drawings), "Open"));
+            !issues.empty())
+            return damaged(displayName, "drawings: " + issues.front().message);
+        return std::nullopt;
+    };
 
     const json docInfo = manifest->value("document", json::object());
     const auto docId = DocId::parse(docInfo.value("id", ""));
@@ -1823,6 +1981,7 @@ OpenResult readDesign(zip_t* za, const std::string& prefix, std::string_view dis
         } else if (why.rfind("missing", 0) != 0) {
             return fail(damaged(displayName, why));
         }
+        if (auto d = readDrawings(*doc)) return fail(std::move(*d));
         doc->clearHistory();
         doc->markSaved();
         result.document = std::move(doc);
@@ -1949,6 +2108,7 @@ OpenResult readDesign(zip_t* za, const std::string& prefix, std::string_view dis
         return fail(damaged(displayName, why));  // there, but not readable
     }
 
+    if (auto d = readDrawings(*doc)) return fail(std::move(*d));
     doc->clearHistory();  // opening a file is not an undoable step
     doc->markSaved();
     result.document = std::move(doc);

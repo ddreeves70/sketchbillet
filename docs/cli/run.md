@@ -4,7 +4,7 @@ Runs one modeling command, such as "add a box" or "cut a hole", on a new or save
 design. Then it rebuilds the design, prints every step, and saves it.
 
 ```text
-sketchbillet_cli run [--plugins <folder>]... [--open <in.sb>] [--save <out.sb>] [--part <name>] [<command> [name=value]...]
+sketchbillet_cli run [--plugins <folder>]... [--open <in.sb>] [--save <out.sb>] [--part <name>] [--projection third|first] [<command> [name=value]...]
 ```
 
 | Option | Meaning |
@@ -15,6 +15,7 @@ sketchbillet_cli run [--plugins <folder>]... [--open <in.sb>] [--save <out.sb>] 
 | `--save <out.sb>` | Save the result here. It may be the same file as `--open`. A new design is named after this file |
 | `--part <name>` | In an assembly: run the command in this inside part, like **Edit part** in the app. See [Change a part in an assembly](#change-a-part-in-an-assembly) |
 | `--plugins <folder>` | Load the plugins in this folder, so their commands can run. Can be given more than once |
+| `--projection third\|first` | For a design's first [drawing sheet](commands.md#drawingadd_sheet): third-angle or first-angle, whatever country the computer is in. Without it, the country decides (from `LC_ALL`, `LC_PAPER` or `LANG`, or on Windows the region in Settings) |
 
 Without `--save`, nothing is saved: useful to try a command first.
 

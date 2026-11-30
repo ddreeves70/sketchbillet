@@ -135,6 +135,10 @@ struct JointTag {};
 struct PressFitTag {};
 /// Tag for sb::ExplodedViewId.
 struct ExplodedViewTag {};
+/// Tag for sb::SheetId.
+struct SheetTag {};
+/// Tag for sb::DrawingViewId.
+struct DrawingViewTag {};
 /// Tag for sb::ExplodeStepId.
 struct ExplodeStepTag {};
 
@@ -164,6 +168,10 @@ using PressFitId = Id<PressFitTag>;
 using ExplodedViewId = Id<ExplodedViewTag>;
 /// Identifies one step of an exploded view.
 using ExplodeStepId = Id<ExplodeStepTag>;
+/// Identifies one sheet of a design's drawings.
+using SheetId = Id<SheetTag>;
+/// Identifies one view on a drawing sheet.
+using DrawingViewId = Id<DrawingViewTag>;
 
 }  // namespace sb
 

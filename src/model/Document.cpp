@@ -120,6 +120,10 @@ std::vector<ExplodedView>& DocumentEditor::explodedViews() {
     return doc_.explodedViews_;
 }
 
+Drawings& DocumentEditor::drawings() {
+    return doc_.drawings_;
+}
+
 void DocumentEditor::addPart(std::unique_ptr<Document> part, std::size_t index) {
     if (!part) return;
     index = std::min(index, doc_.parts_.size());

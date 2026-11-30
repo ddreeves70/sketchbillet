@@ -17,6 +17,7 @@
 #include "sb/kernel/IKernel.h"
 #include "sb/model/Assembly.h"
 #include "sb/model/Command.h"
+#include "sb/model/Drawing.h"
 #include "sb/model/Feature.h"
 #include "sb/model/Folder.h"
 #include "sb/model/Material.h"
@@ -236,6 +237,12 @@ public:
     /// Makes a name for a new exploded view.
     /// @return The first free one of "Exploded 1", "Exploded 2", ...
     std::string uniqueExplodedViewName() const;
+
+    /// Gives the design's drawings: its sheets, with views of the model on them,
+    /// saved in its own file. Change them with SetDrawingsCommand (the drawing.*
+    /// commands).
+    /// @return They; empty for a design without drawings.
+    const Drawings& drawings() const { return drawings_; }
 
     /// Gives an assembly's press fits: pairs of components meant to overlap,
     /// which checkOverlaps() leaves out. Change them with AddPressFitCommand and
@@ -496,6 +503,7 @@ private:
     std::vector<Joint> joints_;                       // and its joints
     std::vector<PressFit> pressFits_;                 // and the pairs meant to overlap
     std::vector<ExplodedView> explodedViews_;         // and its exploded views
+    Drawings drawings_;                               // its drawing sheets
     std::vector<std::unique_ptr<Document>> parts_;    // an assembly's parts (inside and linked)
     std::map<DocId, PartLink> links_;                 // the linked ones' links; see partLink()
     std::map<FeatureId, std::uint64_t> revisions_;    // see revision(); set by DocumentEditor
