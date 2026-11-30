@@ -11,7 +11,7 @@ sketchbillet_cli regress [--update] <case.json|folder>...
 
 | Option | Meaning |
 | --- | --- |
-| `<case.json>` | A case to run. Each case builds a shape and checks its volume, area, size and counts of faces, edges and corners |
+| `<case.json>` | A case to run. Each case builds a shape and checks its volume, area, size and counts of faces, edges and corners, and the lines of any drawing views it asks for |
 | `<folder>` | Run every `.json` case in the folder |
 | `--update` | Write the actual results into each case as the new expected values. Only for intended changes: check the new numbers by hand |
 

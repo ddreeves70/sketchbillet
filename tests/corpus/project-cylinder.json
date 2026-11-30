@@ -1,0 +1,111 @@
+{
+  "name": "project-cylinder",
+  "description": "Drawing views (IKernel::project) of a cylinder 5 mm in radius and 20 mm long, standing up. Worked out by hand: from the front, its sides are two outlines 20 mm long, 10 mm apart, and its ends are circles seen edge-on, two lines 10 mm long: 60 mm in all, 10 by 20 mm. From the top it's a circle of 2 pi 5 = 31.415927 mm, the bottom one right under it, and its seam is seen end-on, a point, so nothing else.",
+  "steps": [
+    {
+      "id": "rod",
+      "op": "cylinder",
+      "base": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "radius": 5,
+      "height": 20
+    }
+  ],
+  "views": [
+    {
+      "look": [
+        0,
+        1,
+        0
+      ],
+      "up": [
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "look": [
+        0,
+        0,
+        -1
+      ],
+      "up": [
+        0,
+        1,
+        0
+      ]
+    }
+  ],
+  "expect": {
+    "valid": true,
+    "volume": 1570.796327,
+    "area": 785.398163,
+    "bounds": [
+      [
+        -5.0,
+        -5.0,
+        0.0
+      ],
+      [
+        5.0,
+        5.0,
+        20.0
+      ]
+    ],
+    "solids": 1,
+    "faces": 3,
+    "edges": 3,
+    "vertices": 2,
+    "views": [
+      {
+        "visible": {
+          "lines": 4,
+          "arcs": 0,
+          "circles": 0,
+          "polylines": 0,
+          "length": 60.0
+        },
+        "hidden": {
+          "lines": 0,
+          "arcs": 0,
+          "circles": 0,
+          "polylines": 0,
+          "length": 0.0
+        },
+        "size": [
+          10.0,
+          20.0
+        ]
+      },
+      {
+        "visible": {
+          "lines": 0,
+          "arcs": 0,
+          "circles": 1,
+          "polylines": 0,
+          "length": 31.415927
+        },
+        "hidden": {
+          "lines": 0,
+          "arcs": 0,
+          "circles": 0,
+          "polylines": 0,
+          "length": 0.0
+        },
+        "size": [
+          10.0,
+          10.0
+        ]
+      }
+    ]
+  }
+}

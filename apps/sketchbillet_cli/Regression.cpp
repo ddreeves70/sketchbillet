@@ -74,6 +74,56 @@ json toJson(const Vec3& v) {
 }
 
 // What one run of a case produced.
+// What a view's lines come to, for a corpus case: how many of each kind of curve,
+// their length in all (mm), and the box around them on the paper.
+json viewSummary(const std::vector<kernel::ViewLine>& lines, double box[4]) {
+    int counts[4] = {0, 0, 0, 0};  // lines, arcs, circles, polylines
+    double total = 0;
+    const auto grow = [&](double x, double y) {
+        box[0] = std::min(box[0], x);
+        box[1] = std::min(box[1], y);
+        box[2] = std::max(box[2], x);
+        box[3] = std::max(box[3], y);
+    };
+    // An arc's box: its ends, and each quarter-turn point it passes (0, 90, 180, 270 degrees).
+    const auto arc = [&](const kernel::Point2& c, double r, double a0, double a1) {
+        grow(c.x + r * std::cos(a0), c.y + r * std::sin(a0));
+        grow(c.x + r * std::cos(a1), c.y + r * std::sin(a1));
+        for (int q = -4; q <= 8; ++q) {
+            const double a = q * std::numbers::pi / 2;
+            if (a > a0 && a < a1) grow(c.x + r * std::cos(a), c.y + r * std::sin(a));
+        }
+    };
+    for (const auto& l : lines) {
+        if (const auto* s = std::get_if<kernel::Line2>(&l.curve)) {
+            ++counts[0];
+            total += std::hypot(s->end.x - s->start.x, s->end.y - s->start.y);
+            grow(s->start.x, s->start.y);
+            grow(s->end.x, s->end.y);
+        } else if (const auto* a = std::get_if<kernel::Arc2>(&l.curve)) {
+            ++counts[1];
+            total += a->radius * (a->endAngle - a->startAngle);
+            arc(a->center, a->radius, a->startAngle, a->endAngle);
+        } else if (const auto* c = std::get_if<kernel::Circle2>(&l.curve)) {
+            ++counts[2];
+            total += 2 * std::numbers::pi * c->radius;
+            arc(c->center, c->radius, 0, 2 * std::numbers::pi);
+        } else {
+            ++counts[3];
+            const auto& p = std::get<kernel::Polyline2>(l.curve).points;
+            for (std::size_t i = 0; i < p.size(); ++i) {
+                grow(p[i].x, p[i].y);
+                if (i > 0) total += std::hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y);
+            }
+        }
+    }
+    return json{{"lines", counts[0]},
+                {"arcs", counts[1]},
+                {"circles", counts[2]},
+                {"polylines", counts[3]},
+                {"length", round6(total)}};
+}
+
 struct Outcome {
     std::string errorStep;     // id of the step that failed, if any
     std::string errorCode;     // its diagnostic code
@@ -255,6 +305,29 @@ Outcome build(IKernel& k, const json& c, const std::filesystem::path& dir) {
             distances.push_back(round6(gap.distance));
         }
     }
+    // Views asked for, as on a drawing: {"look": [x, y, z], "up": [x, y, z]}, and
+    // "smooth": true to add smooth edges.
+    json views = json::array();
+    if (c.contains("views")) {
+        for (const auto& v : c.at("views")) {
+            kernel::ProjectOptions options;
+            options.smooth = v.value("smooth", false);
+            const auto view =
+                k.project(shape, {vec3(v.at("look")), vec3(v.value("up", json::array({0, 0, 1})))}, options);
+            if (!view.ok()) {
+                out.errorStep = "views";
+                out.errorCode = view.issues.empty() ? "unknown" : view.issues.front().code;
+                out.errorMessage = view.issues.empty() ? "" : view.issues.front().message;
+                return out;
+            }
+            double box[4] = {1e300, 1e300, -1e300, -1e300};
+            json one{{"visible", viewSummary(view.visible, box)}, {"hidden", viewSummary(view.hidden, box)}};
+            one["size"] = view.visible.empty() && view.hidden.empty()
+                              ? json::array({0, 0})
+                              : json::array({round6(box[2] - box[0]), round6(box[3] - box[1])});
+            views.push_back(one);
+        }
+    }
     const auto mp = k.massProps(shape);
     const auto b = k.bounds(shape);
     const auto t = k.topology(shape);
@@ -269,6 +342,7 @@ Outcome build(IKernel& k, const json& c, const std::filesystem::path& dir) {
         {"vertices", t.vertices},
     };
     if (c.contains("measure")) out.actual["distances"] = distances;
+    if (c.contains("views")) out.actual["views"] = views;
     return out;
 }
 
@@ -335,6 +409,24 @@ std::vector<std::string> compare(const json& expect, const Outcome& o) {
         for (std::size_t i = 0; same && i < want.size(); ++i)
             same = std::abs(want[i].get<double>() - got[i].get<double>()) <= lenTol;
         if (!same) fails.push_back("distances expected " + str(want) + ", got " + str(got));
+    }
+    if (expect.contains("views")) {
+        // Counts exactly; lengths and sizes with the length tolerance.
+        const auto& want = expect["views"];
+        const json got = a.value("views", json::array());
+        bool same = want.size() == got.size();
+        for (std::size_t i = 0; same && i < want.size(); ++i) {
+            for (const char* part : {"visible", "hidden"}) {
+                for (const char* key : {"lines", "arcs", "circles", "polylines"})
+                    same = same && want[i][part][key] == got[i][part][key];
+                same = same && std::abs(want[i][part]["length"].get<double>() -
+                                        got[i][part]["length"].get<double>()) <= lenTol;
+            }
+            for (int j = 0; j < 2; ++j)
+                same = same &&
+                       std::abs(want[i]["size"][j].get<double>() - got[i]["size"][j].get<double>()) <= lenTol;
+        }
+        if (!same) fails.push_back("views expected " + str(want) + ", got " + str(got));
     }
     return fails;
 }

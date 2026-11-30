@@ -211,7 +211,9 @@ class PluginContext;
 /// which changes Feature's layout, and RebuildReport::referenceBodies()).
 /// Version 75 added Make Parts from Bodies (sb/model/PartsFromBodies.h:
 /// model::partsFromBodies(), finishedBodySteps() and MakePartsFromBodiesCommand).
-inline constexpr int kPluginApiVersion = 75;
+/// Version 76 draws views for drawings: kernel::IKernel::project(), which a kernel
+/// must now provide, and sb/kernel/Projection.h.
+inline constexpr int kPluginApiVersion = 76;
 
 /// The function every plugin provides. SketchBillet calls it once, at start, to let the
 /// plugin add its commands and start listening to events.

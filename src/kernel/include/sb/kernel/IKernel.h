@@ -5,6 +5,7 @@
 
 #include <filesystem>
 
+#include "sb/kernel/Projection.h"
 #include "sb/kernel/StepAssembly.h"
 #include "sb/kernel/Types.h"
 
@@ -253,6 +254,27 @@ public:
     ///     export.step.failed if the file couldn't be written.
     virtual Diagnostics exportStepAssembly(const StepAssembly& assembly,
                                            const std::filesystem::path& path) const = 0;
+
+    // Added in Phase 4: drawings.
+
+    /// Works out one view of a shape for a drawing: its edges seen straight on from
+    /// one side, flattened onto the paper, with the ones behind something marked
+    /// hidden (hidden-line removal).
+    /// @code
+    /// auto box = kernel.makeBox({0, 0, 0}, 40, 20, 10).shape;
+    /// auto front = kernel.project(box, {{0, 1, 0}, {0, 0, 1}}, {});
+    /// // front.visible: the four sides of a 40 by 10 mm rectangle.
+    /// @endcode
+    /// @param shape The shape: a solid, or several.
+    /// @param look Which way the view looks, and which way is up on the paper.
+    /// @param options Whether to give hidden lines and smooth edges, and how closely
+    ///        to follow curves that aren't lines or circles.
+    /// @return The lines (mm, at 1:1), or project.direction if @p look points
+    ///     nowhere or up points along it, project.input if there's no shape, or
+    ///     project.tolerance if @p options asks for a tolerance of 0 mm or less, or
+    ///     project.failed. The same shape and direction always give the same lines.
+    virtual ProjectedView project(const ShapeHandle& shape, const ViewDirection& look,
+                                  const ProjectOptions& options) const = 0;
 };
 
 }  // namespace sb::kernel
