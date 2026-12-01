@@ -50,11 +50,13 @@
 #include "ViewOverlay.h"
 #include "sb/core/Version.h"
 #include "sb/io/AssemblyStep.h"
+#include "sb/io/DrawingExport.h"
 #include "sb/io/SketchBilletFile.h"
 #include "sb/io/Steps.h"
 #include "sb/io/ThreeMf.h"
 #include "sb/model/AssemblyCommands.h"
 #include "sb/model/Commands.h"
+#include "sb/model/DrawingLayout.h"
 #include "sb/plugin/Events.h"
 
 namespace sb::app {
@@ -191,14 +193,18 @@ Shell::Shell(plugin::PluginHost& host, AppUi& ui, QSettings& settings, QWidget* 
         const QString stl = tr("STL, for 3D printing (*.stl)");
         const QString threeMf = tr("3MF, for 3D printing, with the part's name, material and color (*.3mf)");
         const QString step = tr("STEP, for other CAD programs (*.step *.stp)");
+        const QString pdf = tr("PDF of the drawing sheets, to print or send (*.pdf)");
+        const QString dxf = tr("DXF of the first drawing sheet, for other CAD programs (*.dxf)");
         // Start on the kind the name ends with: an assembly's is .3mf.
         QString filter = suggested.endsWith(QStringLiteral(".3mf"), Qt::CaseInsensitive) ? threeMf : stl;
         QString path = QFileDialog::getSaveFileName(
-            this, tr("Export"), suggested, stl + QStringLiteral(";;") + threeMf + QStringLiteral(";;") + step,
-            &filter);
+            this, tr("Export"), suggested,
+            QStringList{stl, threeMf, step, pdf, dxf}.join(QStringLiteral(";;")), &filter);
         if (!path.isEmpty() && QFileInfo(path).suffix().isEmpty()) {
             path += filter == step      ? QStringLiteral(".step")
                     : filter == threeMf ? QStringLiteral(".3mf")
+                    : filter == pdf     ? QStringLiteral(".pdf")
+                    : filter == dxf     ? QStringLiteral(".dxf")
                                         : QStringLiteral(".stl");
         }
         return path;
@@ -518,9 +524,10 @@ void Shell::buildPanels() {
         dock->setMinimumSizeHintMode(ads::CDockWidget::MinimumSizeHintFromContentMinimumSize);
         return dock;
     };
+    ads::CDockWidget* centerDock = nullptr;
     if (centerSpec != specs.end()) {
-        centerArea_ =
-            docks_->setCentralWidget(makeDock(**centerSpec, qs((*centerSpec)->id), (*centerSpec)->title));
+        centerDock = makeDock(**centerSpec, qs((*centerSpec)->id), (*centerSpec)->title);
+        centerArea_ = docks_->setCentralWidget(centerDock);
     } else {
         auto* missing =
             new QLabel(tr("The 3D viewer plugin (sb.viewer) didn't load, so there's nothing to show "
@@ -547,6 +554,8 @@ void Shell::buildPanels() {
         }
         if (spec->startHidden) dock->toggleView(false);
     }
+    // Other Center panels (like the Drawing) are tabs beside the viewer; the viewer shows first.
+    if (centerDock) centerDock->setAsCurrentTab();
 
     // Panels that float over the view: a frame over the view's dock, which the
     // panel's widget moves into while it floats there. Left panels stack down
@@ -1402,6 +1411,33 @@ Diagnostics Shell::exportDesign(const std::filesystem::path& path) {
     std::string ending = path.extension().string();
     std::transform(ending.begin(), ending.end(), ending.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (ending == ".pdf" || ending == ".dxf") {
+        // The drawing: every sheet in a PDF, the first in a DXF (the Drawing tab exports the one showing).
+        const auto* file = docs.find(activeFile());
+        const auto* fileReport = docs.lastRebuild(activeFile());
+        auto* drawingKernel = docs.kernel();
+        if (!file || !fileReport || !drawingKernel)
+            return fail("export.nothing", tr("There's nothing to export yet."));
+        if (file->drawings().empty())
+            return fail("export.no_sheet",
+                        tr("%1 has no drawing sheets to export. Add one with New Sheet on the Drawing tab "
+                           "(next to the 3D view), or export the model as .stl, .3mf or .step.")
+                            .arg(qs(file->name())));
+        std::vector<model::DrawnSheet> sheets;
+        for (const auto& sheet : file->drawings().sheets) {
+            sheets.push_back(model::drawSheet(*file, *fileReport, *drawingKernel, sheet));
+            if (ending == ".dxf") break;
+        }
+        auto problems =
+            ending == ".pdf" ? io::writePdf(sheets, file->name(), path) : io::writeDxf(sheets.front(), path);
+        if (!problems.empty()) {
+            showProblems(problems);
+            return problems;
+        }
+        showMessage(tr("Exported %1 to %2")
+                        .arg(qs(file->name()), QString::fromStdWString(path.filename().wstring())));
+        return {};
+    }
     kernel::ExportFormat format{};
     const bool threeMf = ending == ".3mf";
     if (ending == ".stl") {
@@ -1410,8 +1446,9 @@ Diagnostics Shell::exportDesign(const std::filesystem::path& path) {
         format = kernel::ExportFormat::Step;
     } else if (!threeMf) {
         return fail("export.format",
-                    tr("SketchBillet can export .stl and .3mf files (for 3D printing) and .step files (for "
-                       "other CAD programs). End the file name with .stl, .3mf or .step."));
+                    tr("SketchBillet can export .stl and .3mf files (for 3D printing), .step files (for "
+                       "other CAD programs), and its drawings as .pdf or .dxf. End the file name with "
+                       ".stl, .3mf or .step for the model, or .pdf or .dxf for its drawing."));
     }
 
     if (doc->kind() == model::DocKind::Assembly) {

@@ -41,6 +41,7 @@
 #include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QMessageBox>
 #include <QPixmap>
 #include <QPushButton>
@@ -67,8 +68,10 @@
 #include "Updates.h"
 #include "sb/core/Version.h"
 #include "sb/kernel_occt/OcctKernel.h"
+#include "sb/model/Drawing.h"
 #include "sb/plugin/PluginHost.h"
 #include "sb/plugins/Axes.h"
+#include "sb/plugins/Drawings.h"
 #include "sb/plugins/FeatureTree.h"
 #include "sb/plugins/Grid.h"
 #include "sb/plugins/Measure.h"
@@ -239,6 +242,8 @@ int main(int argc, char** argv) {
     // to the program, and the user's own plugin folder.
     auto kernel = sb::kernel::makeOcctKernel();
     auto solver = sb::sketch::makePlaneGcsSolver();
+    // A new drawing's projection and paper, from the computer's region (en_US: third-angle, Letter).
+    sb::model::setDrawingDefaults(sb::model::defaultsForCountry(QLocale::system().name().toStdString()));
     sb::app::AppUi ui;
     sb::plugin::PluginHost host(kernel.get(), solver.get());
     host.provide<sb::ui::UiRegistry>(ui);
@@ -254,6 +259,7 @@ int main(int argc, char** argv) {
     host.addBuiltin(sb::plugins::parametersPlugin());
     host.addBuiltin(sb::plugins::timelinePlugin());
     host.addBuiltin(sb::plugins::measurePlugin());
+    host.addBuiltin(sb::plugins::drawingsPlugin());
     host.addFolder((QCoreApplication::applicationDirPath() + QStringLiteral("/plugins")).toStdWString());
     host.addFolder(
         (QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/plugins"))

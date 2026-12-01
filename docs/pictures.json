@@ -729,6 +729,22 @@
       "crop": [0, 0, 1280, 685]
     },
     {
+      "out": "docs/user-guide/images/app-drawing.png",
+      "size": "1280x800",
+      "commands": [
+        "run --save Bracket.sb feature.add_box name=Base size=60,40,5",
+        "run --open Bracket.sb --save Bracket.sb feature.add_box name=Upright corner=0,35,0 size=60,5,30",
+        "run --open Bracket.sb --save Bracket.sb feature.add_boolean name=Body operation=union a=Base b=Upright",
+        "run --open Bracket.sb --save Bracket.sb feature.add_cylinder name=Pin base=30,18,-1 radius=5 height=7",
+        "run --open Bracket.sb --save Bracket.sb feature.add_boolean name=Hole operation=cut a=Body b=Pin",
+        "run --open Bracket.sb --save Bracket.sb --projection third drawing.add_sheet paper=letter date=2026-12-01",
+        "run --open Bracket.sb --save Bracket.sb drawing.set_title \"drawn_by=Ana Ruiz\" \"class=Engineering 1\" \"teacher=Mr. Lee\"",
+        "run --open Bracket.sb --save Bracket.sb drawing.add_projected_view from=Front side=iso"
+      ],
+      "app": {"open": "Bracket.sb", "trigger": ["sb.drawings.show"]},
+      "crop": [0, 0, 1280, 685]
+    },
+    {
       "out": "docs/user-guide/images/app-joint-tool.png",
       "size": "1280x800",
       "commands": [

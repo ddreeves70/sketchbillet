@@ -225,6 +225,25 @@ OpenGL, so it works on every computer, even where the 3D view falls back to
 flat. Commands, events and panels all go through `PluginContext`, as for every
 built-in plugin.
 
+Built in two pull requests:
+
+1. **The Drawing tab** (done). The sheets are a **Drawing** panel, a tab next to the
+   3D view (the **Viewer** tab is the model), with a tab for each sheet along
+   its bottom and a **+**; the Drawing toolbar tab shows while it does
+   (toolbar mode `sb.drawings.sheet`). Base View and Projected View are a
+   dropdown item for each side rather than a dialog or dragging out from a
+   view, so they need no window to answer; a projected view is made from the
+   view picked on the sheet. Dragging a view moves it (`drawing.move_view`),
+   sliding only one way if it's lined up with another. PDF and DXF are on the
+   Drawing tab and in File > Export. A sheet is drawn when the design changes
+   and kept until it changes again; drawing it on another thread waits until
+   a big assembly shows it's needed. The projection and paper come from the
+   computer's region (`QLocale`).
+2. **Properties and the feature tree:** the sheet's views listed under it while a
+   sheet shows, Properties for a sheet (paper, scale), a view (side, scale,
+   hidden lines) and the title block, the student's name, class and teacher in
+   Settings, and printing (File > Print, with Qt's print window).
+
 ## 5. Dimensions
 
 A drawing that only shows shapes isn't enough to make the part: it needs its sizes.
