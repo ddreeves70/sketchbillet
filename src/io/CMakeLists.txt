@@ -3,6 +3,7 @@
 sb_add_library(sb_io
   SOURCES
     AssemblyStep.cpp
+    DrawingExport.cpp
     LinkedParts.cpp
     PartCommands.cpp
     SketchBilletFile.cpp

@@ -173,7 +173,96 @@ Group arrange(std::vector<Unplaced>& views, std::size_t base, const DrawingScale
     return g;
 }
 
+// ---- The sheet's own lines and texts -------------------------------------------
+
+kernel::Curve2 segment(double x0, double y0, double x1, double y1) {
+    return kernel::Line2{{x0, y0}, {x1, y1}};
+}
+
+void rectangle(std::vector<SheetLine>& out, const SheetBox& b, Pen pen) {
+    out.push_back({segment(b.min.x, b.min.y, b.max.x, b.min.y), pen});
+    out.push_back({segment(b.max.x, b.min.y, b.max.x, b.max.y), pen});
+    out.push_back({segment(b.max.x, b.max.y, b.min.x, b.max.y), pen});
+    out.push_back({segment(b.min.x, b.max.y, b.min.x, b.min.y), pen});
+}
+
+// The projection symbol in a box: a cone's side (a trapezoid) and its end (two
+// circles), the end on the right. In third-angle the cone's narrow end points
+// at its end view; in first-angle, away from it (ISO 5456-2).
+void projectionSymbol(std::vector<SheetLine>& out, const SheetBox& box, Projection projection) {
+    const double big = 4, small = 2;  // the cone's radii (mm)
+    const double cy = (box.min.y + box.max.y) / 2;
+    const double coneLeft = box.min.x + 3, coneRight = coneLeft + 8;
+    const double leftR = projection == Projection::ThirdAngle ? big : small;
+    const double rightR = projection == Projection::ThirdAngle ? small : big;
+    out.push_back({segment(coneLeft, cy - leftR, coneRight, cy - rightR), Pen::Thin});
+    out.push_back({segment(coneRight, cy - rightR, coneRight, cy + rightR), Pen::Thin});
+    out.push_back({segment(coneRight, cy + rightR, coneLeft, cy + leftR), Pen::Thin});
+    out.push_back({segment(coneLeft, cy + leftR, coneLeft, cy - leftR), Pen::Thin});
+    const kernel::Point2 end{coneRight + 4 + big, cy};
+    out.push_back({kernel::Circle2{end, big}, Pen::Thin});
+    out.push_back({kernel::Circle2{end, small}, Pen::Thin});
+}
+
+// The title block, in its box in the sheet's bottom right corner (140 x 32 mm):
+//
+//   +--------------------------------------------------+
+//   | Title                                             |  12 mm
+//   +--------------------------+-------------+---------+
+//   | Material: PLA            | Scale: 1:2  | Sheet 1 |   7 mm
+//   +--------------------------+-------------+ of 2    |
+//   | Drawn by: Ana            | Date: ...   +---------+   7 mm
+//   +--------------------------+-------------+ symbol  |
+//   | Class: ...               | Teacher: .. |         |   6 mm
+//   +--------------------------+-------------+---------+
+//        70 mm                     45 mm       25 mm
+void titleBlock(DrawnSheet& s) {
+    const auto& b = s.titleBlock;
+    const double x0 = b.min.x, y0 = b.min.y, x1 = b.max.x, y1 = b.max.y;
+    const double xa = x0 + 70, xb = x0 + 115;
+    const double rowTitle = y1 - 12, row2 = rowTitle - 7, row3 = row2 - 7;
+    rectangle(s.frame, b, Pen::Thin);
+    s.frame.push_back({segment(x0, rowTitle, x1, rowTitle), Pen::Thin});
+    s.frame.push_back({segment(x0, row2, xb, row2), Pen::Thin});
+    s.frame.push_back({segment(x0, row3, xb, row3), Pen::Thin});
+    s.frame.push_back({segment(xa, rowTitle, xa, y0), Pen::Thin});
+    s.frame.push_back({segment(xb, rowTitle, xb, y0), Pen::Thin});
+    const double symbolTop = row2 - 2;
+    s.frame.push_back({segment(xb, symbolTop, x1, symbolTop), Pen::Thin});
+    projectionSymbol(s.frame, {{xb, y0}, {x1, symbolTop}}, s.projection);
+
+    const auto text = [&](double x, double y, double h, std::string t, TextAlign a = TextAlign::Left) {
+        s.texts.push_back({{x, y}, h, std::move(t), a});
+    };
+    const auto shown = [](const std::string& t) { return t.empty() ? std::string("-") : t; };
+    const double pad = 2;
+    text(x0 + pad, rowTitle + 3.5, 5, shown(s.title.title));
+    text(x0 + pad, row2 + 2, 3, "Material: " + shown(s.title.material));
+    text(xa + pad, row2 + 2, 3, "Scale: " + scaleText(s.scale));
+    text(x0 + pad, row3 + 2, 3, "Drawn by: " + shown(s.title.drawnBy));
+    text(xa + pad, row3 + 2, 3, "Date: " + shown(s.title.date));
+    text(x0 + pad, y0 + 1.75, 2.5, "Class: " + shown(s.title.className));
+    text(xa + pad, y0 + 1.75, 2.5, "Teacher: " + shown(s.title.teacher));
+    text((xb + x1) / 2, row2 + 4, 2.5, "Sheet " + std::to_string(s.number) + " of " + std::to_string(s.count),
+         TextAlign::Center);
+    text((xb + x1) / 2, row2 + 0.5, 2, s.projection == Projection::ThirdAngle ? "Third angle" : "First angle",
+         TextAlign::Center);
+}
+
 }  // namespace
+
+double penWidth(Pen pen) {
+    switch (pen) {
+        case Pen::Visible:
+            return 0.5;
+        case Pen::Hidden:
+        case Pen::Thin:
+            return 0.25;
+        case Pen::Border:
+            return 0.7;
+    }
+    return 0.25;
+}
 
 DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::IKernel& kernel,
                      const Sheet& sheet) {
@@ -325,6 +414,43 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
         for (const auto& l : u.lines.hidden) d.hidden.push_back(placed(l, s, from, u.at));
         out.views.push_back(std::move(d));
     }
+
+    // The sheet's own lines and texts.
+    const auto& sheets = doc.drawings().sheets;
+    out.count = static_cast<int>(std::max<std::size_t>(sheets.size(), 1));
+    for (std::size_t i = 0; i < sheets.size(); ++i)
+        if (sheets[i].id == sheet.id) out.number = static_cast<int>(i) + 1;
+    rectangle(out.frame, out.border, Pen::Border);
+    titleBlock(out);
+    for (const auto& v : out.views) {
+        // Its name under it, with its scale if it isn't the sheet's.
+        std::string label = v.name;
+        if (!(v.scale == out.scale)) label += ", scale " + scaleText(v.scale);
+        out.texts.push_back({{v.at.x, v.at.y - v.size.y / 2 - 8}, 3.5, label, TextAlign::Center});
+    }
+    return out;
+}
+
+DrawnView drawView(const Document& doc, const RebuildReport& report, kernel::IKernel& kernel, ViewSide side,
+                   bool hidden) {
+    DrawnView out;
+    out.name = sideTitle(side);
+    out.side = side;
+    out.placedByItself = false;
+    std::vector<kernel::ShapeHandle> shapes;
+    std::vector<std::string> names;
+    shapesOf(doc, report, kernel, shapes, names);
+    if (shapes.empty()) return out;
+    kernel::ProjectOptions options;
+    options.hidden = hidden;
+    Unplaced u;
+    u.lines = kernel.project(shapes, viewDirection(side), options);
+    if (!u.lines.ok()) return out;
+    box(u);
+    out.at = middle(u);
+    out.size = {u.hi.x - u.lo.x, u.hi.y - u.lo.y};
+    out.visible = std::move(u.lines.visible);
+    out.hidden = std::move(u.lines.hidden);
     return out;
 }
 

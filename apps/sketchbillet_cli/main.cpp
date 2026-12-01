@@ -7,6 +7,7 @@
 //   sketchbillet_cli open <file.sb> --components                  ... and list an assembly's components
 //   sketchbillet_cli open <file.sb> --exploded <view>             ... and where an exploded view moves them
 //   sketchbillet_cli open <file.sb> --sheets                      ... and list its drawing sheets
+//   sketchbillet_cli open <file.sb> --export out.pdf|out.dxf [--sheet <name>] [--view <side>]  ... a drawing
 //   sketchbillet_cli open <file.sb> --edges|--faces|--points <name>  ... and list a body's edges, faces
 //                                       or points, numbered
 //   sketchbillet_cli check <file.sb> [--step <name>] [--min-wall <mm>]  check a part is ready to 3D print
@@ -68,6 +69,7 @@ int usage() {
         "       sketchbillet_cli open <file.sb> --components\n"
         "       sketchbillet_cli open <file.sb> --exploded <view>\n"
         "       sketchbillet_cli open <file.sb> --sheets\n"
+        "       sketchbillet_cli open <file.sb> --export <out.pdf|out.dxf> [--sheet <name>] [--view <side>]\n"
         "       sketchbillet_cli check <file.sb> [--step <name>] [--min-wall <mm>]\n"
         "       sketchbillet_cli check <assembly.sb> [--overlaps]\n"
         "       sketchbillet_cli measure <file.sb> <name> face|edge|point <n> [<name> face|edge|point <n>]\n"
@@ -350,8 +352,21 @@ int openDesign(int argc, char** argv) {
     const bool showComponents = argc == 4 && std::string_view(argv[3]) == "--components";
     const bool showExploded = argc == 5 && std::string_view(argv[3]) == "--exploded";
     const bool showSheets = argc == 4 && std::string_view(argv[3]) == "--sheets";
+    // A drawing: --export out.pdf|out.dxf [--sheet <name>] [--view <side>].
+    const bool drawingOut = exporting && sb::cli::isDrawingFile(argv[4]);
+    std::string sheetName, viewSide;
+    bool drawingArgsOk = drawingOut && (argc - 5) % 2 == 0;
+    for (int i = 5; drawingArgsOk && i + 1 < argc; i += 2) {
+        const std::string_view flag = argv[i];
+        if (flag == "--sheet")
+            sheetName = argv[i + 1];
+        else if (flag == "--view")
+            viewSide = argv[i + 1];
+        else
+            drawingArgsOk = false;
+    }
     if (argc != 3 && !showSheets && !(argc == 5 && exporting) && !oneStep && !showSketch && !showEdges &&
-        !showFaces && !showPoints && !showComponents && !showExploded) {
+        !showFaces && !showPoints && !showComponents && !showExploded && !drawingArgsOk) {
         return usage();
     }
     auto opened = sb::io::openFile(argv[2]);
@@ -368,6 +383,10 @@ int openDesign(int argc, char** argv) {
     // An assembly: its components and parts. Its steps are in its parts.
     if (doc.kind() == sb::model::DocKind::Assembly) {
         const bool listing = showEdges || showFaces || showPoints;
+        if (drawingOut) {
+            if (!sb::cli::printAssembly(doc, report, *kernel, false)) return 1;
+            return sb::cli::exportDrawing(doc, report, *kernel, argv[4], sheetName, viewSide);
+        }
         if (exporting && !oneStep) {
             // The whole assembly, put together: each part once, a copy where each component is.
             const std::filesystem::path out = argv[4];
@@ -527,6 +546,7 @@ int openDesign(int argc, char** argv) {
     }
     if (!report.ok()) return 1;
 
+    if (drawingOut) return sb::cli::exportDrawing(doc, report, *kernel, argv[4], sheetName, viewSide);
     if (exporting) {
         const std::filesystem::path out = argv[4];
         const sb::kernel::ShapeHandle* shape = nullptr;

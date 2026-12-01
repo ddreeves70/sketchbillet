@@ -40,6 +40,40 @@ inline constexpr double kTitleBlockHeight = 32;
 /// the paper): room for sizes between them.
 inline constexpr double kViewGap = 20;
 
+/// How a line on a sheet is drawn (ISO 128, ASME Y14.2).
+enum class Pen {
+    Visible,  ///< A visible edge: thick, 0.5 mm.
+    Hidden,   ///< A hidden edge: thin, 0.25 mm, dashed 3 mm on, 1.5 mm off.
+    Thin,     ///< The title block's lines, and the projection symbol: 0.25 mm.
+    Border,   ///< The frame around the drawing: 0.7 mm.
+};
+
+/// Gives how wide a pen draws.
+/// @param pen The pen.
+/// @return Its width (mm).
+double penWidth(Pen pen);
+
+/// A line of the sheet's own: its border, the title block, the projection symbol.
+struct SheetLine {
+    kernel::Curve2 curve{};  ///< Where it is on the sheet (mm from its bottom left corner).
+    Pen pen = Pen::Thin;     ///< How it's drawn.
+};
+
+/// Which way a text lines up with its point.
+enum class TextAlign {
+    Left,    ///< Starts at the point.
+    Center,  ///< Its middle is at the point.
+    Right,   ///< Ends at the point.
+};
+
+/// A text on a sheet, in Helvetica: the title block's lines, the views' names.
+struct SheetText {
+    kernel::Point2 at{};                ///< The bottom of its letters, where it lines up (mm).
+    double height = 3.5;                ///< How tall its capital letters are (mm).
+    std::string text;                   ///< What it says (UTF-8).
+    TextAlign align = TextAlign::Left;  ///< Which way it lines up with @ref at.
+};
+
 /// One view as it's drawn: where it is on the sheet, and its lines there.
 struct DrawnView {
     DrawingViewId id{};               ///< The view.
@@ -72,7 +106,15 @@ struct DrawnSheet {
     /// order; for an assembly, each body of each component, as "Component 1".
     std::vector<std::string> shapes;
     std::vector<DrawnView> views;  ///< Its views, in the sheet's order.
-    Diagnostics issues;            ///< Views that couldn't be drawn, or that don't fit.
+    int number = 1;                ///< Which sheet it is: 1 for the first.
+    int count = 1;                 ///< How many sheets the design has.
+    /// The sheet's own lines: the border, the title block's boxes, and the
+    /// projection symbol (a cone's side and end, as ISO 5456-2 draws it).
+    std::vector<SheetLine> frame;
+    /// The sheet's texts: the title block's lines, and each view's name under
+    /// it (with its scale, if it's not the sheet's).
+    std::vector<SheetText> texts;
+    Diagnostics issues;  ///< Views that couldn't be drawn, or that don't fit.
 };
 
 /// Draws a sheet: works out each view's lines, picks the scale if the sheet
@@ -96,5 +138,18 @@ struct DrawnSheet {
 ///         drawing.view_failed if a view's lines couldn't be worked out.
 DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::IKernel& kernel,
                      const Sheet& sheet);
+
+/// Draws one view by itself at 1:1, with no sheet: a flat part's top view for a
+/// laser cutter, a vinyl cutter or a CNC router. Its lines are where the model's
+/// are, the model's 0, 0, 0 at 0, 0.
+/// @param doc The design.
+/// @param report Its last rebuild.
+/// @param kernel The kernel.
+/// @param side Which side it looks at.
+/// @param hidden True to give hidden lines too (a cutter would cut them).
+/// @return The view, at 1:1; DrawnView::at is the middle of its lines. Its lines
+///         are empty if there's nothing built.
+DrawnView drawView(const Document& doc, const RebuildReport& report, kernel::IKernel& kernel, ViewSide side,
+                   bool hidden);
 
 }  // namespace sb::model

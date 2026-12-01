@@ -6,6 +6,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -198,4 +200,81 @@ TEST_CASE("An assembly is drawn as its parts, where they're placed", "[model][dr
     for (const auto& l : front.visible) capLines = capLines || l.shape == 1;
     CHECK(capLines);
     CHECK(s.title.material.empty());  // each part has its own
+}
+
+TEST_CASE("A sheet's frame: the border, the title block and the projection symbol", "[model][drawing]") {
+    auto k = kernel::makeOcctKernel();
+    auto doc = box(40, 20, 10);
+    run(*doc, "drawing.add_sheet",
+        {{"projection", std::string("third")},
+         {"paper", std::string("letter")},
+         {"date", std::string("2026-11-30")}});
+    run(*doc, "drawing.add_sheet", {{"paper", std::string("a4")}});
+    run(*doc, "drawing.set_title", {{"drawn_by", std::string("Ana")}});
+    run(*doc, "drawing.add_view",
+        {{"side", std::string("iso")}, {"at", sketch::Point2{220, 60}}, {"scale", std::string("1:2")}});
+    const auto s = draw(*doc, *k);
+    CHECK(s.number == 1);
+    CHECK(s.count == 2);
+    CHECK(draw(*doc, *k, 1).number == 2);
+
+    // The border, 10 mm in from each edge, drawn with the border pen.
+    int border = 0;
+    for (const auto& l : s.frame) border += l.pen == Pen::Border;
+    CHECK(border == 4);
+    // The title block's lines, in plain words.
+    std::vector<std::string> texts;
+    for (const auto& t : s.texts) texts.push_back(t.text);
+    CHECK(std::find(texts.begin(), texts.end(), "Scale: " + scaleText(s.scale)) != texts.end());
+    for (const char* line :
+         {"Block", "Material: PLA", "Drawn by: Ana", "Date: 2026-11-30", "Class: -", "Teacher: -",
+          "Sheet 1 of 2", "Third angle", "Front", "Top", "Right", "Iso, scale 1:2"}) {
+        INFO(line);
+        CHECK(std::find(texts.begin(), texts.end(), line) != texts.end());
+    }
+    // Each view's name is under it.
+    for (const auto& t : s.texts) {
+        if (t.text != "Front") continue;
+        CHECK(t.align == TextAlign::Center);
+        CHECK(t.at.x == Approx(view(s, "Front").at.x));
+        CHECK(t.at.y < view(s, "Front").at.y - view(s, "Front").size.y / 2);
+    }
+
+    // The projection symbol: in third-angle, the cone's narrow end points at its
+    // end view (the circles, on the right): its left side is taller than its right.
+    const auto sideHeights = [](const DrawnSheet& sheet) {
+        std::vector<std::pair<double, double>> sides;  // the trapezoid's upright sides: x, and height
+        for (const auto& l : sheet.frame) {
+            const auto* line = std::get_if<kernel::Line2>(&l.curve);
+            if (!line || l.pen != Pen::Thin || line->start.x != line->end.x) continue;
+            if (line->start.x < sheet.titleBlock.max.x - 25 || line->start.x >= sheet.titleBlock.max.x)
+                continue;
+            if (std::abs(line->end.y - line->start.y) > 10) continue;  // the title block's own lines
+            sides.push_back({line->start.x, std::abs(line->end.y - line->start.y)});
+        }
+        std::sort(sides.begin(), sides.end());  // left to right
+        std::vector<double> heights;
+        for (const auto& [x, h] : sides) heights.push_back(h);
+        return heights;
+    };
+    auto third = sideHeights(s);
+    REQUIRE(third.size() == 2);
+    CHECK(third[0] > third[1]);  // narrow end on the right, toward the circles
+    run(*doc, "drawing.set_projection", {{"projection", std::string("first")}});
+    auto first = sideHeights(draw(*doc, *k));
+    REQUIRE(first.size() == 2);
+    CHECK(first[0] < first[1]);  // narrow end on the left, away from them
+}
+
+TEST_CASE("One view by itself at 1:1, for a cutter", "[model][drawing]") {
+    auto k = kernel::makeOcctKernel();
+    auto doc = box(60, 40, 5);
+    const auto report = doc->regenerate(*k);
+    const auto top = drawView(*doc, report, *k, ViewSide::Top, false);
+    CHECK(top.size.x == Approx(60));
+    CHECK(top.size.y == Approx(40));
+    CHECK(top.at.x == Approx(30));  // where the model is: its corner at 0, 0
+    CHECK(top.at.y == Approx(20));
+    CHECK(top.visible.size() == 4);
+    CHECK(top.hidden.empty());
 }

@@ -23,6 +23,7 @@ add_executable(sb_tests
   io/test_sketchbillet_file.cpp
   io/test_assembly_file.cpp
   io/test_drawings_file.cpp
+  io/test_drawing_export.cpp
   io/test_linked_parts.cpp
   io/test_three_mf.cpp
   io/test_reference_file.cpp
@@ -131,6 +132,12 @@ if(TARGET sketchbillet_cli)
     endforeach()
     add_test(NAME reference.assembly_checker
       COMMAND Python3::Interpreter -I ${PROJECT_SOURCE_DIR}/tools/reference/test_check_assemblies.py)
+    # The PDF and DXF exports, read back by outside programs (pypdf, ezdxf, and
+    # qpdf if it's there). Skipped where they aren't installed; CI installs them.
+    add_test(NAME drawings.exports
+      COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/tools/drawings/check_exports.py
+              --sketchbillet-cli $<TARGET_FILE:sketchbillet_cli>)
+    set_tests_properties(drawings.exports PROPERTIES SKIP_RETURN_CODE 77)
     add_test(NAME reference.gallery
       COMMAND Python3::Interpreter -I ${PROJECT_SOURCE_DIR}/tools/reference/check_parts.py
               --gallery ${PROJECT_SOURCE_DIR}/docs/user-guide/reference-parts.md)
