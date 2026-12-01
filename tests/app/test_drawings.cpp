@@ -73,8 +73,10 @@ struct App {
     DocId file() { return host.documents().activeDesign(); }
     const model::Document& doc() { return *host.documents().find(file()); }
     QWidget* panel() { return shell->panelWidget(QStringLiteral("sb.drawings.panel")); }
+    // SheetCanvas has no Q_OBJECT (no moc), so it's found as a QWidget by its name.
     plugins::SheetCanvas* canvas() {
-        return panel()->findChild<plugins::SheetCanvas*>(QStringLiteral("sb.drawings.canvas"));
+        return static_cast<plugins::SheetCanvas*>(
+            panel()->findChild<QWidget*>(QStringLiteral("sb.drawings.canvas")));
     }
     QTabBar* tabs() { return panel()->findChild<QTabBar*>(QStringLiteral("sb.drawings.sheets")); }
     void trigger(const char* id) {
