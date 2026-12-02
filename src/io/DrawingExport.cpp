@@ -77,25 +77,8 @@ std::string windows1252(const std::string& utf8) {
 
 // ---- PDF ------------------------------------------------------------------------
 
-// Helvetica's letter widths (thousandths of its size), from its AFM file, for
-// letters 32 to 126; the rest are taken as 556.
-constexpr std::array<int, 95> kHelvetica = {
-    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333,  278, 278, 556, 556, 556,
-    556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667,
-    611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667,  611, 722, 667, 944, 667,
-    667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278,  556, 556, 222, 222, 500,
-    222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500,  500, 334, 260, 334, 584};
 // Helvetica's capital letters are 0.718 of its size tall.
 constexpr double kCapHeight = 0.718;
-
-double textWidth(const std::string& text1252, double size) {
-    double units = 0;
-    for (const char ch : text1252) {
-        const auto c = static_cast<unsigned char>(ch);
-        units += (c >= 32 && c <= 126) ? kHelvetica[c - 32] : 556;
-    }
-    return units / 1000 * size;
-}
 
 // A PDF string: ( ) and \ escaped, and anything outside plain ASCII as \ooo.
 std::string pdfString(const std::string& text1252) {
@@ -147,7 +130,27 @@ void pdfCurve(std::string& s, const kernel::Curve2& curve) {
 }
 
 void pdfPen(std::string& s, model::Pen pen) {
-    s += num(model::penWidth(pen)) + " w " + (pen == model::Pen::Hidden ? "[3 1.5] 0 d\n" : "[] 0 d\n");
+    const char* dashes = pen == model::Pen::Hidden   ? "[3 1.5] 0 d\n"
+                         : pen == model::Pen::Center ? "[8 1.5 1.5 1.5] 0 d\n"
+                                                     : "[] 0 d\n";
+    s += num(model::penWidth(pen)) + " w " + dashes;
+}
+
+void pdfText(std::string& s, const model::SheetText& t) {
+    const std::string text = windows1252(t.text);
+    const double size = t.height / kCapHeight;
+    const double wide = model::textWidth(t.text, t.height);
+    const double dx = t.align == model::TextAlign::Center  ? -wide / 2
+                      : t.align == model::TextAlign::Right ? -wide
+                                                           : 0;
+    if (t.angle == 0) {
+        s += "BT /F1 " + num(size) + " Tf " + num(t.at.x + dx) + " " + num(t.at.y) + " Td " +
+             pdfString(text) + " Tj ET\n";
+        return;
+    }
+    const double c = std::cos(t.angle), n = std::sin(t.angle);
+    s += "BT /F1 " + num(size) + " Tf " + num(c) + " " + num(n) + " " + num(-n) + " " + num(c) + " " +
+         num(t.at.x + c * dx) + " " + num(t.at.y + n * dx) + " Tm " + pdfString(text) + " Tj ET\n";
 }
 
 // One page's drawing, in mm: the PDF's points are 72 to the inch.
@@ -164,15 +167,21 @@ std::string pageContent(const model::DrawnSheet& sheet) {
     pdfPen(s, model::Pen::Visible);
     for (const auto& v : sheet.views)
         for (const auto& l : v.visible) pdfCurve(s, l.curve);
-    for (const auto& t : sheet.texts) {
-        const std::string text = windows1252(t.text);
-        const double size = t.height / kCapHeight;
-        double x = t.at.x;
-        if (t.align == model::TextAlign::Center) x -= textWidth(text, size) / 2;
-        if (t.align == model::TextAlign::Right) x -= textWidth(text, size);
-        s += "BT /F1 " + num(size) + " Tf " + num(x) + " " + num(t.at.y) + " Td " + pdfString(text) +
-             " Tj ET\n";
-    }
+    pdfPen(s, model::Pen::Center);
+    for (const auto& v : sheet.views)
+        for (const auto& l : v.centerLines) pdfCurve(s, l.curve);
+    pdfPen(s, model::Pen::Size);
+    for (const auto& v : sheet.views)
+        for (const auto& size : v.sizes)
+            for (const auto& l : size.lines) pdfCurve(s, l.curve);
+    const auto pt = [](const kernel::Point2& p) { return num(p.x) + " " + num(p.y); };
+    for (const auto& v : sheet.views)
+        for (const auto& size : v.sizes)
+            for (const auto& a : size.arrows)
+                s += pt(a.tip) + " m " + pt(a.left) + " l " + pt(a.right) + " l h f\n";
+    for (const auto& t : sheet.texts) pdfText(s, t);
+    for (const auto& v : sheet.views)
+        for (const auto& size : v.sizes) pdfText(s, size.text);
     return s + "Q\n";
 }
 
@@ -227,12 +236,13 @@ public:
         }
     }
 
-    void text(const model::SheetText& t) {
+    void text(const model::SheetText& t, const std::string& layer = "TEXT") {
         pair(0, "TEXT");
-        pair(8, "TEXT");
+        pair(8, layer);
         point(10, t.at.x, t.at.y);
         pair(40, t.height);
         pair(1, windows1252(t.text));
+        if (t.angle != 0) pair(50, t.angle * 180 / kPi);
         if (t.align != model::TextAlign::Left) {
             pair(72, t.align == model::TextAlign::Center ? "1" : "2");
             point(11, t.at.x, t.at.y);
@@ -259,19 +269,22 @@ public:
         pair(2, "TABLES");
         pair(0, "TABLE");
         pair(2, "LTYPE");
-        pair(70, "2");
+        pair(70, "3");
         lineType("CONTINUOUS", "Solid line", {});
         lineType("HIDDEN", "Hidden __ __ __", {3.0, -1.5});
+        lineType("CENTER", "Center ____ _ ____ _", {8.0, -1.5, 1.5, -1.5});
         pair(0, "ENDTAB");
         pair(0, "TABLE");
         pair(2, "LAYER");
-        pair(70, "5");
-        // Colors: 7 black (white on a dark screen), 5 blue, 8 gray, 3 green.
+        pair(70, "7");
+        // Colors: 7 black (white on a dark screen), 5 blue, 8 gray, 3 green, 4 cyan, 1 red.
         layer("0", 7, "CONTINUOUS");
         layer("VISIBLE", 7, "CONTINUOUS");
         layer("HIDDEN", 5, "HIDDEN");
         layer("BORDER", 8, "CONTINUOUS");
         layer("TEXT", 3, "CONTINUOUS");
+        layer("SIZES", 4, "CONTINUOUS");
+        layer("CENTER", 1, "CENTER");
         pair(0, "ENDTAB");
         pair(0, "TABLE");
         pair(2, "STYLE");
@@ -290,6 +303,16 @@ public:
         pair(0, "ENDSEC");
         pair(0, "SECTION");
         pair(2, "ENTITIES");
+    }
+
+    // A filled arrowhead.
+    void arrow(const model::SheetArrow& a) {
+        pair(0, "SOLID");
+        pair(8, "SIZES");
+        point(10, a.tip.x, a.tip.y);
+        point(11, a.left.x, a.left.y);
+        point(12, a.right.x, a.right.y);
+        point(13, a.right.x, a.right.y);
     }
 
     std::string end() {
@@ -392,6 +415,12 @@ std::string dxfBytes(const model::DrawnSheet& sheet) {
     for (const auto& v : sheet.views) {
         for (const auto& l : v.visible) dxf.curve(l.curve, "VISIBLE");
         for (const auto& l : v.hidden) dxf.curve(l.curve, "HIDDEN");
+        for (const auto& l : v.centerLines) dxf.curve(l.curve, "CENTER");
+        for (const auto& size : v.sizes) {
+            for (const auto& l : size.lines) dxf.curve(l.curve, "SIZES");
+            for (const auto& a : size.arrows) dxf.arrow(a);
+            dxf.text(size.text, "SIZES");
+        }
     }
     for (const auto& t : sheet.texts) dxf.text(t);
     return dxf.end();

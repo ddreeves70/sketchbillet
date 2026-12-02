@@ -15,6 +15,7 @@ In the desktop app, pick **Model > Make > New drawing sheet**. The **Drawing**
 tab, next to the 3D view, opens with a new sheet on it:
 
 - the **front**, **top** and **side** views of your part, lined up;
+- the part's **sizes**, the numbers you typed (see below);
 - a **title block** in the bottom right corner: the part's name, its material,
   the scale, who drew it, the date, and the sheet's number;
 - a border round the edge.
@@ -50,6 +51,38 @@ change it underneath:
 
 With `sketchbillet_cli`, use [`drawing.add_sheet`](../cli/commands.md#drawingadd_sheet),
 and list the sheets with [`open --sheets`](../cli/open.md#drawing-sheets).
+
+## Sizes
+
+A new sheet adds your part's sizes by itself. They're the numbers you typed
+when you made it, so the drawing says what you meant:
+
+- a **box**'s width, depth and height, and a **cylinder**'s diameter and height;
+- an **extrude**'s distance;
+- each **dimension in a sketch**: its distances, lengths, diameters and radii;
+- a **hole**'s diameter, and how deep it is: `Ø3.40 through`, or
+  `Ø3.30, 5.00 deep`. `2× Ø3.40` means there are 2 holes that size;
+- a **fillet**'s radius, like `4× R3.00` for 4 rounded corners 3 mm round;
+- a **shell**'s wall thickness.
+
+Each size goes on one view, the one where it's seen **true size**: a width
+on the front or the top, where it runs straight across the paper, a hole's
+diameter where you see the hole as a circle. Then, if no size says how wide,
+deep or tall the whole part is, an **overall size** says it, so a part you
+imported from another program gets its sizes too.
+
+Sizes go outside the view, the smallest nearest, so their lines don't cross,
+and a note in the bottom left corner says their unit: **Sizes are in mm.**
+They're written with 2 decimals, in your design's unit (see
+[Units](README.md#units)). Each hole or round post seen end-on gets a **center
+mark**, a thin cross on its center.
+
+Sizes follow your model: change a number, and the drawing shows the new one.
+They're **measured**: changing the part changes them, but you change the part
+with its steps, not on the drawing.
+
+Find the sizes with `sketchbillet_cli` with [`open --sheets`](../cli/open.md#drawing-sheets):
+each view's sizes are listed under it.
 
 ## Where the views go
 
@@ -102,5 +135,8 @@ Every change can be undone with **Ctrl+Z**.
   [`drawing.set_scale`](../cli/commands.md#drawingset_scale).
 - With `sketchbillet_cli`, fill in the title block with
   [`drawing.set_title`](../cli/commands.md#drawingset_title).
-- **Coming soon:** sizes on the drawing (dimensions), section views that cut a
-  part open, and drawings of assemblies with a parts list.
+- A size you need isn't there, like how far apart two holes are? Give it a
+  dimension in the hole's sketch, and it's on the drawing too.
+- **Coming soon:** sizes you pick on the drawing yourself, moving and
+  removing sizes, center lines along holes seen from the side, section views
+  that cut a part open, and drawings of assemblies with a parts list.

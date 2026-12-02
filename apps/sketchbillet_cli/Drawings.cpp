@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -106,6 +107,19 @@ void printSheets(const model::Document& doc, const model::RebuildReport& report,
             if (v.hidden) how += ", " + std::to_string(w.hidden.size()) + " hidden";
             if (v.smooth) how += ", smooth edges";
             std::printf("    %-10s %s\n", v.name.c_str(), how.c_str());
+            if (!w.sizes.empty()) {
+                // In plain letters, so every terminal shows them: "dia 8.00" for Ø8.00, "2x" for 2×.
+                std::string list;
+                for (const auto& size : w.sizes) {
+                    std::string text = size.text.text;
+                    for (const auto& [from, to] : {std::pair<std::string, std::string>{"\xC3\x98", "dia "},
+                                                   std::pair<std::string, std::string>{"\xC3\x97", "x"}})
+                        for (auto at = text.find(from); at != std::string::npos; at = text.find(from, at))
+                            text.replace(at, from.size(), to);
+                    list += (list.empty() ? "" : "; ") + text;
+                }
+                std::printf("               sizes: %s\n", list.c_str());
+            }
         }
         for (const auto& issue : drawn.issues)
             std::printf("    %s [%s]: %s\n", issue.severity == Severity::Error ? "error" : "warning",
