@@ -107,20 +107,26 @@ void printSheets(const model::Document& doc, const model::RebuildReport& report,
             if (v.hidden) how += ", " + std::to_string(w.hidden.size()) + " hidden";
             if (v.smooth) how += ", smooth edges";
             std::printf("    %-10s %s\n", v.name.c_str(), how.c_str());
-            if (!w.sizes.empty()) {
-                // In plain letters, so every terminal shows them: "dia 8.00" for Ø8.00, "2x" for 2×.
-                std::string list;
-                for (const auto& size : w.sizes) {
-                    std::string text = size.text.text;
-                    for (const auto& [from, to] : {std::pair<std::string, std::string>{"\xC3\x98", "dia "},
-                                                   std::pair<std::string, std::string>{"\xC3\x97", "x"}})
-                        for (auto at = text.find(from); at != std::string::npos; at = text.find(from, at))
-                            text.replace(at, from.size(), to);
-                    list += (list.empty() ? "" : "; ") + text;
-                }
-                std::printf("               sizes: %s\n", list.c_str());
+            // Each size, by its name, with its text in plain letters so every
+            // terminal shows it: "dia 8.00" for Ø8.00, "2x" for 2×. A moved one says so.
+            for (const auto& size : w.sizes) {
+                std::string text = size.text.text;
+                for (const auto& [from, to] : {std::pair<std::string, std::string>{"\xC3\x98", "dia "},
+                                               std::pair<std::string, std::string>{"\xC3\x97", "x"}})
+                    for (auto at = text.find(from); at != std::string::npos; at = text.find(from, at))
+                        text.replace(at, from.size(), to);
+                const auto* change = s.findSize(size.key);
+                const bool moved = change && (change->out || change->bend);
+                std::printf("      size %-16s %s%s\n", (size.name + ":").c_str(), text.c_str(),
+                            moved ? " (moved)" : "");
             }
         }
+        std::string removed;
+        for (const auto& c : s.sizes)
+            if (c.removed) removed += (removed.empty() ? "" : ", ") + model::sizeName(doc, c.key);
+        if (!removed.empty()) std::printf("    removed sizes: %s\n", removed.c_str());
+        if (s.names) std::printf("    sizes show parameter names\n");
+        if (!s.centerMarks) std::printf("    no center marks\n");
         for (const auto& issue : drawn.issues)
             std::printf("    %s [%s]: %s\n", issue.severity == Severity::Error ? "error" : "warning",
                         issue.code.c_str(), issue.message.c_str());

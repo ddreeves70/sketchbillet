@@ -6,7 +6,9 @@
 /// from. The PDF and DXF writers, the app's drawing tab and `open --sheets` all
 /// draw a sheet with this.
 
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "sb/core/Diagnostic.h"
@@ -109,6 +111,8 @@ struct DrawnSize {
     /// "<step id>/<number>", like a Box's "<id>/size_x"; "<sketch id>/<dimension
     /// id>" for a sketch's dimension; or "overall/x" (y or z) for an overall size.
     std::string key;
+    /// What the student calls it (see sizeName()), like "Box1.size_x".
+    std::string name;
     FeatureId step{};                  ///< The step or sketch it comes from; nil for an overall size.
     SizeKind kind = SizeKind::Length;  ///< What it measures.
     double value = 0;                  ///< What it measures on the model (mm): a length, diameter or radius.
@@ -164,6 +168,21 @@ struct DrawnSheet {
     Diagnostics issues;  ///< Views that couldn't be drawn, or that don't fit.
 };
 
+/// Says what the student calls a size: "<step>.<number>", like "Box1.size_x"
+/// or "Hole1.diameter"; "<sketch>.<dimension>", like "Sketch1.Length1"; or
+/// "overall.x" (y or z).
+/// @param doc The design.
+/// @param key The size's key (DrawnSize::key).
+/// @return Its name, or the key itself if its step is gone.
+std::string sizeName(const Document& doc, const std::string& key);
+
+/// Finds the size a student means by its name (see sizeName()).
+/// @param doc The design.
+/// @param name Like "Box1.size_x", "Sketch1.Length1" or "overall.z".
+/// @param why Set to what's wrong, in plain words, if there's no such size.
+/// @return Its key, or none.
+std::optional<std::string> sizeKey(const Document& doc, std::string_view name, std::string& why);
+
 /// How far a view's first size is from its lines (mm on the paper).
 inline constexpr double kSizeGap = 10;
 /// How far apart a view's sizes on one side are (mm on the paper).
@@ -192,6 +211,12 @@ inline constexpr double kSizeTextHeight = 3.5;
 /// nearest what they measure, the smallest nearest, kSizeGap from the lines
 /// then kSizeStep apart. Each circle seen end-on gets a center mark. An
 /// assembly's sheet gets no sizes; nor does an Iso view.
+///
+/// The student's changes (Sheet::sizes) are kept: a size they removed isn't
+/// drawn, and one they moved goes where they put it (the others are laid out
+/// as if it weren't there). With Sheet::names, a size whose number is a
+/// parameter shows its name: "width = 80.00". Without Sheet::centerMarks, there
+/// are no center marks.
 /// @code
 /// const auto drawn = drawSheet(doc, report, kernel, doc.drawings().sheets.front());
 /// for (const auto& v : drawn.views) std::printf("%s at %g, %g mm\n", v.name.c_str(), v.at.x, v.at.y);

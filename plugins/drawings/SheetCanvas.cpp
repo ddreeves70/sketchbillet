@@ -4,10 +4,12 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPolygonF>
 #include <QWheelEvent>
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "SheetPainter.h"
 #include "sb/model/Document.h"
@@ -20,6 +22,42 @@ namespace sb::plugins {
 namespace {
 
 constexpr double kMargin = 20;  // pixels round the fitted sheet
+constexpr double kNear = 1.5;   // how near a size's line a click picks it (mm on the paper)
+
+// How far a point is from a line (both on the paper).
+double distance(const kernel::Point2& p, const kernel::Line2& l) {
+    const double dx = l.end.x - l.start.x, dy = l.end.y - l.start.y;
+    const double len = dx * dx + dy * dy;
+    const double t =
+        len > 0 ? std::clamp(((p.x - l.start.x) * dx + (p.y - l.start.y) * dy) / len, 0.0, 1.0) : 0.0;
+    return std::hypot(p.x - (l.start.x + t * dx), p.y - (l.start.y + t * dy));
+}
+
+// Checks whether a point on the paper is on a text.
+bool onText(const kernel::Point2& p, const model::SheetText& t) {
+    const double w = model::textWidth(t.text, t.height);
+    const double x0 = t.align == model::TextAlign::Left     ? 0
+                      : t.align == model::TextAlign::Center ? -w / 2
+                                                            : -w;
+    // Into the text's own directions: along it, and up its letters.
+    const double c = std::cos(t.angle), s = std::sin(t.angle);
+    const double dx = p.x - t.at.x, dy = p.y - t.at.y;
+    const double along = c * dx + s * dy, up = -s * dx + c * dy;
+    return along >= x0 - 0.5 && along <= x0 + w + 0.5 && up >= -0.5 && up <= t.height + 0.5;
+}
+
+// Whether a size's dimension line runs across the paper (a length's), or up it.
+bool across(const model::DrawnSize& size) {
+    const auto& l = std::get<kernel::Line2>(size.lines.back().curve);
+    return std::abs(l.end.y - l.start.y) < 1e-9;
+}
+
+// How far a dragged size moves: a length only toward or away from its view.
+kernel::Point2 sizeMove(const model::DrawnSize& size, kernel::Point2 by) {
+    if (size.kind != model::SizeKind::Length) return by;
+    if (across(size)) return {0, by.y};
+    return {by.x, 0};
+}
 
 }  // namespace
 
@@ -40,7 +78,10 @@ void SheetCanvas::showSheet(const SheetId& id) {
     SheetId show{};
     if (doc && !doc->drawings().sheets.empty())
         show = doc->drawings().findSheet(id) ? id : doc->drawings().sheets.front().id;
-    if (!(show == sheet_)) picked_ = {};
+    if (!(show == sheet_)) {
+        picked_ = {};
+        pickedSize_.clear();
+    }
     sheet_ = show;
     drawn_.reset();
     fit();
@@ -51,6 +92,7 @@ void SheetCanvas::redraw() {
     if (!sheetData()) showSheet({});
     drawn_.reset();
     if (picked_ != DrawingViewId{} && sheetData() && !sheetData()->findView(picked_)) picked_ = {};
+    if (!pickedSize_.empty() && !viewOfSize(pickedSize_)) pickedSize_.clear();
     update();
 }
 
@@ -69,9 +111,65 @@ const model::DrawnSheet* SheetCanvas::drawn() {
 
 void SheetCanvas::pickView(const DrawingViewId& id) {
     picked_ = id;
+    if (!(id == DrawingViewId{})) pickedSize_.clear();
     ctx_.publish(plugin::ActionsChanged{});
     update();
     if (onPick) onPick();
+}
+
+void SheetCanvas::pickSize(const std::string& key) {
+    pickedSize_ = key;
+    if (!key.empty()) picked_ = {};
+    ctx_.publish(plugin::ActionsChanged{});
+    update();
+    if (onPick) onPick();
+}
+
+const model::DrawnSize* SheetCanvas::sizeAt(const QPointF& screen) {
+    const auto* d = drawn();
+    if (!d) return nullptr;
+    const auto at = toSheet(screen);
+    // Within kNear mm, or 4 pixels when zoomed out.
+    const double near = std::max(kNear, 4 / zoom_);
+    for (auto v = d->views.rbegin(); v != d->views.rend(); ++v)
+        for (const auto& size : v->sizes) {
+            if (onText(at, size.text)) return &size;
+            for (const auto& l : size.lines)
+                if (distance(at, std::get<kernel::Line2>(l.curve)) <= near) return &size;
+        }
+    return nullptr;
+}
+
+const model::DrawnView* SheetCanvas::viewOfSize(const std::string& key) {
+    const auto* d = drawn();
+    if (!d) return nullptr;
+    for (const auto& v : d->views)
+        for (const auto& size : v.sizes)
+            if (size.key == key) return &v;
+    return nullptr;
+}
+
+void SheetCanvas::openStep(const model::DrawnSize& size) {
+    auto* ui = ctx_.service<ui::UiRegistry>();
+    const auto* doc = ctx_.documents().find(ctx_.documents().activeDesign());
+    const auto* step = doc && !size.step.isNil() ? doc->find(size.step) : nullptr;
+    if (!step) {
+        if (ui)
+            ui->showMessage(
+                tr("This is the part's overall size: it comes from its shape. Change the steps "
+                   "that make it, and it follows."));
+        return;
+    }
+    ctx_.selection().set(ctx_.documents().activeDesign(), {size.step});
+    if (!ui) return;
+    ui->showPanel("sb.viewer.main");
+    ui->showPanel("sb.properties.panel");
+    const QString name = QString::fromStdString(step->name());
+    if (step->type() == model::FeatureType::Sketch)
+        ui->showMessage(
+            tr("%1 is picked: click Edit sketch to change its sizes. The drawing follows.").arg(name));
+    else
+        ui->showMessage(tr("%1 is picked: change its numbers in Properties. The drawing follows.").arg(name));
 }
 
 QPointF SheetCanvas::toScreen(const kernel::Point2& p) const {
@@ -132,6 +230,37 @@ void SheetCanvas::paintEvent(QPaintEvent*) {
 
     paintSheet(p, *d, {origin_, zoom_}, false, drag_ == Drag::View ? picked_ : DrawingViewId{}, dragBy_);
 
+    // The picked size, in blue, where it's being dragged to.
+    if (const auto* v = pickedSize_.empty() ? nullptr : viewOfSize(pickedSize_)) {
+        for (const auto& size : v->sizes) {
+            if (size.key != pickedSize_) continue;
+            const auto by = drag_ == Drag::Size ? sizeMove(size, dragBy_) : kernel::Point2{};
+            const auto to = [&](const kernel::Point2& q) { return toScreen({q.x + by.x, q.y + by.y}); };
+            const QColor blue(0x2f, 0x80, 0xed);
+            p.setPen(QPen(blue, std::max(1.5, 0.35 * zoom_)));
+            for (const auto& l : size.lines) {
+                const auto& line = std::get<kernel::Line2>(l.curve);
+                p.drawLine(to(line.start), to(line.end));
+            }
+            // A box round its number.
+            const auto& t = size.text;
+            const double w = model::textWidth(t.text, t.height);
+            const double x0 = t.align == model::TextAlign::Left     ? 0
+                              : t.align == model::TextAlign::Center ? -w / 2
+                                                                    : -w;
+            const double c = std::cos(t.angle), sn = std::sin(t.angle);
+            QPolygonF box;
+            for (const auto& [ax, uy] : {std::pair{x0 - 0.5, -0.5},
+                                         {x0 + w + 0.5, -0.5},
+                                         {x0 + w + 0.5, t.height + 0.5},
+                                         {x0 - 0.5, t.height + 0.5}})
+                box << to({t.at.x + c * ax - sn * uy, t.at.y + sn * ax + c * uy});
+            p.setPen(QPen(blue, 1, Qt::DashLine));
+            p.setBrush(QColor(0x2f, 0x80, 0xed, 24));
+            p.drawPolygon(box);
+        }
+    }
+
     // The picked view: a light blue box round it.
     for (const auto& v : d->views) {
         if (!(v.id == picked_)) continue;
@@ -164,6 +293,12 @@ void SheetCanvas::mousePressEvent(QMouseEvent* event) {
     moved_ = false;
     dragBy_ = {};
     if (event->button() == Qt::LeftButton) {
+        if (const auto* size = sizeAt(event->position())) {
+            pickSize(size->key);
+            drag_ = Drag::Size;
+            return;
+        }
+        if (!pickedSize_.empty()) pickSize({});
         if (const auto* v = viewAt(event->position())) {
             pickView(v->id);
             drag_ = Drag::View;
@@ -182,6 +317,10 @@ void SheetCanvas::mouseMoveEvent(QMouseEvent* event) {
     if (drag_ == Drag::Pan) {
         origin_ += delta;
         fitted_ = false;
+        update();
+    } else if (drag_ == Drag::Size) {
+        dragBy_.x += delta.x() / zoom_;
+        dragBy_.y -= delta.y() / zoom_;
         update();
     } else if (drag_ == Drag::View) {
         dragBy_.x += delta.x() / zoom_;
@@ -206,6 +345,10 @@ void SheetCanvas::mouseReleaseEvent(QMouseEvent*) {
     unsetCursor();
     const Drag was = drag_;
     drag_ = Drag::None;
+    if (was == Drag::Size && moved_) {
+        moveSize();
+        return;
+    }
     if (was != Drag::View || !moved_) {
         update();
         return;
@@ -227,7 +370,43 @@ void SheetCanvas::mouseReleaseEvent(QMouseEvent*) {
     update();
 }
 
+void SheetCanvas::moveSize() {
+    const auto* v = viewOfSize(pickedSize_);
+    const auto* sheet = sheetData();
+    const model::DrawnSize* size = nullptr;
+    if (v)
+        for (const auto& s : v->sizes)
+            if (s.key == pickedSize_) size = &s;
+    const auto by = size ? sizeMove(*size, dragBy_) : kernel::Point2{};
+    dragBy_ = {};
+    if (!size || !sheet) return;
+    model::Args args{{"sheet", sheet->name}, {"size", size->name}};
+    if (size->kind == model::SizeKind::Length) {
+        // Where its dimension line goes, past the view's lines: plus above or right, minus below or left.
+        const auto& line = std::get<kernel::Line2>(size->lines.back().curve);
+        const bool flat = across(*size);
+        const double now = flat ? line.start.y + by.y : line.start.x + by.x;
+        const double middle = flat ? v->at.y : v->at.x, half = (flat ? v->size.y : v->size.x) / 2;
+        double out = now >= middle ? now - (middle + half) : now - (middle - half);
+        if (std::abs(out) < 3) out = now >= middle ? 3 : -3;
+        args["out"] = out;
+    } else {
+        // Where its leader bends, from the view's middle.
+        const auto& leader = std::get<kernel::Line2>(size->lines.front().curve);
+        args["bend"] = sketch::Point2{leader.end.x + by.x - v->at.x, leader.end.y + by.y - v->at.y};
+    }
+    auto& docs = ctx_.documents();
+    const auto problems = docs.run(docs.activeDesign(), "drawing.move_size", args);
+    if (!problems.empty())
+        if (auto* ui = ctx_.service<ui::UiRegistry>()) ui->showProblems(problems);
+    update();
+}
+
 void SheetCanvas::mouseDoubleClickEvent(QMouseEvent* event) {
+    if (const auto* size = sizeAt(event->position())) {
+        openStep(*size);
+        return;
+    }
     if (!viewAt(event->position())) fit();
 }
 

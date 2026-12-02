@@ -15,4 +15,4 @@ sb_add_library(sb_plugin_drawings
     Qt6::PrintSupport
 )
 sb_embed_files(sb_plugin_drawings HEADER DrawingsIcons.h NAMESPACE sb::icons::drawings
-  FILES icons/sheet.svg icons/iso_view.svg icons/delete_view.svg icons/export_drawing.svg icons/print.svg)
+  FILES icons/sheet.svg icons/iso_view.svg icons/delete_view.svg icons/export_drawing.svg icons/print.svg icons/arrange_sizes.svg)

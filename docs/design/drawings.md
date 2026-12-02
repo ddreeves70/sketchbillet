@@ -431,6 +431,19 @@ Each step is one or a few pull requests, with tests and guides as it goes:
       Revolve's, and a pattern's copies counted with what they copy.
    2. Moving and removing sizes, saved in the sheet, and **Arrange Sizes**;
       parameter names (`width = 80`); double-clicking a size to open its step.
+      (Done.) A sheet keeps only the student's changes (`Sheet::sizes`, by key):
+      removed, or moved (a length's distance past its view, a leader's bend);
+      sizes are still worked out each time it's drawn. A removed size still
+      counts for its direction, so no overall size takes its place. Sizes are
+      called by their step and number (`Box1.size_x`, `Sketch1.Length1`,
+      `overall.x`) in `drawing.remove_size`, `drawing.move_size` and
+      `drawing.arrange_sizes` (with `removed=true` to bring removed ones back).
+      Parameter names and center marks are switched per sheet
+      (`drawing.set_sheet names=`, `center_marks=`); a name shows only on a
+      number that is just a parameter, and not on a Cylinder's radius (shown as
+      a diameter). Double-clicking a size picks its step and shows the 3D view
+      and Properties; a plugin can't open another's sketch editor, so for a
+      sketch it says to click Edit sketch.
    3. Picked sizes, and center lines along holes seen side-on.
 6. **Section views.**
 7. **Assembly drawings:** the parts list table, balloons, exploded views,

@@ -13,6 +13,7 @@
 #include "sb/core/Units.h"
 #include "sb/kernel/Projection.h"
 #include "sb/model/DrawingLayout.h"
+#include "sb/model/Feature.h"
 
 namespace sb::model {
 class Document;
@@ -56,7 +57,13 @@ struct ModelSize {
     std::optional<kernel::Vec3> lookAlong;
     bool counted = false;  // shows "2× " when two or more of its circles are seen
     std::string suffix;    // after the number, like " through"
+    // The parameter its number is, if its formula is just a parameter's name
+    // (and it's shown as it is: not a radius shown as a diameter).
+    std::string parameter;
 };
+
+// The numbers each kind of step shows as sizes, by key (Feature::numbers()).
+const std::vector<std::string>& numbersShown(FeatureType type);
 
 // The model's sizes, in the order the steps were made: each step's sketches'
 // dimensions, then the step's own numbers. `bodies` are the sheet's shapes'
@@ -91,6 +98,11 @@ struct Assigned {
     kernel::Point2 center{};
     double radius = 0;
     std::optional<double> at;
+    std::string parameter;  // as ModelSize::parameter
+    // Where the student moved it (see SizeChange), and the name it's called by.
+    std::optional<double> out;
+    std::optional<kernel::Point2> bend;
+    std::string name;
 };
 
 // Puts each size on one view (see drawSheet()), then adds overall sizes.
@@ -107,6 +119,7 @@ struct Layout {
     std::array<double, 4> margin{};
 };
 
-Layout layout(const std::vector<Assigned>& mine, const SizedView& view, double scale);
+// `marks` adds center marks on the circles seen end-on.
+Layout layout(const std::vector<Assigned>& mine, const SizedView& view, double scale, bool marks = true);
 
 }  // namespace sb::model::sizes

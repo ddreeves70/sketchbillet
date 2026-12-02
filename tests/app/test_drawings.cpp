@@ -459,3 +459,70 @@ TEST_CASE("the sheet shows the part's sizes, and they move with their view", "[a
     const auto& line = std::get<kernel::Line2>(moved.sizes[0].lines[2].curve);
     CHECK(std::abs(line.start.y - (moved.at.y - moved.size.y / 2 - 10)) < 1e-6);
 }
+
+TEST_CASE("a size is picked, dragged, deleted and brought back, and opens its step", "[app][drawing]") {
+    App app;
+    app.trigger("sb.drawings.new_sheet_model");
+    auto* c = app.canvas();
+    const auto front = app.drawnView("Front");
+    REQUIRE(front.sizes.size() == 1);
+    const auto key = front.sizes[0].key;
+    // The middle of its number, a little above its baseline.
+    const auto textAt = [&](const model::DrawnSize& s) {
+        return c->toScreen({s.text.at.x, s.text.at.y + s.text.height / 2});
+    };
+
+    // Clicking its number picks it, not the view.
+    app.drag(textAt(front.sizes[0]), {0, 0});
+    CHECK(c->pickedSize() == key);
+    CHECK(c->pickedView() == DrawingViewId{});
+    CHECK(c->sizeAt(textAt(front.sizes[0])) != nullptr);
+
+    // Dragging it down moves its dimension line further below the front.
+    app.drag(textAt(front.sizes[0]), {0, 40});
+    CHECK(app.doc().undoLabel() == "Move Box1.size_x");
+    const auto* change = app.doc().drawings().sheets[0].findSize(key);
+    REQUIRE(change);
+    REQUIRE(change->out);
+    CHECK(std::abs(*change->out - (-10 - 40 / c->zoom())) < 1e-6);
+
+    // Arrange Sizes puts it back.
+    app.trigger("sb.drawings.arrange_sizes");
+    CHECK(app.doc().drawings().sheets[0].sizes.empty());
+    CHECK_FALSE(app.shell->action("sb.drawings.arrange_sizes")->isEnabled());
+
+    // Delete takes the picked size off; the side column brings it back.
+    const auto again = app.drawnView("Front");
+    app.drag(textAt(again.sizes[0]), {0, 0});
+    REQUIRE(c->pickedSize() == key);
+    app.trigger("sb.drawings.delete_view");
+    CHECK(app.drawnView("Front").sizes.empty());
+    CHECK(app.doc().drawings().sheets.size() == 1);
+    CHECK(app.doc().drawings().sheets[0].views.size() == 3);  // no view deleted
+    auto* restore = field<QPushButton>(app, "restore");
+    REQUIRE(restore);
+    restore->click();
+    settle();
+    CHECK(app.drawnView("Front").sizes.size() == 1);
+
+    // Parameter names and center marks, from the side column.
+    auto* names = field<QCheckBox>(app, "names");
+    REQUIRE(names);
+    names->setChecked(true);
+    settle();
+    CHECK(app.doc().drawings().sheets[0].names);
+    auto* marks = field<QCheckBox>(app, "marks");
+    REQUIRE(marks);
+    marks->setChecked(false);
+    settle();
+    CHECK_FALSE(app.doc().drawings().sheets[0].centerMarks);
+
+    // Double-clicking it picks Box1, its step.
+    const auto now = app.drawnView("Front");
+    const QPointF at = textAt(now.sizes[0]);
+    QMouseEvent click(QEvent::MouseButtonDblClick, at, c->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton,
+                      Qt::NoModifier);
+    QApplication::sendEvent(c, &click);
+    settle();
+    CHECK(app.host.selection().features() == std::vector<FeatureId>{app.doc().featureAt(0).id()});
+}

@@ -45,6 +45,8 @@ change it underneath:
   filled in by itself: the title is the design's name, the material its body's.
   Type your **name**, **class** and **teacher** once: your next sheets start
   with them.
+- **A sheet's sizes:** whether they show parameter names and center marks,
+  and how many you removed, to bring back.
 - **A view:** its name, its scale (a view made from another has that one's),
   whether it shows **hidden lines** and **smooth edges**, and **Place by
   itself** to put a view you moved back where it goes.
@@ -81,8 +83,27 @@ Sizes follow your model: change a number, and the drawing shows the new one.
 They're **measured**: changing the part changes them, but you change the part
 with its steps, not on the drawing.
 
-Find the sizes with `sketchbillet_cli` with [`open --sheets`](../cli/open.md#drawing-sheets):
-each view's sizes are listed under it.
+### Move, remove and change sizes
+
+- **Click a size** to pick it (it turns blue), and **drag** it: a length moves
+  nearer to or further from its view, a hole's leader moves where it bends.
+- **Delete** (or the Delete key) takes the picked size off. It stays off when
+  the part changes.
+- **Double-click a size** to change its number: the step it comes from is
+  picked, and the 3D view and Properties show, with its numbers to change (for
+  a sketch's size, click **Edit sketch**). The drawing follows.
+- **Arrange Sizes** on the Drawing tab lays the sizes out again by themselves.
+  Sizes you removed come back with **Bring them back** in the side column,
+  when the sheet is picked.
+- **Parameter names** in the side column shows a size's parameter too, like
+  `width = 80.00`, when its number is a [parameter](parameters.md).
+- **Center marks** in the side column turns the center marks off or on.
+
+Each change can be undone with **Ctrl+Z**. With `sketchbillet_cli`, list the
+sizes by name with [`open --sheets`](../cli/open.md#drawing-sheets), and
+change them with [`drawing.remove_size`](../cli/commands.md#drawingremove_size),
+[`drawing.move_size`](../cli/commands.md#drawingmove_size) and
+[`drawing.arrange_sizes`](../cli/commands.md#drawingarrange_sizes).
 
 ## Where the views go
 
@@ -137,6 +158,6 @@ Every change can be undone with **Ctrl+Z**.
   [`drawing.set_title`](../cli/commands.md#drawingset_title).
 - A size you need isn't there, like how far apart two holes are? Give it a
   dimension in the hole's sketch, and it's on the drawing too.
-- **Coming soon:** sizes you pick on the drawing yourself, moving and
-  removing sizes, center lines along holes seen from the side, section views
+- **Coming soon:** sizes you pick on the drawing yourself, center lines along
+  holes seen from the side, section views
   that cut a part open, and drawings of assemblies with a parts list.
