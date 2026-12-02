@@ -107,6 +107,15 @@ std::unique_ptr<model::Document> drawnPart() {
          {"hidden", false},
          {"smooth", true}});
     run(*doc, "drawing.move_view", {{"view", std::string("Front")}, {"at", sketch::Point2{90, 70}}});
+    // Sizes the student removed and moved, and the sheet's size settings.
+    run(*doc, "drawing.remove_size", {{"size", std::string("Box1.size_z")}});
+    run(*doc, "drawing.move_size", {{"size", std::string("Box1.size_x")}, {"out", -22.5}});
+    run(*doc, "drawing.move_size",
+        {{"sheet", std::string("Details")},
+         {"size", std::string("overall.x")},
+         {"bend", sketch::Point2{12.5, -4}}});
+    run(*doc, "drawing.set_sheet",
+        {{"sheet", std::string("Details")}, {"names", true}, {"center_marks", false}});
     return doc;
 }
 
@@ -120,6 +129,11 @@ TEST_CASE("a design's drawings are saved in drawings.json, as schema 3, and open
     REQUIRE(entries.count("drawings.json"));
     CHECK(entries.at("manifest.json").find(R"("schema": 3)") != std::string::npos);
     CHECK(entries.at("manifest.json").find(R"("drawings.json")") != std::string::npos);
+    const auto& json = entries.at("drawings.json");
+    CHECK(json.find(R"("removed": true)") != std::string::npos);
+    CHECK(json.find(R"("out": -22.5)") != std::string::npos);
+    CHECK(json.find(R"("names": true)") != std::string::npos);
+    CHECK(json.find(R"("centerMarks": false)") != std::string::npos);
 
     auto opened = io::readBytes(bytes, "Bracket.sb");
     REQUIRE(opened.ok());
@@ -179,7 +193,13 @@ TEST_CASE("damaged drawings say what's wrong", "[io][drawing]") {
          R"({"projection": "third", "sheets": [{"name": "Sheet 1"}]})", "not json",
          R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
               "paper": "letter", "views": [{"id": "00000000-0000-4000-8000-000000000002", "name": "Top",
-              "side": "top", "from": "00000000-0000-4000-8000-000000000009"}]}]})"}) {
+              "side": "top", "from": "00000000-0000-4000-8000-000000000009"}]}]})",
+         R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
+              "paper": "letter", "views": [], "sizes": [{"removed": true}]}]})",
+         R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
+              "paper": "letter", "views": [], "sizes": [{"key": "overall/x", "out": "far"}]}]})",
+         R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
+              "paper": "letter", "views": [], "sizes": [{"key": "overall/x", "bend": [1]}]}]})"}) {
         INFO(broken);
         auto r = open(broken);
         REQUIRE_FALSE(r.ok());

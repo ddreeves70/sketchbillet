@@ -4,12 +4,14 @@
 #include "DrawingRegistry.h"
 
 #include <algorithm>
+#include <cmath>
 #include <ctime>
 #include <set>
 
 #include "sb/model/Commands.h"
 #include "sb/model/Document.h"
 #include "sb/model/DrawingCommands.h"
+#include "sb/model/DrawingLayout.h"
 
 namespace sb::model {
 
@@ -171,7 +173,13 @@ void addDrawingCommands(CommandRegistry& r) {
            {sheetArg,
             {"name", ArgType::Text, "Its new name.", false, {}},
             {"paper", ArgType::Choice, "Its paper size.", false, kPapers},
-            {"portrait", ArgType::Bool, "True for taller than wide, false for wider than tall.", false, {}}}},
+            {"portrait", ArgType::Bool, "True for taller than wide, false for wider than tall.", false, {}},
+            {"names",
+             ArgType::Bool,
+             "True to show a parameter's name on a size that comes from it, like width = 80.00.",
+             false,
+             {}},
+            {"center_marks", ArgType::Bool, "True to show a cross on each hole seen end-on.", false, {}}}},
           [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
               auto [i, bad] = sheetOf(doc, a);
               if (bad) return std::move(bad);
@@ -181,6 +189,8 @@ void addDrawingCommands(CommandRegistry& r) {
               if (a.count("name")) sheet.name = argText(a, "name");
               if (a.count("paper")) sheet.paper = *parsePaper(argText(a, "paper"));
               if (a.count("portrait")) sheet.portrait = argBool(a, "portrait", false);
+              if (a.count("names")) sheet.names = argBool(a, "names", false);
+              if (a.count("center_marks")) sheet.centerMarks = argBool(a, "center_marks", true);
               return change(std::move(d), label);
           });
 
@@ -430,6 +440,132 @@ void addDrawingCommands(CommandRegistry& r) {
                             [&](const DrawingView& v) { return v.id == gone || alsoGone.count(v.id) > 0; });
               return change(std::move(d), label);
           });
+
+    const ArgSpec sizeArg{
+        "size",
+        ArgType::Text,
+        "Which size, by its step and number, like Box1.size_x, Sketch1.Length1 or overall.x "
+        "(open --sheets lists them).",
+        true,
+        {}};
+    // The sheet and size a command is about, and that size's change in the
+    // drawings (added if it has none yet), or what's wrong.
+    struct Found {
+        Drawings d;
+        std::size_t sheet = 0;
+        SizeChange* size = nullptr;
+        std::string name;
+        std::unique_ptr<Command> bad;
+    };
+    const auto findSize = [](const Document& doc, const Args& a) {
+        Found f;
+        auto [i, bad] = sheetOf(doc, a);
+        if (bad) {
+            f.bad = std::move(bad);
+            return f;
+        }
+        std::string why;
+        f.name = argText(a, "size");
+        const auto key = sizeKey(doc, f.name, why);
+        if (!key) {
+            f.bad = problem("drawing.no_size", why);
+            return f;
+        }
+        f.d = doc.drawings();
+        f.sheet = i;
+        auto& sizes = f.d.sheets[i].sizes;
+        auto it =
+            std::find_if(sizes.begin(), sizes.end(), [&](const SizeChange& c) { return c.key == *key; });
+        if (it == sizes.end()) {
+            sizes.push_back({*key, false, std::nullopt, std::nullopt});
+            it = sizes.end() - 1;
+        }
+        f.size = &*it;
+        return f;
+    };
+    // Drops changes that change nothing.
+    const auto tidy = [](Sheet& sheet) {
+        std::erase_if(sheet.sizes, [](const SizeChange& c) { return !c.removed && !c.out && !c.bend; });
+    };
+
+    r.add({"drawing.remove_size",
+           "Remove size from drawing",
+           "Takes a size off a drawing sheet. The model doesn't change. drawing.arrange_sizes with "
+           "removed=true "
+           "brings it back.",
+           {sheetArg, sizeArg}},
+          [findSize](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
+              auto f = findSize(doc, a);
+              if (f.bad) return std::move(f.bad);
+              f.size->removed = true;
+              const std::string label = "Remove " + f.name + " from " + f.d.sheets[f.sheet].name;
+              return change(std::move(f.d), label);
+          });
+
+    r.add({"drawing.move_size",
+           "Move size on drawing",
+           "Moves a size on a drawing sheet: a length's dimension line nearer to or further from its view, "
+           "or where a diameter's or radius's leader bends. Leave both out to put it back where it goes by "
+           "itself.",
+           {sheetArg,
+            sizeArg,
+            {"out",
+             ArgType::Number,
+             "For a length: how far its dimension line is past its view's lines, in mm on the paper: plus "
+             "above or right of the view, minus below or left, like -15.",
+             false,
+             {}},
+            {"bend",
+             ArgType::Vec2,
+             "For a diameter or radius: where its leader bends, in mm on the paper from the view's middle, "
+             "like "
+             "30,25.",
+             false,
+             {}}}},
+          [findSize, tidy](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
+              auto f = findSize(doc, a);
+              if (f.bad) return std::move(f.bad);
+              if (a.count("out") && a.count("bend"))
+                  return problem("drawing.move_size",
+                                 "Give out for a length or bend for a diameter or radius, not both.");
+              f.size->removed = false;
+              f.size->out.reset();
+              f.size->bend.reset();
+              if (a.count("out")) {
+                  const double out = argNumber(a, "out");
+                  if (std::abs(out) < 3)
+                      return problem("drawing.move_size",
+                                     "A size's line needs to be at least 3 mm past its view, so it doesn't "
+                                     "touch it, like out=-15 for 15 mm below it.");
+                  f.size->out = out;
+              }
+              if (a.count("bend")) f.size->bend = point(argVec2(a, "bend"));
+              const std::string label = "Move " + f.name;
+              tidy(f.d.sheets[f.sheet]);
+              return change(std::move(f.d), label);
+          });
+
+    r.add(
+        {"drawing.arrange_sizes",
+         "Arrange sizes",
+         "Lays a sheet's sizes out again by themselves: the ones you moved go back where they go. With "
+         "removed=true, the ones you removed come back too.",
+         {sheetArg, {"removed", ArgType::Bool, "True to bring back the sizes you removed too.", false, {}}}},
+        [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
+            auto [i, bad] = sheetOf(doc, a);
+            if (bad) return std::move(bad);
+            Drawings d = doc.drawings();
+            auto& sheet = d.sheets[i];
+            const bool all = argBool(a, "removed", false);
+            for (auto& c : sheet.sizes) {
+                c.out.reset();
+                c.bend.reset();
+                if (all) c.removed = false;
+            }
+            std::erase_if(sheet.sizes, [](const SizeChange& c) { return !c.removed; });
+            const std::string label = "Arrange the sizes on " + sheet.name;
+            return change(std::move(d), label);
+        });
 }
 
 }  // namespace sb::model

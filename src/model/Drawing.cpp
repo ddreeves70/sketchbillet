@@ -49,6 +49,10 @@ DrawingDefaults& current() {
 
 }  // namespace
 
+bool SizeChange::operator==(const SizeChange& o) const {
+    return key == o.key && removed == o.removed && out == o.out && sameAt(bend, o.bend);
+}
+
 bool DrawingView::operator==(const DrawingView& o) const {
     return id == o.id && name == o.name && side == o.side && from == o.from && scale == o.scale &&
            sameAt(at, o.at) && hidden == o.hidden && smooth == o.smooth;
@@ -68,7 +72,14 @@ const DrawingView* Sheet::findView(std::string_view viewName) const {
 
 bool Sheet::operator==(const Sheet& o) const {
     return id == o.id && name == o.name && paper == o.paper && portrait == o.portrait && scale == o.scale &&
-           title == o.title && views == o.views;
+           title == o.title && views == o.views && sizes == o.sizes && names == o.names &&
+           centerMarks == o.centerMarks;
+}
+
+const SizeChange* Sheet::findSize(std::string_view key) const {
+    for (const auto& s : sizes)
+        if (s.key == key) return &s;
+    return nullptr;
 }
 
 const Sheet* Drawings::findSheet(const SheetId& id) const {

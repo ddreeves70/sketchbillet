@@ -180,7 +180,7 @@ struct Group {
 
 // Places a group's views around its base view at 0, 0 (each view's middle), at
 // the scales they'd be drawn at with `sheetScale`, with room for their sizes.
-Group arrange(std::vector<Unplaced>& views, std::size_t base, const DrawingScale& sheetScale) {
+Group arrange(std::vector<Unplaced>& views, std::size_t base, const DrawingScale& sheetScale, bool marks) {
     Group g;
     std::map<int, Column> columns, rows;
     for (std::size_t i = 0; i < views.size(); ++i) {
@@ -188,7 +188,7 @@ Group arrange(std::vector<Unplaced>& views, std::size_t base, const DrawingScale
         g.members.push_back(i);
         const auto& u = views[i];
         const double s = (u.ownScale ? u.scale : sheetScale).factor();
-        const auto m = sizes::layout(u.sizes, u.sized, s).margin;
+        const auto m = sizes::layout(u.sizes, u.sized, s, marks).margin;
         const int c = static_cast<int>(u.cell.x), r = static_cast<int>(u.cell.y);
         auto& col = columns[c];
         col.half = std::max(col.half, s * (u.hi.x - u.lo.x) / 2);
@@ -335,6 +335,65 @@ double textWidth(const std::string& text, double height) {
     return units / 1000 * height / 0.718;
 }
 
+std::string sizeName(const Document& doc, const std::string& key) {
+    const auto slash = key.find('/');
+    if (slash == std::string::npos) return key;
+    const std::string first = key.substr(0, slash), second = key.substr(slash + 1);
+    if (first == "overall") return "overall." + second;
+    const auto id = FeatureId::parse(first);
+    const auto* f = id ? doc.find(*id) : nullptr;
+    if (!f) return key;
+    if (const auto* sketch = dynamic_cast<const SketchFeature*>(f)) {
+        for (const auto& c : sketch->sketch().constraints)
+            if (c.id.toString() == second) return f->name() + "." + c.name;
+        return key;
+    }
+    return f->name() + "." + second;
+}
+
+std::optional<std::string> sizeKey(const Document& doc, std::string_view name, std::string& why) {
+    const auto dot = name.rfind('.');
+    if (dot == std::string_view::npos) {
+        why =
+            "A size is called by its step and number, like Box1.size_x, Sketch1.Length1 or overall.x. You "
+            "wrote " +
+            std::string(name) + ".";
+        return std::nullopt;
+    }
+    const std::string first(name.substr(0, dot)), second(name.substr(dot + 1));
+    if (first == "overall") {
+        if (second == "x" || second == "y" || second == "z") return "overall/" + second;
+        why = "An overall size is overall.x, overall.y or overall.z. You wrote " + std::string(name) + ".";
+        return std::nullopt;
+    }
+    const Feature* f = nullptr;
+    for (std::size_t i = 0; i < doc.featureCount() && !f; ++i)
+        if (doc.featureAt(i).name() == first) f = &doc.featureAt(i);
+    if (!f) {
+        why = doc.name() + " has no step called " + first + ".";
+        return std::nullopt;
+    }
+    if (const auto* sketch = dynamic_cast<const SketchFeature*>(f)) {
+        std::string names;
+        for (const auto& c : sketch->sketch().constraints) {
+            if (!sketch::isDimension(c.kind) || c.kind == sketch::ConstraintKind::Angle) continue;
+            if (c.name == second) return f->id().toString() + "/" + c.id.toString();
+            names += (names.empty() ? "" : ", ") + c.name;
+        }
+        why = first + " has no size called " + second + "." +
+              (names.empty() ? " It has no dimensions." : " Its sizes are: " + names + ".");
+        return std::nullopt;
+    }
+    const auto& shown = sizes::numbersShown(f->type());
+    if (std::find(shown.begin(), shown.end(), second) != shown.end())
+        return f->id().toString() + "/" + second;
+    std::string names;
+    for (const auto& n : shown) names += (names.empty() ? "" : ", ") + n;
+    why = first + " has no size called " + second + "." +
+          (names.empty() ? " Its numbers aren't shown on drawings." : " Its sizes are: " + names + ".");
+    return std::nullopt;
+}
+
 DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::IKernel& kernel,
                      const Sheet& sheet) {
     DrawnSheet out;
@@ -415,7 +474,23 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
             sized.push_back(u.sized);
         }
         auto placedSizes = sizes::assign(sizes::modelSizes(doc, report, bodies), sized, doc.lengthUnit());
-        for (std::size_t i = 0; i < views.size(); ++i) views[i].sizes = std::move(placedSizes[i]);
+        for (std::size_t i = 0; i < views.size(); ++i) {
+            auto& mine = placedSizes[i];
+            // The student's changes: removed ones go, moved ones keep their place.
+            std::erase_if(mine, [&](const sizes::Assigned& a) {
+                const auto* c = sheet.findSize(a.key);
+                return c && c->removed;
+            });
+            for (auto& a : mine) {
+                a.name = sizeName(doc, a.key);
+                if (sheet.names && !a.parameter.empty()) a.text = a.parameter + " = " + a.text;
+                if (const auto* c = sheet.findSize(a.key)) {
+                    if (a.kind == SizeKind::Length) a.out = c->out;
+                    if (a.kind != SizeKind::Length) a.bend = c->bend;
+                }
+            }
+            views[i].sizes = std::move(mine);
+        }
     } else {
         for (auto& u : views) u.sized.lines = &u.lines;
     }
@@ -427,7 +502,7 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
     const auto fits = [&](const DrawingScale& s) {
         double width = 0, height = 0;
         for (std::size_t n = 0; n < loose.size(); ++n) {
-            const auto g = arrange(views, loose[n], s);
+            const auto g = arrange(views, loose[n], s, sheet.centerMarks);
             width += g.columns.hi - g.columns.lo;
             height = std::max(height, g.rows.hi - g.rows.lo);
         }
@@ -463,7 +538,7 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
         std::vector<Group> groups;
         double width = 0;
         for (std::size_t n = 0; n < loose.size(); ++n) {
-            groups.push_back(arrange(views, loose[n], out.scale));
+            groups.push_back(arrange(views, loose[n], out.scale, sheet.centerMarks));
             width += groups.back().columns.hi - groups.back().columns.lo;
         }
         const double midY = (out.area.min.y + out.area.max.y) / 2;
@@ -477,7 +552,7 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
     // Groups whose base view the student put somewhere: around it.
     for (std::size_t i = 0; i < views.size(); ++i) {
         if (views[i].base != i || !sheet.views[i].at) continue;
-        const auto g = arrange(views, i, out.scale);
+        const auto g = arrange(views, i, out.scale, sheet.centerMarks);
         const auto at = *sheet.views[i].at;
         for (auto m : g.members) views[m].at = {views[m].at.x + at.x, views[m].at.y + at.y};
     }
@@ -512,7 +587,7 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
         const auto from = middle(u);
         for (const auto& l : u.lines.visible) d.visible.push_back(placed(l, s, from, u.at));
         for (const auto& l : u.lines.hidden) d.hidden.push_back(placed(l, s, from, u.at));
-        auto laid = sizes::layout(u.sizes, u.sized, s);
+        auto laid = sizes::layout(u.sizes, u.sized, s, sheet.centerMarks);
         const auto move = [&](kernel::Point2& p) { p = {p.x + u.at.x, p.y + u.at.y}; };
         for (auto& size : laid.sizes) {
             for (auto& l : size.lines) {

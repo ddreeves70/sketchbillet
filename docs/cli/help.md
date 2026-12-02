@@ -31,9 +31,12 @@ Commands for sketchbillet_cli run:
   drawing.add_projected_view Add projected view
   drawing.add_sheet        Add drawing sheet
   drawing.add_view         Add drawing view
+  drawing.arrange_sizes    Arrange sizes
   drawing.delete_sheet     Delete drawing sheet
   drawing.delete_view      Delete drawing view
+  drawing.move_size        Move size on drawing
   drawing.move_view        Move drawing view
+  drawing.remove_size      Remove size from drawing
   drawing.set_projection   Set drawing projection
   drawing.set_scale        Set drawing scale
   drawing.set_sheet        Change drawing sheet

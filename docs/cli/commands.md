@@ -90,6 +90,9 @@ volumes and sketch lengths in the design's unit. Positions and sizes are written
 | [`drawing.set_view`](#drawingset_view) | Renames a view, or shows or hides its hidden lines and smooth edges |
 | [`drawing.set_scale`](#drawingset_scale) | Sets the scale of a sheet's views, or of one view |
 | [`drawing.delete_view`](#drawingdelete_view) | Takes a view off its sheet |
+| [`drawing.remove_size`](#drawingremove_size) | Takes a size off a sheet |
+| [`drawing.move_size`](#drawingmove_size) | Moves a size nearer to or further from its view |
+| [`drawing.arrange_sizes`](#drawingarrange_sizes) | Lays a sheet's sizes out again by themselves |
 
 Plugins can add more commands. [`sketchbillet_cli help`](help.md) lists every command
 SketchBillet has right now.
@@ -3918,7 +3921,8 @@ over it. See [the file format](../file-format.md#drawings-schema-3).
 
 ## drawing.set_sheet
 
-Renames a sheet, or changes its paper size or which way round it is.
+Renames a sheet, or changes its paper size or which way round it is, or how
+it shows its [sizes](../user-guide/drawings.md#sizes).
 
 | Setting | Kind | Needed | Meaning |
 | --- | --- | --- | --- |
@@ -3926,6 +3930,8 @@ Renames a sheet, or changes its paper size or which way round it is.
 | `name` | text | no | Its new name |
 | `paper` | `letter`, `a4`, `tabloid` or `a3` | no | Its paper size |
 | `portrait` | true or false | no | `true` for taller than wide, `false` for wider than tall |
+| `names` | true or false | no | `true` to show a parameter's name on a size that comes from it, like `width = 80.00`. Starts `false` |
+| `center_marks` | true or false | no | `true` to show a cross on each hole seen end-on. Starts `true` |
 
 <!-- cli-example -->
 ```console
@@ -4159,6 +4165,80 @@ Drawings, third-angle projection: Bracket views (4 views)
 wrote Bracket.sb
 ```
 
+## drawing.remove_size
+
+Takes a size off a sheet. The model doesn't change, and the size stays off
+when the part changes, until
+[`drawing.arrange_sizes`](#drawingarrange_sizes) with `removed=true` brings it
+back. A size is called by its step and the number it shows: `Box1.size_x`,
+`Hole1.diameter`, `Sketch1.Length1` (a sketch's dimension), or `overall.x`
+for an overall size. [`open --sheets`](open.md#drawing-sheets) lists each
+sheet's sizes by name.
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `sheet` | text | no | Which sheet, like `Sheet 2`. Default the first |
+| `size` | text | yes | Which size, like `Box1.size_x` |
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Bracket.sb --save Bracket.sb drawing.remove_size size=Box1.size_z
+Bracket: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+Drawings, third-angle projection: Bracket views (4 views)
+wrote Bracket.sb
+```
+
+<!-- cli-example exit=1 -->
+```console
+$ sketchbillet_cli run --open Bracket.sb drawing.remove_size size=Box1.width
+error [drawing.no_size]: Box1 has no size called width. Its sizes are: size_x, size_y, size_z.
+```
+
+## drawing.move_size
+
+Moves a size on its sheet. A **length** moves nearer to or further from its
+view: `out` says how far its dimension line is past the view's lines, in mm on
+the paper, plus above (or right of) the view and minus below (or left of) it,
+at least 3 mm. A **diameter** or **radius** moves where its leader bends:
+`bend` is that point in mm from the view's middle. Leave both out to put it
+back where it goes by itself. In the desktop app, drag the size.
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `sheet` | text | no | Which sheet, like `Sheet 2`. Default the first |
+| `size` | text | yes | Which size, like `Box1.size_x` |
+| `out` | number | no | For a length: how far past its view, like `-20` for 20 mm below it |
+| `bend` | two numbers | no | For a diameter or radius: where its leader bends, like `30,25` |
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Bracket.sb --save Bracket.sb drawing.move_size size=Box1.size_x out=-20
+Bracket: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+Drawings, third-angle projection: Bracket views (4 views)
+wrote Bracket.sb
+```
+
+## drawing.arrange_sizes
+
+Lays a sheet's sizes out again by themselves: the ones you moved go back where
+they go. With `removed=true`, the ones you removed come back too.
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `sheet` | text | no | Which sheet, like `Sheet 2`. Default the first |
+| `removed` | true or false | no | `true` to bring back the sizes you removed too |
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Bracket.sb --save Bracket.sb drawing.arrange_sizes
+Bracket: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+Drawings, third-angle projection: Bracket views (4 views)
+wrote Bracket.sb
+```
+
 The bracket's drawing after all the examples above, listed with
 [`open --sheets`](open.md#drawing-sheets):
 
@@ -4171,10 +4251,10 @@ Drawings, third-angle projection:
   Bracket views: tabloid landscape, 431.8 x 279.4 mm, scale 2:1
     title block: Bracket, PLA, drawn by Ana Ruiz, class Engineering 1, teacher Mr. Lee, date 2026-11-30
     Front      front, at 110, 80 mm, 80 x 20 mm, 4 lines, 0 hidden
-               sizes: 40.00
+      size Box1.size_x:     40.00
     Top        top, from Front, at 110, 130 mm (placed by itself), 80 x 40 mm, 4 lines, 0 hidden
-               sizes: 20.00
+      size Box1.size_y:     20.00
     Right      right, from Front, at 190, 80 mm (placed by itself), 40 x 20 mm, 4 lines, 0 hidden
-               sizes: 10.00
     Iso        iso, scale 1:2, at 360, 220 mm, 21.21 x 16.33 mm, 9 lines
+    removed sizes: Box1.size_z
 ```

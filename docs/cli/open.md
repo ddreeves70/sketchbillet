@@ -444,9 +444,15 @@ in from the design, `-` if there's nothing to fill it with), and each view:
   whether it was placed by itself;
 - how wide and tall it is on the sheet (mm), and how many lines it has, and how
   many of them are hidden (dashed);
-- under it, its sizes (see [Sizes](../user-guide/drawings.md#sizes)), in the
-  design's unit: `dia 3.40` is a diameter (Ø3.40 on the sheet), and `2x` says
-  there are 2 holes that size.
+- under it, its sizes (see [Sizes](../user-guide/drawings.md#sizes)), each by
+  its name (like `Box1.size_x`, used by
+  [`drawing.remove_size`](commands.md#drawingremove_size) and
+  [`drawing.move_size`](commands.md#drawingmove_size)), in the design's unit:
+  `dia 3.40` is a diameter (Ø3.40 on the sheet), `2x` says there are 2 holes
+  that size, and `(moved)` that you moved it.
+
+After the views, a sheet lists the sizes you removed, and says if its sizes
+show parameter names or it has no center marks.
 
 A scale picked by itself is the largest of 5:1, 2:1, 1:1, 1:2, 1:5, 1:10, 1:20,
 1:50 and 1:100 at which the views placed by themselves fit inside the sheet's
@@ -479,11 +485,11 @@ Drawings, first-angle projection:
   Sheet 1: a4 landscape, 297 x 210 mm, scale 2:1 (picked by itself)
     title block: Plate, PLA, drawn by -, class -, teacher -, date 2026-11-30
     Front      front, at 109.75, 157.25 mm (placed by itself), 120 x 8 mm, 4 lines, 0 hidden
-               sizes: 60.00
+      size Box1.size_x:     60.00
     Top        top, from Front, at 109.75, 103.25 mm (placed by itself), 120 x 60 mm, 4 lines, 0 hidden
-               sizes: 30.00
+      size Box1.size_y:     30.00
     Left       left, from Front, at 219.75, 157.25 mm (placed by itself), 60 x 8 mm, 4 lines, 0 hidden
-               sizes: 4.00
+      size Box1.size_z:     4.00
     Iso        iso, scale 1:2, at 230, 90 mm, 31.82 x 20 mm, 9 lines, 3 hidden
 ```
 
@@ -494,7 +500,8 @@ its real size: a Letter sheet is a Letter page. Its lines are lines, not a
 picture, so it prints sharp and measures true; print it at **100%** (or
 "actual size"), not "fit to page". Visible lines are 0.5 mm wide, hidden lines
 0.25 mm and dashed. A name ending in `.dxf` writes one sheet for other CAD
-programs: its lines on layers `VISIBLE`, `HIDDEN`, `BORDER` and `TEXT`, in mm,
+programs: its lines on layers `VISIBLE`, `HIDDEN`, `CENTER` (center marks),
+`SIZES` (each size's lines, arrowheads and number), `BORDER` and `TEXT`, in mm,
 with lines, arcs and circles kept exact.
 
 <!-- cli-example -->

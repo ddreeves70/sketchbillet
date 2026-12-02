@@ -224,8 +224,11 @@ class PluginContext;
 /// and writes drawings out (sb/io/DrawingExport.h: PDF and DXF).
 /// Version 80 puts sizes on drawings: DrawnView::sizes and centerLines
 /// (DrawnSize, SheetArrow, SizeKind), Pen::Size and Pen::Center,
-/// SheetText::angle, and model::textWidth().
-inline constexpr int kPluginApiVersion = 80;
+/// SheetText::angle, and model::textWidth(). Version 81 keeps the student's
+/// changes to them: SizeChange and Sheet::sizes, names and centerMarks,
+/// DrawnSize::name, model::sizeName() and sizeKey(), and SheetCanvas's
+/// pickedSize(), pickSize(), sizeAt() and openStep().
+inline constexpr int kPluginApiVersion = 81;
 
 /// The function every plugin provides. SketchBillet calls it once, at start, to let the
 /// plugin add its commands and start listening to events.
