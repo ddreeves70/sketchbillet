@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "SheetPainter.h"
 #include "sb/model/Document.h"
 #include "sb/plugin/Events.h"
 #include "sb/plugins/Drawings.h"
@@ -18,7 +19,6 @@ namespace sb::plugins {
 
 namespace {
 
-constexpr double kPi = 3.14159265358979323846;
 constexpr double kMargin = 20;  // pixels round the fitted sheet
 
 }  // namespace
@@ -71,6 +71,7 @@ void SheetCanvas::pickView(const DrawingViewId& id) {
     picked_ = id;
     ctx_.publish(plugin::ActionsChanged{});
     update();
+    if (onPick) onPick();
 }
 
 QPointF SheetCanvas::toScreen(const kernel::Point2& p) const {
@@ -129,68 +130,7 @@ void SheetCanvas::paintEvent(QPaintEvent*) {
     p.fillRect(paper.translated(3, 3), QColor(0, 0, 0, 40));
     p.fillRect(paper, Qt::white);
 
-    const auto pathOf = [&](const kernel::Curve2& curve, const kernel::Point2& shift) {
-        QPainterPath path;
-        const auto at = [&](const kernel::Point2& q) { return toScreen({q.x + shift.x, q.y + shift.y}); };
-        if (const auto* l = std::get_if<kernel::Line2>(&curve)) {
-            path.moveTo(at(l->start));
-            path.lineTo(at(l->end));
-        } else if (const auto* a = std::get_if<kernel::Arc2>(&curve)) {
-            const QPointF c = at(a->center);
-            const double r = a->radius * zoom_;
-            const QRectF box(c.x() - r, c.y() - r, 2 * r, 2 * r);
-            // Counterclockwise on the paper is counterclockwise on the screen too.
-            const double start = a->startAngle * 180 / kPi, sweep = (a->endAngle - a->startAngle) * 180 / kPi;
-            path.arcMoveTo(box, start);
-            path.arcTo(box, start, sweep);
-        } else if (const auto* ci = std::get_if<kernel::Circle2>(&curve)) {
-            const double r = ci->radius * zoom_;
-            path.addEllipse(at(ci->center), r, r);
-        } else {
-            const auto& pts = std::get<kernel::Polyline2>(curve).points;
-            for (std::size_t i = 0; i < pts.size(); ++i)
-                i ? path.lineTo(at(pts[i])) : path.moveTo(at(pts[i]));
-        }
-        return path;
-    };
-    const auto penFor = [&](model::Pen pen) {
-        const double thick = std::max(1.0, model::penWidth(pen) * zoom_);
-        QPen out(Qt::black, thick, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-        if (pen == model::Pen::Hidden) {
-            out.setCapStyle(Qt::FlatCap);
-            out.setDashPattern({3 * zoom_ / thick, 1.5 * zoom_ / thick});  // 3 mm on, 1.5 mm off
-        }
-        return out;
-    };
-
-    for (const auto& l : d->frame) p.strokePath(pathOf(l.curve, {}), penFor(l.pen));
-    for (const auto& v : d->views) {
-        const kernel::Point2 shift = (drag_ == Drag::View && v.id == picked_) ? dragBy_ : kernel::Point2{};
-        for (const auto& l : v.hidden) p.strokePath(pathOf(l.curve, shift), penFor(model::Pen::Hidden));
-        for (const auto& l : v.visible) p.strokePath(pathOf(l.curve, shift), penFor(model::Pen::Visible));
-    }
-
-    // Texts in Helvetica (or the computer's nearest), drawn 100 pixels tall and
-    // scaled, so they're the right size at any zoom.
-    QFont font(QStringLiteral("Helvetica"));
-    font.setStyleHint(QFont::SansSerif);
-    font.setPixelSize(100);
-    const QFontMetricsF metrics(font);
-    p.setFont(font);
-    p.setPen(Qt::black);
-    for (const auto& t : d->texts) {
-        const QString text = QString::fromStdString(t.text);
-        const double k = t.height / 0.718 * zoom_ / 100;  // capital letters are 0.718 of the size
-        const double wide = metrics.horizontalAdvance(text) * k;
-        const double dx = t.align == model::TextAlign::Center  ? -wide / 2
-                          : t.align == model::TextAlign::Right ? -wide
-                                                               : 0;
-        p.save();
-        p.translate(toScreen(t.at) + QPointF(dx, 0));
-        p.scale(k, k);
-        p.drawText(QPointF(0, 0), text);
-        p.restore();
-    }
+    paintSheet(p, *d, {origin_, zoom_}, false, drag_ == Drag::View ? picked_ : DrawingViewId{}, dragBy_);
 
     // The picked view: a light blue box round it.
     for (const auto& v : d->views) {

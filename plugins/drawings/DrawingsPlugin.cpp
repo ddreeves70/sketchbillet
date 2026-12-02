@@ -2,14 +2,22 @@
 // the Drawing toolbar tab. See Drawings.h.
 
 #include <QHBoxLayout>
+#include <QPageLayout>
+#include <QPainter>
+#include <QPrintDialog>
+#include <QPrinter>
+#include <QSplitter>
 #include <QTabBar>
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
 #include "DrawingsIcons.h"
+#include "SheetPainter.h"
+#include "SheetSide.h"
 #include "sb/io/DrawingExport.h"
 #include "sb/model/Document.h"
 #include "sb/model/DrawingLayout.h"
@@ -53,18 +61,35 @@ public:
         bottom->addWidget(tabs_);
         bottom->addWidget(add);
         bottom->addStretch(1);
+        // The sheet and its tabs on the right, the side column on the left.
+        auto* right = new QWidget(this);
+        auto* rightLayout = new QVBoxLayout(right);
+        rightLayout->setContentsMargins(0, 0, 0, 0);
+        rightLayout->setSpacing(0);
+        canvas_->setParent(right);
+        rightLayout->addWidget(canvas_, 1);
+        rightLayout->addLayout(bottom);
+        side_ = new SheetSide(ctx, canvas_, this);
+        auto* split = new QSplitter(Qt::Horizontal, this);
+        split->setObjectName(QStringLiteral("sb.drawings.split"));
+        split->addWidget(side_);
+        split->addWidget(right);
+        split->setStretchFactor(0, 0);
+        split->setStretchFactor(1, 1);
+        split->setSizes({300, 1000});
         auto* layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
-        layout->setSpacing(0);
-        layout->addWidget(canvas_, 1);
-        layout->addLayout(bottom);
+        layout->addWidget(split);
         connect(tabs_, &QTabBar::currentChanged, this, [this](int index) {
             if (syncing_ || index < 0) return;
             if (const auto id = SheetId::parse(tabs_->tabData(index).toString().toStdString())) {
                 canvas_->showSheet(*id);
+                side_->sync();
                 ctx_.publish(plugin::ActionsChanged{});
             }
         });
+        // A view picked on the sheet (or in the tree) shows in the side column.
+        canvas_->onPick = [this] { side_->picked(); };
         connect(add, &QToolButton::clicked, this, [this] { addSheet(); });
         sync();
     }
@@ -100,6 +125,7 @@ public:
         }
         syncing_ = false;
         tabs_->setVisible(tabs_->count() > 0);
+        side_->sync();
     }
 
 protected:
@@ -117,6 +143,7 @@ protected:
 private:
     plugin::PluginContext& ctx_;
     SheetCanvas* canvas_ = nullptr;
+    SheetSide* side_ = nullptr;
     QTabBar* tabs_ = nullptr;
     bool syncing_ = false;
 };
@@ -187,8 +214,57 @@ void exportDrawing(plugin::PluginContext& ctx, bool pdf) {
         QObject::tr("Exported %1 to %2").arg(name, QString::fromStdWString(path.filename().wstring())));
 }
 
+// File > Print drawing, or Print on the Drawing tab: every sheet, a page each,
+// on paper of its size, at its real size.
+void printDrawing(plugin::PluginContext& ctx) {
+    auto& docs = ctx.documents();
+    const auto* doc = openDesign(ctx);
+    const auto* report = doc ? docs.lastRebuild(docs.activeDesign()) : nullptr;
+    auto* kernel = docs.kernel();
+    if (!doc || !report || !kernel || doc->drawings().empty()) return;
+    std::vector<model::DrawnSheet> sheets;
+    for (const auto& s : doc->drawings().sheets)
+        sheets.push_back(model::drawSheet(*doc, *report, *kernel, s));
+
+    // Each page as its sheet: its size, turned its way, with no margins (the
+    // sheet has its own 10 mm border).
+    const auto layoutOf = [](const model::DrawnSheet& sheet) {
+        const double w = sheet.size.x, h = sheet.size.y;
+        return QPageLayout(QPageSize(QSizeF(std::min(w, h), std::max(w, h)), QPageSize::Millimeter, QString(),
+                                     QPageSize::ExactMatch),
+                           w > h ? QPageLayout::Landscape : QPageLayout::Portrait, QMarginsF(0, 0, 0, 0));
+    };
+    QPrinter printer(QPrinter::HighResolution);
+    printer.setFullPage(true);
+    printer.setDocName(QString::fromStdString(doc->name()));
+    printer.setPageLayout(layoutOf(sheets.front()));
+    if (!printWindow()(printer)) return;
+
+    QPainter p;
+    for (std::size_t i = 0; i < sheets.size(); ++i) {
+        if (i > 0) {
+            printer.setPageLayout(layoutOf(sheets[i]));
+            printer.newPage();
+        } else if (!p.begin(&printer)) {
+            if (auto* ui = ctx.service<ui::UiRegistry>())
+                ui->showProblems({{"print.failed",
+                                   Severity::Error,
+                                   "The drawing couldn't be printed. Check the printer is on and connected, "
+                                   "or export a PDF and print that.",
+                                   {}}});
+            return;
+        }
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF page = printer.paperRect(QPrinter::DevicePixel);
+        paintSheet(p, sheets[i], {page.topLeft(), printer.resolution() / 25.4}, true);
+    }
+    p.end();
+}
+
 void registerDrawings(plugin::PluginContext& ctx) {
     ctx.addTab({.name = "Drawing", .always = false, .mode = kDrawingMode});
+    // The student's name, class and teacher, from the last title block they typed them in.
+    SheetSide::remember(ctx);
     auto* ui = ctx.service<ui::UiRegistry>();
 
     const auto hasSheet = [&ctx] { return shownSheet(ctx) != nullptr; };
@@ -313,6 +389,16 @@ void registerDrawings(plugin::PluginContext& ctx) {
                    .tip = "Save every sheet as a PDF, a page each, to print (at 100%) or send.",
                    .run = [&ctx] { exportDrawing(ctx, true); },
                    .enabled = hasSheet});
+    ctx.addAction({.id = "sb.drawings.print",
+                   .text = "Print...",
+                   .menu = "Drawing/Export",
+                   .shortcut = "Ctrl+P",
+                   .toolbar = true,
+                   .toolbarMode = kDrawingMode,
+                   .icon = std::string(icons::drawings::print_svg),
+                   .tip = "Print every sheet, a page each, at its real size.",
+                   .run = [&ctx] { printDrawing(ctx); },
+                   .enabled = hasSheet});
     ctx.addAction({.id = "sb.drawings.export_dxf",
                    .text = "Export DXF...",
                    .menu = "Drawing/Export",
@@ -347,6 +433,15 @@ void registerDrawings(plugin::PluginContext& ctx) {
 }
 
 }  // namespace
+
+std::function<bool(QPrinter&)>& printWindow() {
+    static std::function<bool(QPrinter&)> window = [](QPrinter& printer) {
+        QPrintDialog dialog(&printer);
+        dialog.setWindowTitle(QObject::tr("Print drawing"));
+        return dialog.exec() == QDialog::Accepted;
+    };
+    return window;
+}
 
 plugin::BuiltinPlugin drawingsPlugin() {
     return {kManifest, &registerDrawings};

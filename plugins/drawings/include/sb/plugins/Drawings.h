@@ -7,6 +7,9 @@
 
 #include <QWidget>
 
+class QPrinter;
+
+#include <functional>
 #include <optional>
 
 #include "sb/core/Id.h"
@@ -34,6 +37,12 @@ plugin::BuiltinPlugin drawingsPlugin();
 
 /// The toolbar mode the Drawing tab shows in: on while the Drawing panel is showing.
 inline constexpr const char* kDrawingMode = "sb.drawings.sheet";
+
+/// Shows the print window before Print prints the drawing; tests replace it to
+/// print to a PDF file without a window.
+/// @return The function: it gets the printer, set to the first sheet's paper,
+///         and gives true to print, false if the student cancels.
+std::function<bool(QPrinter&)>& printWindow();
 
 /// The paper of the Drawing panel: one sheet of the open design, drawn as it
 /// prints, with its views to pick and drag.
@@ -84,6 +93,10 @@ public:
 
     /// Forgets the drawn sheet, so it's drawn again: after the design changes.
     void redraw();
+
+    /// Called after a view is picked or un-picked (by a click, or pickView()), so
+    /// the side column can show it.
+    std::function<void()> onPick;
 
 protected:
     /// Draws the paper, the sheet's frame and texts, and its views.

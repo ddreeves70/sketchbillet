@@ -239,10 +239,17 @@ Built in two pull requests:
    and kept until it changes again; drawing it on another thread waits until
    a big assembly shows it's needed. The projection and paper come from the
    computer's region (`QLocale`).
-2. **Properties and the feature tree:** the sheet's views listed under it while a
-   sheet shows, Properties for a sheet (paper, scale), a view (side, scale,
-   hidden lines) and the title block, the student's name, class and teacher in
-   Settings, and printing (File > Print, with Qt's print window).
+2. **The side column and printing** (done). The feature tree and Properties
+   float over the 3D view, so they're hidden while the Drawing tab is in front;
+   the Drawing tab has its own side column instead, as other CAD programs'
+   drawing workspaces do: a list of the sheets and their views, and a form for
+   the one picked (a sheet: name, paper, portrait, scale, projection and title
+   block; a view: name, scale, hidden lines, smooth edges, place by itself).
+   There's no Settings window yet, so the student's name, class and teacher are
+   remembered from the last title block they were typed in (the plugin's
+   settings) and go on new sheets. Print is on the Drawing tab (Ctrl+P) and in
+   File > Print drawing: every sheet a page of its own size, at 1:1, with Qt's
+   print window (Qt Print Support).
 
 ## 5. Dimensions
 
