@@ -72,7 +72,8 @@ The desktop app shows these in the status bar after **File > Export...**:
 | --- | --- | --- |
 | `export.nothing` | There's no shape to export yet, or the picked step didn't build | Make a shape (Create > Box), or fix the step that failed |
 | `export.which` | The design has two or more finished bodies, and Export writes one | Pick one step in the feature tree, or join the bodies with Combine > Union |
-| `export.format` | The file name doesn't end with `.stl`, `.3mf`, `.step` or `.stp` | End the name with `.stl` or `.3mf` (3D printing) or `.step` (other CAD programs) |
+| `export.format` | The file name doesn't end with `.stl`, `.3mf`, `.step`, `.stp`, `.pdf` or `.dxf` | End the name with `.stl` or `.3mf` (3D printing) or `.step` (other CAD programs), or `.pdf` or `.dxf` for the drawing |
+| `export.no_sheet` | Exporting a drawing (`.pdf` or `.dxf`), but the design has no drawing sheets | Add one with New Sheet on the Drawing tab, next to the 3D view (or `drawing.add_sheet`) |
 | `export.assembly_stl` | The design is an assembly, and an STL file holds only one shape | End the name with `.3mf` (for a slicer) or `.step` (for another CAD program), or open a part to export it on its own |
 | `parts.print_format` | **Export to print** in the Parts List writes a 3MF file, and the name doesn't end with `.3mf` | End the name with `.3mf` |
 | `parts.csv_write` | **Save as CSV** in the Parts List couldn't write the file | Check the folder is still there and that you're allowed to save in it |

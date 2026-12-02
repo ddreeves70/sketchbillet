@@ -1,0 +1,355 @@
+// sb.drawings: the Drawing panel (a design's sheets, next to the 3D view) and
+// the Drawing toolbar tab. See Drawings.h.
+
+#include <QHBoxLayout>
+#include <QTabBar>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+#include <string>
+#include <vector>
+
+#include "DrawingsIcons.h"
+#include "sb/io/DrawingExport.h"
+#include "sb/model/Document.h"
+#include "sb/model/DrawingLayout.h"
+#include "sb/plugin/Events.h"
+#include "sb/plugins/Drawings.h"
+#include "sb/ui/UiRegistry.h"
+
+namespace sb::plugins {
+
+namespace {
+
+constexpr const char* kManifest = R"({
+  "id": "sb.drawings",
+  "name": "Drawings",
+  "version": "0.1.0",
+  "description": "The Drawing tab: a design's drawing sheets, with its views drawn as they print, next to the 3D view. Add sheets and views, drag views where they go, and export them as PDF or DXF.",
+  "uses": ["sb.viewer", "sb.modeling"],
+  "tier": "ui"
+})";
+
+constexpr const char* kPanelId = "sb.drawings.panel";
+
+// The Drawing panel: the paper, and a tab for each sheet along its bottom.
+class DrawingPanel : public QWidget {
+public:
+    explicit DrawingPanel(plugin::PluginContext& ctx) : ctx_(ctx) {
+        setObjectName(QStringLiteral("sb.drawings.panelWidget"));
+        canvas_ = new SheetCanvas(ctx, this);
+        tabs_ = new QTabBar(this);
+        tabs_->setObjectName(QStringLiteral("sb.drawings.sheets"));
+        tabs_->setShape(QTabBar::RoundedSouth);
+        tabs_->setDrawBase(false);
+        tabs_->setExpanding(false);
+        auto* add = new QToolButton(this);
+        add->setObjectName(QStringLiteral("sb.drawings.add_sheet"));
+        add->setText(QStringLiteral("+"));
+        add->setToolTip(tr("Add a drawing sheet, with the front, top and side views."));
+        add->setAutoRaise(true);
+        auto* bottom = new QHBoxLayout;
+        bottom->setContentsMargins(4, 0, 4, 2);
+        bottom->addWidget(tabs_);
+        bottom->addWidget(add);
+        bottom->addStretch(1);
+        auto* layout = new QVBoxLayout(this);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(0);
+        layout->addWidget(canvas_, 1);
+        layout->addLayout(bottom);
+        connect(tabs_, &QTabBar::currentChanged, this, [this](int index) {
+            if (syncing_ || index < 0) return;
+            if (const auto id = SheetId::parse(tabs_->tabData(index).toString().toStdString())) {
+                canvas_->showSheet(*id);
+                ctx_.publish(plugin::ActionsChanged{});
+            }
+        });
+        connect(add, &QToolButton::clicked, this, [this] { addSheet(); });
+        sync();
+    }
+
+    SheetCanvas* canvas() const { return canvas_; }
+
+    // Adds a sheet to the open design, and shows it.
+    void addSheet() {
+        auto& docs = ctx_.documents();
+        const DocId file = docs.activeDesign();
+        const auto problems = docs.run(file, "drawing.add_sheet", {});
+        if (!problems.empty()) {
+            if (auto* ui = ctx_.service<ui::UiRegistry>()) ui->showProblems(problems);
+            return;
+        }
+        if (const auto* doc = docs.find(file); doc && !doc->drawings().sheets.empty())
+            canvas_->showSheet(doc->drawings().sheets.back().id);
+        sync();
+    }
+
+    // The sheet tabs as the design has them, and the canvas drawn again.
+    void sync() {
+        canvas_->redraw();
+        const auto* doc = ctx_.documents().find(ctx_.documents().activeDesign());
+        syncing_ = true;
+        while (tabs_->count() > 0) tabs_->removeTab(0);
+        if (doc) {
+            for (const auto& s : doc->drawings().sheets) {
+                const int at = tabs_->addTab(QString::fromStdString(s.name));
+                tabs_->setTabData(at, QString::fromStdString(s.id.toString()));
+                if (s.id == canvas_->sheet()) tabs_->setCurrentIndex(at);
+            }
+        }
+        syncing_ = false;
+        tabs_->setVisible(tabs_->count() > 0);
+    }
+
+protected:
+    // While the sheet shows, so does the Drawing toolbar tab (unless a sketch is being edited).
+    void showEvent(QShowEvent* event) override {
+        QWidget::showEvent(event);
+        if (ctx_.toolbarMode().empty()) ctx_.setToolbarMode(kDrawingMode);
+        sync();
+    }
+    void hideEvent(QHideEvent* event) override {
+        QWidget::hideEvent(event);
+        if (ctx_.toolbarMode() == kDrawingMode) ctx_.setToolbarMode({});
+    }
+
+private:
+    plugin::PluginContext& ctx_;
+    SheetCanvas* canvas_ = nullptr;
+    QTabBar* tabs_ = nullptr;
+    bool syncing_ = false;
+};
+
+// The panel, once the app has made it (none in sketchbillet_cli).
+DrawingPanel*& panel() {
+    static DrawingPanel* p = nullptr;
+    return p;
+}
+
+const model::Document* openDesign(plugin::PluginContext& ctx) {
+    return ctx.documents().find(ctx.documents().activeDesign());
+}
+
+// The sheet showing, or the design's first.
+const model::Sheet* shownSheet(plugin::PluginContext& ctx) {
+    const auto* doc = openDesign(ctx);
+    if (!doc || doc->drawings().sheets.empty()) return nullptr;
+    if (panel())
+        if (const auto* s = doc->drawings().findSheet(panel()->canvas()->sheet())) return s;
+    return &doc->drawings().sheets.front();
+}
+
+const model::DrawingView* pickedView(plugin::PluginContext& ctx) {
+    const auto* sheet = shownSheet(ctx);
+    return sheet && panel() ? sheet->findView(panel()->canvas()->pickedView()) : nullptr;
+}
+
+void run(plugin::PluginContext& ctx, const std::string& command, const model::Args& args) {
+    auto& docs = ctx.documents();
+    const auto problems = docs.run(docs.activeDesign(), command, args);
+    if (!problems.empty())
+        if (auto* ui = ctx.service<ui::UiRegistry>()) ui->showProblems(problems);
+}
+
+// Export > PDF (every sheet) or DXF (the one showing).
+void exportDrawing(plugin::PluginContext& ctx, bool pdf) {
+    auto* ui = ctx.service<ui::UiRegistry>();
+    auto& docs = ctx.documents();
+    const auto* doc = openDesign(ctx);
+    const auto* report = doc ? docs.lastRebuild(docs.activeDesign()) : nullptr;
+    auto* kernel = docs.kernel();
+    const auto* shown = shownSheet(ctx);
+    if (!ui || !doc || !report || !kernel || !shown) return;
+    const QString name = QString::fromStdString(doc->name());
+    const QString file =
+        pdf ? ui->askSaveFile(QObject::tr("Export drawing"), QObject::tr("PDF, to print or send (*.pdf)"),
+                              name + QStringLiteral(".pdf"))
+            : ui->askSaveFile(
+                  QObject::tr("Export drawing sheet"), QObject::tr("DXF, for other CAD programs (*.dxf)"),
+                  name + QStringLiteral(" ") + QString::fromStdString(shown->name) + QStringLiteral(".dxf"));
+    if (file.isEmpty()) return;
+    const std::filesystem::path path(file.toStdWString());
+    Diagnostics problems;
+    if (pdf) {
+        std::vector<model::DrawnSheet> sheets;
+        for (const auto& s : doc->drawings().sheets)
+            sheets.push_back(model::drawSheet(*doc, *report, *kernel, s));
+        problems = io::writePdf(sheets, doc->name(), path);
+    } else {
+        problems = io::writeDxf(model::drawSheet(*doc, *report, *kernel, *shown), path);
+    }
+    if (!problems.empty()) {
+        ui->showProblems(problems);
+        return;
+    }
+    ui->showMessage(
+        QObject::tr("Exported %1 to %2").arg(name, QString::fromStdWString(path.filename().wstring())));
+}
+
+void registerDrawings(plugin::PluginContext& ctx) {
+    ctx.addTab({.name = "Drawing", .always = false, .mode = kDrawingMode});
+    auto* ui = ctx.service<ui::UiRegistry>();
+
+    const auto hasSheet = [&ctx] { return shownSheet(ctx) != nullptr; };
+    const auto addSheet = [&ctx, ui] {
+        if (panel()) {
+            if (ui) ui->showPanel(kPanelId);
+            panel()->addSheet();
+        } else {
+            run(ctx, "drawing.add_sheet", {});
+        }
+    };
+
+    ctx.addAction(
+        {.id = "sb.drawings.new_sheet",
+         .text = "New Sheet",
+         .menu = "Drawing/Sheet",
+         .toolbar = true,
+         .icon = std::string(icons::drawings::sheet_svg),
+         .tip = "Add a drawing sheet, with the front, top and side views, lined up, and a title block.",
+         .run = addSheet});
+    ctx.addAction(
+        {.id = "sb.drawings.new_sheet_model",
+         .text = "New drawing sheet",
+         .menu = "Model/Make",
+         .icon = std::string(icons::drawings::sheet_svg),
+         .tip = "Add a drawing sheet of this design, with its front, top and side views, and show it.",
+         .run = addSheet});
+
+    ctx.addAction({.id = "sb.drawings.show",
+                   .text = "Show drawing sheets",
+                   .menu = "Model/Make",
+                   .tip = "Show this design's drawing sheets, on the Drawing tab next to the 3D view.",
+                   .run =
+                       [ui] {
+                           if (ui) ui->showPanel(kPanelId);
+                       },
+                   .enabled = [&ctx] { return openDesign(ctx) && !openDesign(ctx)->drawings().empty(); }});
+
+    // Base views: one item for each side.
+    for (const auto side :
+         {model::ViewSide::Front, model::ViewSide::Back, model::ViewSide::Left, model::ViewSide::Right,
+          model::ViewSide::Top, model::ViewSide::Bottom, model::ViewSide::Iso}) {
+        ctx.addAction({.id = std::string("sb.drawings.base_view.") + model::sideName(side),
+                       .text = model::sideTitle(side),
+                       .menu = "Drawing/Views/Base view",
+                       .tip = std::string("Add a view of the ") + model::sideName(side) +
+                              ", placed by itself. Drag it where you want it.",
+                       .run =
+                           [&ctx, side] {
+                               if (const auto* s = shownSheet(ctx))
+                                   run(ctx, "drawing.add_view",
+                                       {{"sheet", s->name}, {"side", std::string(model::sideName(side))}});
+                           },
+                       .enabled = hasSheet});
+    }
+    ctx.addAction(
+        {.id = "sb.drawings.iso_view",
+         .text = "Iso View",
+         .menu = "Drawing/Views",
+         .toolbar = true,
+         .icon = std::string(icons::drawings::iso_view_svg),
+         .tip = "Add a view from a corner (front, right and above at once), to show the part's shape.",
+         .run =
+             [&ctx] {
+                 if (const auto* s = shownSheet(ctx))
+                     run(ctx, "drawing.add_view", {{"sheet", s->name}, {"side", std::string("iso")}});
+             },
+         .enabled = hasSheet});
+
+    // Projected views: from the picked view, one item for each side next to it.
+    for (const auto side :
+         {model::ViewSide::Top, model::ViewSide::Bottom, model::ViewSide::Left, model::ViewSide::Right,
+          model::ViewSide::Front, model::ViewSide::Back, model::ViewSide::Iso}) {
+        ctx.addAction(
+            {.id = std::string("sb.drawings.projected_view.") + model::sideName(side),
+             .text = model::sideTitle(side),
+             .menu = "Drawing/Views/Projected view",
+             .tip = std::string("Add the ") + model::sideName(side) +
+                    " view, made from the view you picked: lined up with it, at its scale.",
+             .run =
+                 [&ctx, side] {
+                     const auto* s = shownSheet(ctx);
+                     const auto* v = pickedView(ctx);
+                     if (s && v)
+                         run(ctx, "drawing.add_projected_view",
+                             {{"sheet", s->name},
+                              {"from", v->name},
+                              {"side", std::string(model::sideName(side))}});
+                 },
+             .enabled =
+                 [&ctx, side] {
+                     const auto* doc = openDesign(ctx);
+                     const auto* v = pickedView(ctx);
+                     return v && doc && doc->drawings().projection &&
+                            model::projectedPlace(v->side, side, *doc->drawings().projection).has_value();
+                 }});
+    }
+
+    ctx.addAction({.id = "sb.drawings.delete_view",
+                   .text = "Delete View",
+                   .menu = "Drawing/Views",
+                   .shortcut = "Delete",
+                   .toolbar = true,
+                   .toolbarMode = kDrawingMode,
+                   .icon = std::string(icons::drawings::delete_view_svg),
+                   .tip = "Take the picked view off the sheet, with the views made from it.",
+                   .run =
+                       [&ctx] {
+                           const auto* s = shownSheet(ctx);
+                           const auto* v = pickedView(ctx);
+                           if (s && v)
+                               run(ctx, "drawing.delete_view", {{"sheet", s->name}, {"view", v->name}});
+                       },
+                   .enabled = [&ctx] { return pickedView(ctx) != nullptr; }});
+
+    ctx.addAction({.id = "sb.drawings.export_pdf",
+                   .text = "Export PDF...",
+                   .menu = "Drawing/Export",
+                   .toolbar = true,
+                   .buttonText = "PDF",
+                   .icon = std::string(icons::drawings::export_drawing_svg),
+                   .tip = "Save every sheet as a PDF, a page each, to print (at 100%) or send.",
+                   .run = [&ctx] { exportDrawing(ctx, true); },
+                   .enabled = hasSheet});
+    ctx.addAction({.id = "sb.drawings.export_dxf",
+                   .text = "Export DXF...",
+                   .menu = "Drawing/Export",
+                   .tip = "Save the sheet that's showing as a DXF, for other CAD programs.",
+                   .run = [&ctx] { exportDrawing(ctx, false); },
+                   .enabled = hasSheet});
+
+    // The panel's sheet is drawn again when the design changes.
+    const auto changed = [] {
+        if (panel()) panel()->sync();
+    };
+    ctx.listen<plugin::RebuildFinished>([changed](const auto&) { changed(); });
+    ctx.listen<plugin::DocumentChanged>([changed](const auto&) { changed(); });
+    ctx.listen<plugin::ActiveDocumentChanged>([changed](const auto&) {
+        if (panel()) panel()->canvas()->showSheet({});
+        changed();
+    });
+    ctx.listen<plugin::DocumentClosed>([changed](const auto&) { changed(); });
+
+    if (!ui) return;  // sketchbillet_cli: the actions, no panel
+    ui->addPanel({.id = kPanelId,
+                  .title = QObject::tr("Drawing"),
+                  .area = ui::PanelArea::Center,
+                  .create =
+                      [&ctx] {
+                          auto* p = new DrawingPanel(ctx);
+                          panel() = p;
+                          QObject::connect(p, &QObject::destroyed, [] { panel() = nullptr; });
+                          return p;
+                      },
+                  .icon = std::string(icons::drawings::sheet_svg)});
+}
+
+}  // namespace
+
+plugin::BuiltinPlugin drawingsPlugin() {
+    return {kManifest, &registerDrawings};
+}
+
+}  // namespace sb::plugins

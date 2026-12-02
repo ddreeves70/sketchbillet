@@ -9,7 +9,7 @@ step's numbers in Properties. Everything you do can be undone.
 | # | Part | What it's for |
 | --- | --- | --- |
 | 1 | **Top row** | **File** (new, open, open a sample, save, close, import, export, check for printing, quit), then New, Open, Save, Undo and Redo, always there. **Search tools** and **Help** are at the right |
-| 2 | **Tabs** | **Model** (making the part), **Inspect** (measuring, parameters, checking for printing) and **View** (the grid, the axes, panels and layouts). While you edit a sketch, the **Sketch** tab takes the Model tab's place, and in an [assembly](assemblies.md) the **Assemble** tab does |
+| 2 | **Tabs** | **Model** (making the part), **Inspect** (measuring, parameters, checking for printing) and **View** (the grid, the axes, panels and layouts). While you edit a sketch, the **Sketch** tab takes the Model tab's place, and in an [assembly](assemblies.md) the **Assemble** tab does. While a [drawing sheet](drawings.md) shows (the **Drawing** tab next to the viewer), the **Drawing** tab does |
 | 3 | **Panels** | Each tab's tools, in panels, with each panel's name underneath: **Create**, **Modify**, **Combine** and so on. The most-used tools are buttons, each with a picture and its name. Click a panel's name for everything in it. See [The toolbar](#the-toolbar) |
 | 4 | **Feature tree** | Every step of the design, in the order SketchBillet builds them, with how each one built. It floats over the viewer, see-through, and starts with the design's **Document settings** |
 | 5 | **Viewer** | Your part in 3D, on the grid. Turn it with the mouse, the view cube or the **view bar** at its bottom, and click a body to pick it |
