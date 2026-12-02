@@ -46,6 +46,10 @@ enum class Pen {
     Hidden,   ///< A hidden edge: thin, 0.25 mm, dashed 3 mm on, 1.5 mm off.
     Thin,     ///< The title block's lines, and the projection symbol: 0.25 mm.
     Border,   ///< The frame around the drawing: 0.7 mm.
+    Size,     ///< A size's lines: its extension lines, its dimension line or leader: thin, 0.25 mm.
+    /// A center mark or center line: thin, 0.25 mm, long dashes and short ones
+    /// (ISO 128 type 04): 8 mm on, 1.5 mm off, 1.5 mm on, 1.5 mm off.
+    Center,
 };
 
 /// Gives how wide a pen draws.
@@ -72,6 +76,45 @@ struct SheetText {
     double height = 3.5;                ///< How tall its capital letters are (mm).
     std::string text;                   ///< What it says (UTF-8).
     TextAlign align = TextAlign::Left;  ///< Which way it lines up with @ref at.
+    /// How far it's turned about @ref at, counterclockwise (radians): 0 reads
+    /// left to right; a size along a vertical line is turned a quarter turn, to
+    /// read from the right.
+    double angle = 0;
+};
+
+/// Says how wide a text is, in Helvetica, the font sheets are drawn in.
+/// @param text What it says (UTF-8).
+/// @param height How tall its capital letters are (mm).
+/// @return Its width (mm).
+double textWidth(const std::string& text, double height);
+
+/// A filled arrowhead on a sheet: a thin triangle, 3 mm long and 1 mm wide.
+struct SheetArrow {
+    kernel::Point2 tip{};    ///< Its point (mm).
+    kernel::Point2 left{};   ///< One corner of its back (mm).
+    kernel::Point2 right{};  ///< The other corner of its back (mm).
+};
+
+/// What a size on a drawing measures.
+enum class SizeKind {
+    Length,    ///< A distance along a line, across or up the paper.
+    Diameter,  ///< A circle's diameter, written "Ø6.00".
+    Radius,    ///< An arc's radius, written "R2.00".
+};
+
+/// One size (dimension) on a view, as it's drawn: added by itself from the
+/// model's own numbers (see drawSheet()).
+struct DrawnSize {
+    /// What it comes from, so it stays the same size when the model changes:
+    /// "<step id>/<number>", like a Box's "<id>/size_x"; "<sketch id>/<dimension
+    /// id>" for a sketch's dimension; or "overall/x" (y or z) for an overall size.
+    std::string key;
+    FeatureId step{};                  ///< The step or sketch it comes from; nil for an overall size.
+    SizeKind kind = SizeKind::Length;  ///< What it measures.
+    double value = 0;                  ///< What it measures on the model (mm): a length, diameter or radius.
+    std::vector<SheetLine> lines;      ///< Its extension lines and dimension line, or its leader (Pen::Size).
+    std::vector<SheetArrow> arrows;    ///< Its arrowheads.
+    SheetText text;                    ///< Its number, like "80.00", "Ø6.00" or "4× R2.00".
 };
 
 /// One view as it's drawn: where it is on the sheet, and its lines there.
@@ -88,6 +131,10 @@ struct DrawnView {
     /// body (or component) the line is on, as DrawnSheet::shapes names it.
     std::vector<kernel::ViewLine> visible;
     std::vector<kernel::ViewLine> hidden;  ///< Its hidden lines, if it shows them.
+    /// Its sizes, on the sheet, outside its lines: added by itself (see drawSheet()).
+    std::vector<DrawnSize> sizes;
+    /// Its center marks: a cross on each circle seen end-on (Pen::Center).
+    std::vector<SheetLine> centerLines;
 };
 
 /// A sheet as it's drawn.
@@ -117,13 +164,34 @@ struct DrawnSheet {
     Diagnostics issues;  ///< Views that couldn't be drawn, or that don't fit.
 };
 
+/// How far a view's first size is from its lines (mm on the paper).
+inline constexpr double kSizeGap = 10;
+/// How far apart a view's sizes on one side are (mm on the paper).
+inline constexpr double kSizeStep = 7;
+/// How tall a size's numbers are (mm).
+inline constexpr double kSizeTextHeight = 3.5;
+
 /// Draws a sheet: works out each view's lines, picks the scale if the sheet
 /// has none (the largest of scales() at which the views placed by themselves
 /// fit in DrawnSheet::area), and places the views the student hasn't moved:
 /// each base view with the views made from it around it (where the projection
-/// says), lined up and kViewGap apart, the groups side by side in the middle of
-/// the area. A projected view the student moved stays lined up with its base
-/// view: only its other direction moves.
+/// says), lined up and at least kViewGap apart (more where their sizes need
+/// room), the groups side by side in the middle of the area. A projected view
+/// the student moved stays lined up with its base view: only its other
+/// direction moves.
+///
+/// A part's sheet gets its sizes by themselves, from the model's own numbers:
+/// a Box's width, depth and height; a Cylinder's diameter and height; an
+/// Extrude's distance; a Hole's diameter (and depth); a Fillet's radius; a
+/// Shell's thickness; and the distances, lengths, radii and diameters in the
+/// sketches the steps use. Each goes on one view where it's seen true size
+/// (its line across or up the paper, or its circle seen end-on), the one with
+/// the fewest sizes so far; a size seen true size on no view is left off. Then
+/// an **overall size** (the part's whole width, depth or height) is added for
+/// each direction no size measures yet. Sizes go outside the view, on the side
+/// nearest what they measure, the smallest nearest, kSizeGap from the lines
+/// then kSizeStep apart. Each circle seen end-on gets a center mark. An
+/// assembly's sheet gets no sizes; nor does an Iso view.
 /// @code
 /// const auto drawn = drawSheet(doc, report, kernel, doc.drawings().sheets.front());
 /// for (const auto& v : drawn.views) std::printf("%s at %g, %g mm\n", v.name.c_str(), v.at.x, v.at.y);
@@ -133,13 +201,14 @@ struct DrawnSheet {
 /// @param report Its last rebuild.
 /// @param kernel The kernel, to place an assembly's parts and to work out the views.
 /// @param sheet One of the design's sheets.
-/// @return The sheet as it's drawn. Its issues have drawing.too_big (a warning)
+/// @return The sheet as it's drawn, with a note "Sizes are in mm." (in the
+///         design's unit) at the bottom left if it has sizes. Its issues have drawing.too_big (a warning)
 ///         if the views don't fit even at the smallest scale, and
 ///         drawing.view_failed if a view's lines couldn't be worked out.
 DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::IKernel& kernel,
                      const Sheet& sheet);
 
-/// Draws one view by itself at 1:1, with no sheet: a flat part's top view for a
+/// Draws one view by itself at 1:1, with no sheet and no sizes: a flat part's top view for a
 /// laser cutter, a vinyl cutter or a CNC router. Its lines are where the model's
 /// are, the model's 0, 0, 0 at 0, 0.
 /// @param doc The design.

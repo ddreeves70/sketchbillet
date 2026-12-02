@@ -72,21 +72,31 @@ TEST_CASE("A new sheet's views are placed around the front, at the largest scale
     CHECK(s.scalePicked);
     CHECK(s.scale == DrawingScale{2, 1});
 
-    // The group is in the middle of the area: x from 148.5 - 70 = 78.5, y around 121
-    // (its rows go from -10 to 70 mm around the front's middle).
+    // The box's sizes: its width under the front, its depth left of the top, its
+    // height right of the right side (the side away from the front). So the
+    // group needs, past its lines (at least 10 mm, half of kViewGap, each side):
+    // - left of the top: its size 10 mm out, its number 1 mm past that and
+    //   3.5 mm tall, and 3 mm more: 17.5 mm;
+    // - right of the right side: its extension lines 10 + 2 mm out, and 3 mm more: 15 mm;
+    // - under the front: its size's extension lines 12 mm, then the view's name
+    //   6 mm under them, and 2 mm more: 20 mm.
+    // Its columns go from -40 - 17.5 = -57.5 to 40 + 10 + 10 + 40 + 15 = 115 mm
+    // round the front's middle (172.5 mm), its rows from -10 - 20 = -30 to
+    // 10 + 10 + 10 + 40 + 10 = 80 mm (110 mm): in the middle of the area, the
+    // front's middle is at 148.5 - 86.25 + 57.5 = 119.75, and 121 - 25 = 96.
     const auto& front = view(s, "Front");
     const auto& top = view(s, "Top");
     const auto& right = view(s, "Right");
-    CHECK(front.at.x == Approx(118.5));
-    CHECK(front.at.y == Approx(91));
+    CHECK(front.at.x == Approx(119.75));
+    CHECK(front.at.y == Approx(96));
     CHECK(front.size.x == Approx(80));
     CHECK(front.size.y == Approx(20));
     // Third-angle: the top above the front, the right side to its right, 20 mm away,
     // lined up with it.
     CHECK(top.at.x == Approx(front.at.x));
-    CHECK(top.at.y == Approx(91 + 10 + 20 + 20));
+    CHECK(top.at.y == Approx(96 + 10 + 20 + 20));
     CHECK(right.at.y == Approx(front.at.y));
-    CHECK(right.at.x == Approx(118.5 + 40 + 20 + 20));
+    CHECK(right.at.x == Approx(119.75 + 40 + 20 + 20));
     CHECK(right.size.x == Approx(40));  // the box's 20 mm depth, at 2:1
 
     // The front's lines are its rectangle, on the sheet: 80 x 20 mm around its middle.
@@ -94,8 +104,8 @@ TEST_CASE("A new sheet's views are placed around the front, at the largest scale
     for (const auto& l : front.visible) {
         const auto& line = std::get<kernel::Line2>(l.curve);
         for (const auto& p : {line.start, line.end}) {
-            CHECK((p.x == Approx(78.5) || p.x == Approx(158.5)));
-            CHECK((p.y == Approx(81) || p.y == Approx(101)));
+            CHECK((p.x == Approx(79.75) || p.x == Approx(159.75)));
+            CHECK((p.y == Approx(86) || p.y == Approx(106)));
         }
     }
     CHECK(s.title.title == "Block");
@@ -134,7 +144,12 @@ TEST_CASE("Views the student moved, and scales the student set", "[model][drawin
     CHECK(view(s, "Front").at.x == Approx(100));
     CHECK_FALSE(view(s, "Front").placedByItself);
     CHECK(view(s, "Top").at.x == Approx(100));
-    CHECK(view(s, "Top").at.y == Approx(100 + 5 + 20 + 10));
+    // At 1:1 the right side's 10 mm height is too short for its number between
+    // its arrows, so the number goes above it: 5 mm (its arrow and 2 mm) past
+    // its top, 12.1964 mm long ("10.00": 4 digits 556 and a dot 278 thousandths
+    // of a 3.5 / 0.718 mm letter size), and 3 mm more. The top is that far
+    // past the front and right side's row, then 10 mm, half of kViewGap.
+    CHECK(view(s, "Top").at.y == Approx(100 + 5 + (5 + 12.1964 + 3) + 10 + 10));
     CHECK(view(s, "Right").at.x == Approx(100 + 20 + 20 + 10));
 
     // The top moved by hand stays above the front: only its height changes.

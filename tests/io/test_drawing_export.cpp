@@ -5,6 +5,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <filesystem>
 #include <string>
 
@@ -105,6 +106,36 @@ TEST_CASE("a DXF puts each line on its layer, exact", "[io][drawing]") {
     CHECK(dxf.find("1\nDrawn by: Zo\xEB (me) \\o/\n") != std::string::npos);
     CHECK(dxf.substr(dxf.size() - 6) == "0\nEOF\n");
     CHECK(io::dxfBytes(sheet()) == dxf);
+}
+
+TEST_CASE("sizes and center marks have their own pens and layers", "[io][drawing]") {
+    auto s = sheet();
+    auto& v = s.views.front();
+    v.centerLines.push_back({kernel::Line2{{40, 80}, {60, 80}}, Pen::Center});
+    model::DrawnSize size;
+    size.lines.push_back({kernel::Line2{{30, 40}, {30, 60}}, Pen::Size});
+    size.arrows.push_back({{30, 40}, {29.5, 43}, {30.5, 43}});
+    size.text = {{29, 50}, 3.5, "20.00", model::TextAlign::Center, std::acos(0.0)};  // a quarter turn
+    v.sizes.push_back(size);
+
+    const std::string pdf = io::pdfBytes({s}, "Bracket");
+    // Center lines: 0.25 mm, 8 mm dashes and 1.5 mm ones, 1.5 mm apart.
+    CHECK(pdf.find("0.25 w [8 1.5 1.5 1.5] 0 d\n40 80 m 60 80 l S") != std::string::npos);
+    // A size's lines: 0.25 mm, solid; its arrowhead filled.
+    CHECK(pdf.find("0.25 w [] 0 d\n30 40 m 30 60 l S") != std::string::npos);
+    CHECK(pdf.find("30 40 m 29.5 43 l 30.5 43 l h f") != std::string::npos);
+    // Its number turned a quarter turn: "20.00" is 12.1964 mm long, so it
+    // starts 6.0982 mm below its middle.
+    CHECK(pdf.find("Tf 0 1 -1 0 29 43.9018 Tm (20.00) Tj ET") != std::string::npos);
+
+    const std::string dxf = io::dxfBytes(s);
+    CHECK(dxf.find("2\nCENTER\n70\n0\n62\n1\n6\nCENTER\n") != std::string::npos);
+    CHECK(dxf.find("2\nSIZES\n70\n0\n62\n4\n6\nCONTINUOUS\n") != std::string::npos);
+    CHECK(dxf.find("0\nLINE\n8\nCENTER\n10\n40\n") != std::string::npos);
+    CHECK(dxf.find("0\nLINE\n8\nSIZES\n10\n30\n20\n40\n") != std::string::npos);
+    CHECK(dxf.find("0\nSOLID\n8\nSIZES\n10\n30\n20\n40\n") != std::string::npos);
+    CHECK(dxf.find("0\nTEXT\n8\nSIZES\n10\n29\n20\n50\n30\n0\n40\n3.5\n1\n20.00\n50\n90\n") !=
+          std::string::npos);
 }
 
 TEST_CASE("a view by itself goes into a DXF at 1:1", "[io][drawing]") {

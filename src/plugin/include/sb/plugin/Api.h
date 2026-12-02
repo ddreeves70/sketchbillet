@@ -222,7 +222,10 @@ class PluginContext;
 /// Version 79 draws a sheet's frame (DrawnSheet::frame and texts: the border, the
 /// title block, the projection symbol) and one view alone (model::drawView()),
 /// and writes drawings out (sb/io/DrawingExport.h: PDF and DXF).
-inline constexpr int kPluginApiVersion = 79;
+/// Version 80 puts sizes on drawings: DrawnView::sizes and centerLines
+/// (DrawnSize, SheetArrow, SizeKind), Pen::Size and Pen::Center,
+/// SheetText::angle, and model::textWidth().
+inline constexpr int kPluginApiVersion = 80;
 
 /// The function every plugin provides. SketchBillet calls it once, at start, to let the
 /// plugin add its commands and start listening to events.

@@ -8,6 +8,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QImage>
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QPageLayout>
@@ -425,4 +426,36 @@ TEST_CASE("Print prints every sheet, a page each, at its real size", "[app][draw
     // (Qt writes them with six decimals.)
     CHECK(pdf.find("/MediaBox [0 0 792.000000 612.000000]") != std::string::npos);
     CHECK(pdf.find("/MediaBox [0 0 595.000000 842.000000]") != std::string::npos);
+}
+
+TEST_CASE("the sheet shows the part's sizes, and they move with their view", "[app][drawing]") {
+    App app;
+    app.trigger("sb.drawings.new_sheet_model");
+    auto* c = app.canvas();
+    // The plate's 60 mm width, under the front.
+    const auto front = app.drawnView("Front");
+    REQUIRE(front.sizes.size() == 1);
+    CHECK(front.sizes[0].text.text == "60.00");
+
+    // Its dimension line is drawn: dark where it is, and the paper white above it.
+    const auto darkAt = [&](const kernel::Point2& p) {
+        const QImage shot = c->grab().toImage();
+        const QPoint at = c->toScreen(p).toPoint() * shot.devicePixelRatio();
+        int dark = 0;  // round it, as the line may fall between two pixels
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dy = -1; dy <= 1; ++dy) dark += qGray(shot.pixel(at + QPoint(dx, dy))) < 128;
+        return dark > 0;
+    };
+    const auto& dimension = std::get<kernel::Line2>(front.sizes[0].lines[2].curve);
+    const kernel::Point2 onLine{dimension.start.x + 15, dimension.start.y};
+    CHECK(darkAt(onLine));
+    CHECK_FALSE(darkAt({onLine.x, onLine.y + 6}));
+
+    // Moving the view moves its sizes too: still 10 mm under its lines.
+    CHECK(std::abs(dimension.start.y - (front.at.y - front.size.y / 2 - 10)) < 1e-6);
+    app.drag(c->toScreen(front.at), {0, -40});
+    const auto& moved = app.drawnView("Front");
+    CHECK(moved.at.y > front.at.y);
+    const auto& line = std::get<kernel::Line2>(moved.sizes[0].lines[2].curve);
+    CHECK(std::abs(line.start.y - (moved.at.y - moved.size.y / 2 - 10)) < 1e-6);
 }

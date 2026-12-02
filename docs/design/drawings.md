@@ -1,7 +1,8 @@
 # Drawings
 
 > **Draft, for review.** Phase 4's second item (see the [roadmap](roadmap.md)),
-> after [Assemblies](assemblies.md). Nothing here is built yet. Four choices were
+> after [Assemblies](assemblies.md). Parts 1 to 4 are built, and part 5 is
+> under way (see [Building it](#building-it)). Four choices were
 > made on Nov 30, 2026: a design's drawings are saved **inside its own file**;
 > the projection **follows the computer's country**; PDF and DXF come from **our
 > own small writers**; and a new drawing **adds its sizes by itself**. Changes to
@@ -21,11 +22,11 @@ This page covers what the student gets, in the order it gets built:
 
 | Part | What the student gets | Status |
 | --- | --- | --- |
-| 1. Projected lines | The model's edges seen from one side, with hidden edges found | Planned |
-| 2. Drawings in the design | Sheets saved in the part's or assembly's own file: views, scale, title block | Planned |
-| 3. PDF and DXF | A drawing exported to print or send, and one view to a laser cutter | Planned |
-| 4. In the app | Sheets as page tabs in the design's tab: placing and dragging views, printing | Planned |
-| 5. Dimensions | Sizes added by themselves from the model's own numbers, more picked on the views, all following the model when it changes; center marks | Planned |
+| 1. Projected lines | The model's edges seen from one side, with hidden edges found | Done |
+| 2. Drawings in the design | Sheets saved in the part's or assembly's own file: views, scale, title block | Done |
+| 3. PDF and DXF | A drawing exported to print or send, and one view to a laser cutter | Done |
+| 4. In the app | Sheets as page tabs in the design's tab: placing and dragging views, printing | Done |
+| 5. Dimensions | Sizes added by themselves from the model's own numbers, more picked on the views, all following the model when it changes; center marks | In progress |
 | 6. Section views | A view cut through the part, with the cut faces hatched | Planned |
 | 7. Assembly drawings | Assembly and exploded views, a parts list table and balloons | Planned |
 | 8. Guides | The user's guide, a tutorial, and reference drawings | Planned |
@@ -408,10 +409,29 @@ Each step is one or a few pull requests, with tests and guides as it goes:
    qpdf. The sheet's frame, title block and projection symbol are drawn by
    `drawSheet()`, so the app will draw the same.)
 4. **The drawing tab** in the app: the sheet, placing and dragging views,
-   printing and exporting.
+   printing and exporting. (Done.)
 5. **Sizes:** first the ones added by themselves (sketch dimensions, then each
    kind of step's numbers, then overall sizes, then laying them out), then
    picked sizes and center marks, from the command line and then the app.
+   1. Added by themselves (done): `drawSheet()` works them out each time the
+      sheet is drawn (`DrawnView::sizes`), with center marks on circles seen
+      end-on, and the PDF, the DXF (layers SIZES and CENTER), the app and
+      `open --sheets` show them. Nothing is saved yet: each size has a lasting
+      key (`<step id>/<number>`, `<sketch id>/<dimension id>`, `overall/x`),
+      so the next step can save the ones the student moved or removed against
+      it. The numbers so far: a Box's three sizes, a Cylinder's diameter and
+      height, an Extrude's distance (from its sketch's plane if its start was
+      cut away), a Hole's diameter and depth (`2× Ø3.40 through`), a Fillet's
+      radius (`4× R3.00`), a Shell's thickness, and a sketch's distances,
+      lengths, radii and diameters. A Diameter round the whole part counts as
+      that direction's overall size. Views move apart to make room for their
+      sizes, so a sheet can be drawn at a smaller scale than before.
+      Left for later: angles, a slanted length (one neither across nor up the
+      paper), a counterbore's or countersink's own sizes, a Chamfer's size, a
+      Revolve's, and a pattern's copies counted with what they copy.
+   2. Moving and removing sizes, saved in the sheet, and **Arrange Sizes**;
+      parameter names (`width = 80`); double-clicking a size to open its step.
+   3. Picked sizes, and center lines along holes seen side-on.
 6. **Section views.**
 7. **Assembly drawings:** the parts list table, balloons, exploded views,
    sheets for parts.

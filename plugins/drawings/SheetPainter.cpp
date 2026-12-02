@@ -5,6 +5,8 @@
 #include <QPainterPath>
 
 #include <algorithm>
+#include <utility>
+#include <vector>
 
 namespace sb::plugins {
 
@@ -47,6 +49,10 @@ void paintSheet(QPainter& p, const model::DrawnSheet& sheet, const SheetPlacemen
         if (pen == model::Pen::Hidden) {
             out.setCapStyle(Qt::FlatCap);
             out.setDashPattern({3 * zoom / thick, 1.5 * zoom / thick});  // 3 mm on, 1.5 mm off
+        } else if (pen == model::Pen::Center) {
+            out.setCapStyle(Qt::FlatCap);
+            const double mm = zoom / thick;  // 8 mm on, 1.5 off, 1.5 on, 1.5 off
+            out.setDashPattern({8 * mm, 1.5 * mm, 1.5 * mm, 1.5 * mm});
         }
         return out;
     };
@@ -56,6 +62,21 @@ void paintSheet(QPainter& p, const model::DrawnSheet& sheet, const SheetPlacemen
         const kernel::Point2 shift = v.id == moving ? movedBy : kernel::Point2{};
         for (const auto& l : v.hidden) p.strokePath(pathOf(l.curve, shift), penFor(model::Pen::Hidden));
         for (const auto& l : v.visible) p.strokePath(pathOf(l.curve, shift), penFor(model::Pen::Visible));
+        for (const auto& l : v.centerLines) p.strokePath(pathOf(l.curve, shift), penFor(model::Pen::Center));
+        for (const auto& size : v.sizes) {
+            for (const auto& l : size.lines) p.strokePath(pathOf(l.curve, shift), penFor(model::Pen::Size));
+            for (const auto& a : size.arrows) {
+                QPainterPath head;
+                const auto to = [&](const kernel::Point2& q) {
+                    return at({q.x + shift.x, q.y + shift.y}, tall);
+                };
+                head.moveTo(to(a.tip));
+                head.lineTo(to(a.left));
+                head.lineTo(to(a.right));
+                head.closeSubpath();
+                p.fillPath(head, Qt::black);
+            }
+        }
     }
 
     // Texts in Helvetica (or the computer's nearest), drawn 100 pixels tall and
@@ -67,7 +88,13 @@ void paintSheet(QPainter& p, const model::DrawnSheet& sheet, const SheetPlacemen
     p.save();
     p.setFont(font);
     p.setPen(Qt::black);
-    for (const auto& t : sheet.texts) {
+    std::vector<std::pair<const model::SheetText*, kernel::Point2>> texts;
+    for (const auto& t : sheet.texts) texts.push_back({&t, {}});
+    for (const auto& v : sheet.views)
+        for (const auto& size : v.sizes)
+            texts.push_back({&size.text, v.id == moving ? movedBy : kernel::Point2{}});
+    for (const auto& [tp, shift] : texts) {
+        const auto& t = *tp;
         const QString text = QString::fromStdString(t.text);
         const double k = t.height / 0.718 * zoom / 100;  // capital letters are 0.718 of the size
         const double wide = metrics.horizontalAdvance(text) * k;
@@ -75,7 +102,9 @@ void paintSheet(QPainter& p, const model::DrawnSheet& sheet, const SheetPlacemen
                           : t.align == model::TextAlign::Right ? -wide
                                                                : 0;
         p.save();
-        p.translate(at(t.at, tall) + QPointF(dx, 0));
+        p.translate(at({t.at.x + shift.x, t.at.y + shift.y}, tall));
+        p.rotate(-t.angle * 180 / kPi);  // the device's y goes down
+        p.translate(dx, 0);
         p.scale(k, k);
         p.drawText(QPointF(0, 0), text);
         p.restore();

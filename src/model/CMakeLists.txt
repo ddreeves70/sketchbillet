@@ -8,6 +8,7 @@ sb_add_library(sb_model
     Drawing.cpp
     DrawingRegistry.cpp
     DrawingLayout.cpp
+    DrawingSizes.cpp
     Commands.cpp
     AssemblyCommands.cpp
     CommandRegistry.cpp

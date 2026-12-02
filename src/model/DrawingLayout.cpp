@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <map>
 #include <optional>
 
+#include "DrawingSizes.h"
 #include "sb/kernel/Placement.h"
 #include "sb/model/Document.h"
 
@@ -23,8 +25,10 @@ struct Unplaced {
     DrawingScale scale{};
     bool ownScale = false;  // its base view has a scale of its own (not the sheet's)
     kernel::ProjectedView lines;
-    kernel::Point2 lo{}, hi{};  // the box around its lines (mm, 1:1)
-    kernel::Point2 at{};        // where its middle goes on the sheet, once placed
+    kernel::Point2 lo{}, hi{};           // the box around its lines (mm, 1:1)
+    kernel::Point2 at{};                 // where its middle goes on the sheet, once placed
+    sizes::SizedView sized;              // for its sizes
+    std::vector<sizes::Assigned> sizes;  // its sizes, before they're laid out
 };
 
 kernel::Point2 middle(const Unplaced& u) {
@@ -91,7 +95,8 @@ kernel::ViewLine placed(kernel::ViewLine l, double s, const kernel::Point2& from
 // The shapes a sheet shows, and their names: a part's finished bodies, or each
 // body of each component of an assembly, where it's placed.
 void shapesOf(const Document& doc, const RebuildReport& report, kernel::IKernel& kernel,
-              std::vector<kernel::ShapeHandle>& shapes, std::vector<std::string>& names) {
+              std::vector<kernel::ShapeHandle>& shapes, std::vector<std::string>& names,
+              std::vector<FeatureId>* bodies = nullptr) {
     if (doc.kind() == DocKind::Assembly) {
         for (const auto& c : doc.components()) {
             const auto* built = report.part(c.part);
@@ -113,35 +118,58 @@ void shapesOf(const Document& doc, const RebuildReport& report, kernel::IKernel&
         const auto* r = report.result(body);
         if (!r || !r->shape.valid()) continue;
         shapes.push_back(r->shape);
+        if (bodies) bodies->push_back(body);
         const auto* f = doc.find(body);
         names.push_back(f ? f->name() : std::string());
     }
 }
 
 // Where each column (or row) of a group of views goes, from its views' widths
-// (or heights) on the paper: column 0, the base view's, at 0, the others kViewGap
-// apart. Gives each column's middle, and the group's two ends.
+// (or heights) on the paper and how far their sizes reach past them: column 0,
+// the base view's, at 0, the others far enough apart for their sizes, and at
+// least kViewGap. Gives each column's middle, and the group's two ends, with
+// room round it (half of kViewGap, or its sizes' and 3 mm more).
+struct Column {
+    double half = 0;           // half its widest view's width
+    double lo = kViewGap / 2;  // the room it needs on its low side, past its lines
+    double hi = kViewGap / 2;  // and on its high side
+};
+
 struct Spread {
     std::map<int, double> middle;
     double lo = 0, hi = 0;
 };
 
-Spread spread(const std::map<int, double>& widths) {
+Spread spread(const std::map<int, Column>& columns) {
     Spread out;
-    if (widths.empty()) return out;
-    const auto widthAt = [&](int c) {
-        const auto it = widths.find(c);
-        return it == widths.end() ? 0.0 : it->second;
+    if (columns.empty()) return out;
+    const auto at = [&](int c) {
+        const auto it = columns.find(c);
+        return it == columns.end() ? Column{} : it->second;
     };
-    const int first = widths.begin()->first, last = widths.rbegin()->first;
+    const int first = columns.begin()->first, last = columns.rbegin()->first;
     out.middle[0] = 0;
     for (int c = 1; c <= last; ++c)
-        out.middle[c] = out.middle[c - 1] + widthAt(c - 1) / 2 + kViewGap + widthAt(c) / 2;
+        out.middle[c] = out.middle[c - 1] + at(c - 1).half + at(c - 1).hi + at(c).lo + at(c).half;
     for (int c = -1; c >= first; --c)
-        out.middle[c] = out.middle[c + 1] - widthAt(c + 1) / 2 - kViewGap - widthAt(c) / 2;
-    out.lo = out.middle[first] - widthAt(first) / 2;
-    out.hi = out.middle[last] + widthAt(last) / 2;
+        out.middle[c] = out.middle[c + 1] - at(c + 1).half - at(c + 1).lo - at(c).hi - at(c).half;
+    out.lo = out.middle[first] - at(first).half - at(first).lo;
+    out.hi = out.middle[last] + at(last).half + at(last).hi;
     return out;
+}
+
+// How far a view's name is under its lines (mm on the paper): 8 mm, or under
+// its sizes there.
+double labelDrop(double margin) {
+    return std::max(8.0, margin + 6);
+}
+
+// The room a view needs past its lines on a side, for its sizes there
+// (mm on the paper): half of kViewGap, or its sizes and 3 mm more. Below, its
+// name goes under them, with 2 mm more.
+double room(double margin, bool below) {
+    if (below) return std::max(kViewGap / 2, labelDrop(margin) + 2);
+    return margin > 0 ? std::max(kViewGap / 2, margin + 3) : kViewGap / 2;
 }
 
 // One base view with the views made from it, placed together.
@@ -151,21 +179,28 @@ struct Group {
 };
 
 // Places a group's views around its base view at 0, 0 (each view's middle), at
-// the scales they'd be drawn at with `sheetScale`.
+// the scales they'd be drawn at with `sheetScale`, with room for their sizes.
 Group arrange(std::vector<Unplaced>& views, std::size_t base, const DrawingScale& sheetScale) {
     Group g;
-    std::map<int, double> widths, heights;
+    std::map<int, Column> columns, rows;
     for (std::size_t i = 0; i < views.size(); ++i) {
         if (views[i].base != base) continue;
         g.members.push_back(i);
         const auto& u = views[i];
         const double s = (u.ownScale ? u.scale : sheetScale).factor();
+        const auto m = sizes::layout(u.sizes, u.sized, s).margin;
         const int c = static_cast<int>(u.cell.x), r = static_cast<int>(u.cell.y);
-        widths[c] = std::max(widths[c], s * (u.hi.x - u.lo.x));
-        heights[r] = std::max(heights[r], s * (u.hi.y - u.lo.y));
+        auto& col = columns[c];
+        col.half = std::max(col.half, s * (u.hi.x - u.lo.x) / 2);
+        col.lo = std::max(col.lo, room(m[0], false));
+        col.hi = std::max(col.hi, room(m[1], false));
+        auto& row = rows[r];
+        row.half = std::max(row.half, s * (u.hi.y - u.lo.y) / 2);
+        row.lo = std::max(row.lo, room(m[2], true));
+        row.hi = std::max(row.hi, room(m[3], false));
     }
-    g.columns = spread(widths);
-    g.rows = spread(heights);
+    g.columns = spread(columns);
+    g.rows = spread(rows);
     for (auto i : g.members) {
         auto& u = views[i];
         u.at = {g.columns.middle[static_cast<int>(u.cell.x)], g.rows.middle[static_cast<int>(u.cell.y)]};
@@ -257,11 +292,47 @@ double penWidth(Pen pen) {
             return 0.5;
         case Pen::Hidden:
         case Pen::Thin:
+        case Pen::Size:
+        case Pen::Center:
             return 0.25;
         case Pen::Border:
             return 0.7;
     }
     return 0.25;
+}
+
+double textWidth(const std::string& text, double height) {
+    // Helvetica's letter widths (thousandths of its size), from its AFM file,
+    // for letters 32 to 126, and a few more; the rest are taken as 556. Its
+    // capital letters are 0.718 of its size tall.
+    static constexpr int kAscii[95] = {
+        278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333,  278, 278, 556, 556, 556,
+        556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667,
+        611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667,  611, 722, 667, 944, 667,
+        667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278,  556, 556, 222, 222, 500,
+        222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500,  500, 334, 260, 334, 584};
+    double units = 0;
+    for (std::size_t i = 0; i < text.size();) {
+        const auto c = static_cast<unsigned char>(text[i]);
+        std::uint32_t cp = c;
+        int more = c < 0x80 ? 0 : (c & 0xE0) == 0xC0 ? 1 : (c & 0xF0) == 0xE0 ? 2 : 3;
+        if (more) cp = c & (0x3F >> more);
+        ++i;
+        for (; more > 0 && i < text.size(); --more, ++i)
+            cp = (cp << 6) | (static_cast<unsigned char>(text[i]) & 0x3F);
+        if (cp >= 32 && cp <= 126) {
+            units += kAscii[cp - 32];
+        } else if (cp == 0xD8) {  // Ø
+            units += 778;
+        } else if (cp == 0xD7) {  // ×
+            units += 584;
+        } else if (cp == 0xB0) {  // °
+            units += 400;
+        } else {
+            units += 556;
+        }
+    }
+    return units / 1000 * height / 0.718;
 }
 
 DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::IKernel& kernel,
@@ -281,7 +352,8 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
     out.title = titleShown(doc, materials, sheet.title);
 
     std::vector<kernel::ShapeHandle> shapes;
-    shapesOf(doc, report, kernel, shapes, out.shapes);
+    std::vector<FeatureId> bodies;
+    shapesOf(doc, report, kernel, shapes, out.shapes, &bodies);
 
     // Each view's lines at 1:1, and where it sits around its base view.
     std::vector<Unplaced> views(sheet.views.size());
@@ -323,6 +395,31 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
         box(u);
     }
 
+    // A part's sizes, each on one of its views (not an assembly's).
+    if (doc.kind() == DocKind::Part) {
+        std::vector<sizes::SizedView> sized;
+        for (std::size_t i = 0; i < views.size(); ++i) {
+            auto& u = views[i];
+            u.sized.direction = viewDirection(u.view->side);
+            u.sized.lines = &u.lines;
+            u.sized.lo = u.lo;
+            u.sized.hi = u.hi;
+            u.sized.usable =
+                u.view->side != ViewSide::Iso && !(u.lines.visible.empty() && u.lines.hidden.empty());
+            for (std::size_t j = 0; j < views.size(); ++j) {
+                if (j == i || views[j].base != u.base) continue;
+                const auto& c = views[j].cell;
+                if (c.y == u.cell.y) u.sized.neighbor[c.x < u.cell.x ? 0 : 1] = true;
+                if (c.x == u.cell.x) u.sized.neighbor[c.y < u.cell.y ? 2 : 3] = true;
+            }
+            sized.push_back(u.sized);
+        }
+        auto placedSizes = sizes::assign(sizes::modelSizes(doc, report, bodies), sized, doc.lengthUnit());
+        for (std::size_t i = 0; i < views.size(); ++i) views[i].sizes = std::move(placedSizes[i]);
+    } else {
+        for (auto& u : views) u.sized.lines = &u.lines;
+    }
+
     // The base views placed by themselves, each with its group, side by side.
     std::vector<std::size_t> loose;
     for (std::size_t i = 0; i < views.size(); ++i)
@@ -331,11 +428,13 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
         double width = 0, height = 0;
         for (std::size_t n = 0; n < loose.size(); ++n) {
             const auto g = arrange(views, loose[n], s);
-            width += (n ? kViewGap : 0) + (g.columns.hi - g.columns.lo);
+            width += g.columns.hi - g.columns.lo;
             height = std::max(height, g.rows.hi - g.rows.lo);
         }
-        const auto room = out.area.size();
-        return width <= room.x - 2 * kViewGap + 1e-9 && height <= room.y - 2 * kViewGap + 1e-9;
+        // Each group has half of kViewGap (or its sizes) round it: half of
+        // kViewGap more from the border makes kViewGap.
+        const auto space = out.area.size();
+        return width <= space.x - kViewGap + 1e-9 && height <= space.y - kViewGap + 1e-9;
     };
     if (sheet.scale) {
         out.scale = *sheet.scale;
@@ -365,14 +464,14 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
         double width = 0;
         for (std::size_t n = 0; n < loose.size(); ++n) {
             groups.push_back(arrange(views, loose[n], out.scale));
-            width += (n ? kViewGap : 0) + (groups.back().columns.hi - groups.back().columns.lo);
+            width += groups.back().columns.hi - groups.back().columns.lo;
         }
         const double midY = (out.area.min.y + out.area.max.y) / 2;
         double x = (out.area.min.x + out.area.max.x) / 2 - width / 2;
         for (const auto& g : groups) {
             const double dx = x - g.columns.lo, dy = midY - (g.rows.lo + g.rows.hi) / 2;
             for (auto i : g.members) views[i].at = {views[i].at.x + dx, views[i].at.y + dy};
-            x += (g.columns.hi - g.columns.lo) + kViewGap;
+            x += g.columns.hi - g.columns.lo;
         }
     }
     // Groups whose base view the student put somewhere: around it.
@@ -397,6 +496,7 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
         if (u.lineUp->y == 0) u.at.y = from.at.y;  // beside it: the same y
     }
 
+    std::vector<double> labelDrops;  // how far each view's name is under it
     for (std::size_t i = 0; i < views.size(); ++i) {
         const auto& u = views[i];
         const auto& v = sheet.views[i];
@@ -412,6 +512,29 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
         const auto from = middle(u);
         for (const auto& l : u.lines.visible) d.visible.push_back(placed(l, s, from, u.at));
         for (const auto& l : u.lines.hidden) d.hidden.push_back(placed(l, s, from, u.at));
+        auto laid = sizes::layout(u.sizes, u.sized, s);
+        const auto move = [&](kernel::Point2& p) { p = {p.x + u.at.x, p.y + u.at.y}; };
+        for (auto& size : laid.sizes) {
+            for (auto& l : size.lines) {
+                auto& line = std::get<kernel::Line2>(l.curve);
+                move(line.start);
+                move(line.end);
+            }
+            for (auto& a : size.arrows) {
+                move(a.tip);
+                move(a.left);
+                move(a.right);
+            }
+            move(size.text.at);
+        }
+        for (auto& l : laid.centerLines) {
+            auto& line = std::get<kernel::Line2>(l.curve);
+            move(line.start);
+            move(line.end);
+        }
+        d.sizes = std::move(laid.sizes);
+        d.centerLines = std::move(laid.centerLines);
+        labelDrops.push_back(labelDrop(laid.margin[2]));
         out.views.push_back(std::move(d));
     }
 
@@ -422,12 +545,20 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
         if (sheets[i].id == sheet.id) out.number = static_cast<int>(i) + 1;
     rectangle(out.frame, out.border, Pen::Border);
     titleBlock(out);
-    for (const auto& v : out.views) {
-        // Its name under it, with its scale if it isn't the sheet's.
+    bool anySizes = false;
+    for (std::size_t i = 0; i < out.views.size(); ++i) {
+        const auto& v = out.views[i];
+        // Its name under it (and under its sizes there), with its scale if it isn't the sheet's.
         std::string label = v.name;
         if (!(v.scale == out.scale)) label += ", scale " + scaleText(v.scale);
-        out.texts.push_back({{v.at.x, v.at.y - v.size.y / 2 - 8}, 3.5, label, TextAlign::Center});
+        out.texts.push_back({{v.at.x, v.at.y - v.size.y / 2 - labelDrops[i]}, 3.5, label, TextAlign::Center});
+        anySizes = anySizes || !v.sizes.empty();
     }
+    if (anySizes)
+        out.texts.push_back({{out.border.min.x + 3, out.border.min.y + 3},
+                             2.5,
+                             "Sizes are in " + std::string(unitSymbol(doc.lengthUnit())) + ".",
+                             TextAlign::Left});
     return out;
 }
 

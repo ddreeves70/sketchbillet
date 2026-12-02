@@ -79,7 +79,7 @@ volumes and sketch lengths in the design's unit. Positions and sizes are written
 | [`part.relink`](#partrelink) | Links a part to its file where it is now |
 | [`part.make_inside`](#partmake_inside) | Makes a linked part an inside part |
 | [`part.save_as`](#partsave_as) | Saves a part to its own file, and links it |
-| [`drawing.add_sheet`](#drawingadd_sheet) | Adds a drawing sheet: the front, top and side views, lined up, and a title block |
+| [`drawing.add_sheet`](#drawingadd_sheet) | Adds a drawing sheet: the front, top and side views, lined up, with their sizes, and a title block |
 | [`drawing.set_sheet`](#drawingset_sheet) | Renames a sheet, or changes its paper |
 | [`drawing.delete_sheet`](#drawingdelete_sheet) | Takes a sheet out |
 | [`drawing.set_projection`](#drawingset_projection) | Third-angle or first-angle: where the views go around the front |
@@ -3870,7 +3870,8 @@ error [part.file_there]: Lid.sb is there already. Pick another name, or link Lid
 
 Adds a **drawing sheet** to the design: a page of paper with views of the model
 on it, saved in the design's own file. A new sheet has the **front**, the
-**top** and a **side** view, lined up, and a **title block** in the corner.
+**top** and a **side** view, lined up, the part's
+[sizes](../user-guide/drawings.md#sizes), and a **title block** in the corner.
 The views are placed, and the scale picked, by themselves until you say
 otherwise ([`drawing.move_view`](#drawingmove_view),
 [`drawing.set_scale`](#drawingset_scale)). See the sheets with
@@ -4170,7 +4171,10 @@ Drawings, third-angle projection:
   Bracket views: tabloid landscape, 431.8 x 279.4 mm, scale 2:1
     title block: Bracket, PLA, drawn by Ana Ruiz, class Engineering 1, teacher Mr. Lee, date 2026-11-30
     Front      front, at 110, 80 mm, 80 x 20 mm, 4 lines, 0 hidden
+               sizes: 40.00
     Top        top, from Front, at 110, 130 mm (placed by itself), 80 x 40 mm, 4 lines, 0 hidden
+               sizes: 20.00
     Right      right, from Front, at 190, 80 mm (placed by itself), 40 x 20 mm, 4 lines, 0 hidden
+               sizes: 10.00
     Iso        iso, scale 1:2, at 360, 220 mm, 21.21 x 16.33 mm, 9 lines
 ```

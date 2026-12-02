@@ -443,14 +443,18 @@ in from the design, `-` if there's nothing to fill it with), and each view:
 - where its middle is on the sheet, in mm from the bottom left corner, and
   whether it was placed by itself;
 - how wide and tall it is on the sheet (mm), and how many lines it has, and how
-  many of them are hidden (dashed).
+  many of them are hidden (dashed);
+- under it, its sizes (see [Sizes](../user-guide/drawings.md#sizes)), in the
+  design's unit: `dia 3.40` is a diameter (Ø3.40 on the sheet), and `2x` says
+  there are 2 holes that size.
 
 A scale picked by itself is the largest of 5:1, 2:1, 1:1, 1:2, 1:5, 1:10, 1:20,
 1:50 and 1:100 at which the views placed by themselves fit inside the sheet's
 10 mm border, above its title block (140 by 32 mm, in the bottom right
-corner), 20 mm apart and 20 mm from the edges. Each view made from another goes
-beside it, above it or below it, as the projection says, lined up with it. If
-they don't fit even at 1:100, a warning says so.
+corner), at least 20 mm apart and 20 mm from the edges, with room for their
+sizes. Each view made from another goes beside it, above it or below it, as
+the projection says, lined up with it. If they don't fit even at 1:100, a
+warning says so.
 
 <!-- cli-example -->
 ```console
@@ -474,9 +478,12 @@ Plate: 1 step
 Drawings, first-angle projection:
   Sheet 1: a4 landscape, 297 x 210 mm, scale 2:1 (picked by itself)
     title block: Plate, PLA, drawn by -, class -, teacher -, date 2026-11-30
-    Front      front, at 108.5, 161 mm (placed by itself), 120 x 8 mm, 4 lines, 0 hidden
-    Top        top, from Front, at 108.5, 107 mm (placed by itself), 120 x 60 mm, 4 lines, 0 hidden
-    Left       left, from Front, at 218.5, 161 mm (placed by itself), 60 x 8 mm, 4 lines, 0 hidden
+    Front      front, at 109.75, 157.25 mm (placed by itself), 120 x 8 mm, 4 lines, 0 hidden
+               sizes: 60.00
+    Top        top, from Front, at 109.75, 103.25 mm (placed by itself), 120 x 60 mm, 4 lines, 0 hidden
+               sizes: 30.00
+    Left       left, from Front, at 219.75, 157.25 mm (placed by itself), 60 x 8 mm, 4 lines, 0 hidden
+               sizes: 4.00
     Iso        iso, scale 1:2, at 230, 90 mm, 31.82 x 20 mm, 9 lines, 3 hidden
 ```
 

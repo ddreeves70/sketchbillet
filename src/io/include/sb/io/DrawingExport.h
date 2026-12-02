@@ -17,7 +17,8 @@ namespace sb::io {
 
 /// Writes sheets as a PDF: one page each, of the sheet's real size, its lines as
 /// lines (not a picture), so it prints sharp and measures true at 100%. Visible
-/// lines are 0.5 mm wide, hidden lines 0.25 mm and dashed; text is Helvetica, so
+/// lines are 0.5 mm wide, hidden lines 0.25 mm and dashed, sizes and center
+/// lines 0.25 mm (center lines long-and-short dashed); text is Helvetica, so
 /// nothing is embedded. Letters outside Windows-1252 (Latin, with accents) show
 /// as "?".
 /// @code
@@ -41,7 +42,8 @@ std::string pdfBytes(const std::vector<model::DrawnSheet>& sheets, const std::st
 
 /// Writes one sheet as a DXF (AutoCAD R12, which every CAD program reads), in mm
 /// with the sheet's bottom left corner at 0, 0: its lines on layers VISIBLE,
-/// HIDDEN (dashed), BORDER and TEXT, lines and circles exact.
+/// HIDDEN (dashed), CENTER (long and short dashes), SIZES (each size's lines,
+/// filled arrowheads and number), BORDER and TEXT, lines and circles exact.
 /// @param sheet The sheet, drawn.
 /// @param path Where to write it.
 /// @return Nothing if it worked, or export.cant_write.
