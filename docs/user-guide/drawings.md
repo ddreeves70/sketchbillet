@@ -7,7 +7,7 @@ it, or export it as a PDF for your teacher or a DXF for another CAD program.
 
 A design's drawing sheets are saved inside its own `.sb` file, with the model.
 
-![A bracket's drawing sheet in the desktop app: its front, top, right side and iso views, and the title block](images/app-drawing.png)
+![A bracket's drawing sheet in the desktop app: the side column with the sheet's views and its title block, and the sheet with its front, top, right side and iso views](images/app-drawing.png)
 
 ## Make a drawing sheet
 
@@ -26,7 +26,27 @@ are always the real ones.
 
 Each sheet has a tab along the bottom of the Drawing tab: **Sheet 1**, **Sheet 2**.
 Click **+** to add another. While a sheet is showing, the toolbar shows the
-**Drawing** tab; click **Viewer** to go back to the 3D view and your model.
+**Drawing** tab; click **Viewer** to go back to the 3D view and your model. To
+come back to your sheets, click **Drawing**, or pick **Model > Make > Show
+drawing sheets**.
+
+## The side column
+
+On the left of the Drawing tab, a list shows each sheet with its views. Click a
+sheet or a view to pick it (clicking a view on the sheet picks it too), and
+change it underneath:
+
+- **A sheet:** its name, its **paper** (Letter, A4, Tabloid or A3), whether
+  it's taller than wide, its **scale** (picked by itself, or one you choose),
+  and the **projection** (see below).
+- **The title block:** the part's title, its material, who drew it, the class,
+  the teacher and the date. A line you leave empty shows in gray what's
+  filled in by itself: the title is the design's name, the material its body's.
+  Type your **name**, **class** and **teacher** once: your next sheets start
+  with them.
+- **A view:** its name, its scale (a view made from another has that one's),
+  whether it shows **hidden lines** and **smooth edges**, and **Place by
+  itself** to put a view you moved back where it goes.
 
 With `sketchbillet_cli`, use [`drawing.add_sheet`](../cli/commands.md#drawingadd_sheet),
 and list the sheets with [`open --sheets`](../cli/open.md#drawing-sheets).
@@ -62,6 +82,9 @@ Every change can be undone with **Ctrl+Z**.
 
 ## Print and export
 
+- **Print** on the Drawing tab (Ctrl+P), or **File > Print drawing**, prints
+  every sheet, a page each, on paper of its size. Pick the printer and the
+  paper in the print window; print at 100%.
 - **PDF** on the Drawing tab (or **File > Export**, with a name ending in
   `.pdf`) saves every sheet as a page of its real size. Print it at **100%**
   ("actual size"), not "fit to page", and the part measures true on the paper.
@@ -77,8 +100,7 @@ Every change can be undone with **Ctrl+Z**.
 - A view that's too small to read? Pick a bigger paper size with
   [`drawing.set_sheet`](../cli/commands.md#drawingset_sheet), or a scale with
   [`drawing.set_scale`](../cli/commands.md#drawingset_scale).
-- Put your name, class and teacher in the title block with
-  [`drawing.set_title`](../cli/commands.md#drawingset_title). Soon you'll type
-  them in Properties, and set them once in Settings.
+- With `sketchbillet_cli`, fill in the title block with
+  [`drawing.set_title`](../cli/commands.md#drawingset_title).
 - **Coming soon:** sizes on the drawing (dimensions), section views that cut a
   part open, and drawings of assemblies with a parts list.

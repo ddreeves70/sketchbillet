@@ -1,0 +1,86 @@
+#include "SheetPainter.h"
+
+#include <QFont>
+#include <QFontMetricsF>
+#include <QPainterPath>
+
+#include <algorithm>
+
+namespace sb::plugins {
+
+namespace {
+constexpr double kPi = 3.14159265358979323846;
+}
+
+void paintSheet(QPainter& p, const model::DrawnSheet& sheet, const SheetPlacement& at, bool printing,
+                const DrawingViewId& moving, const kernel::Point2& movedBy) {
+    const double zoom = at.pixelsPerMm;
+    const double tall = sheet.size.y;
+    const auto pathOf = [&](const kernel::Curve2& curve, const kernel::Point2& shift) {
+        QPainterPath path;
+        const auto to = [&](const kernel::Point2& q) { return at({q.x + shift.x, q.y + shift.y}, tall); };
+        if (const auto* l = std::get_if<kernel::Line2>(&curve)) {
+            path.moveTo(to(l->start));
+            path.lineTo(to(l->end));
+        } else if (const auto* a = std::get_if<kernel::Arc2>(&curve)) {
+            const QPointF c = to(a->center);
+            const double r = a->radius * zoom;
+            const QRectF box(c.x() - r, c.y() - r, 2 * r, 2 * r);
+            // Counterclockwise on the paper is counterclockwise on the device too.
+            const double start = a->startAngle * 180 / kPi, sweep = (a->endAngle - a->startAngle) * 180 / kPi;
+            path.arcMoveTo(box, start);
+            path.arcTo(box, start, sweep);
+        } else if (const auto* ci = std::get_if<kernel::Circle2>(&curve)) {
+            const double r = ci->radius * zoom;
+            path.addEllipse(to(ci->center), r, r);
+        } else {
+            const auto& pts = std::get<kernel::Polyline2>(curve).points;
+            for (std::size_t i = 0; i < pts.size(); ++i)
+                i ? path.lineTo(to(pts[i])) : path.moveTo(to(pts[i]));
+        }
+        return path;
+    };
+    const auto penFor = [&](model::Pen pen) {
+        const double width = model::penWidth(pen) * zoom;
+        const double thick = printing ? width : std::max(1.0, width);
+        QPen out(Qt::black, thick, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        if (pen == model::Pen::Hidden) {
+            out.setCapStyle(Qt::FlatCap);
+            out.setDashPattern({3 * zoom / thick, 1.5 * zoom / thick});  // 3 mm on, 1.5 mm off
+        }
+        return out;
+    };
+
+    for (const auto& l : sheet.frame) p.strokePath(pathOf(l.curve, {}), penFor(l.pen));
+    for (const auto& v : sheet.views) {
+        const kernel::Point2 shift = v.id == moving ? movedBy : kernel::Point2{};
+        for (const auto& l : v.hidden) p.strokePath(pathOf(l.curve, shift), penFor(model::Pen::Hidden));
+        for (const auto& l : v.visible) p.strokePath(pathOf(l.curve, shift), penFor(model::Pen::Visible));
+    }
+
+    // Texts in Helvetica (or the computer's nearest), drawn 100 pixels tall and
+    // scaled, so they're the right size at any zoom, on any printer.
+    QFont font(QStringLiteral("Helvetica"));
+    font.setStyleHint(QFont::SansSerif);
+    font.setPixelSize(100);
+    const QFontMetricsF metrics(font);
+    p.save();
+    p.setFont(font);
+    p.setPen(Qt::black);
+    for (const auto& t : sheet.texts) {
+        const QString text = QString::fromStdString(t.text);
+        const double k = t.height / 0.718 * zoom / 100;  // capital letters are 0.718 of the size
+        const double wide = metrics.horizontalAdvance(text) * k;
+        const double dx = t.align == model::TextAlign::Center  ? -wide / 2
+                          : t.align == model::TextAlign::Right ? -wide
+                                                               : 0;
+        p.save();
+        p.translate(at(t.at, tall) + QPointF(dx, 0));
+        p.scale(k, k);
+        p.drawText(QPointF(0, 0), text);
+        p.restore();
+    }
+    p.restore();
+}
+
+}  // namespace sb::plugins

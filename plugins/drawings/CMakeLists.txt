@@ -5,11 +5,14 @@ sb_add_library(sb_plugin_drawings
   SOURCES
     DrawingsPlugin.cpp
     SheetCanvas.cpp
+    SheetPainter.cpp
+    SheetSide.cpp
   DEPS
     sb::ui
     sb::plugin
     sb::model
     sb::io
+    Qt6::PrintSupport
 )
 sb_embed_files(sb_plugin_drawings HEADER DrawingsIcons.h NAMESPACE sb::icons::drawings
-  FILES icons/sheet.svg icons/iso_view.svg icons/delete_view.svg icons/export_drawing.svg)
+  FILES icons/sheet.svg icons/iso_view.svg icons/delete_view.svg icons/export_drawing.svg icons/print.svg)

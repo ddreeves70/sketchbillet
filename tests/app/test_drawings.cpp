@@ -6,11 +6,18 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QLineEdit>
 #include <QMouseEvent>
+#include <QPageLayout>
+#include <QPrinter>
+#include <QPushButton>
 #include <QSettings>
 #include <QTabBar>
 #include <QTemporaryDir>
 #include <QToolButton>
+#include <QTreeWidget>
 
 #include <cmath>
 #include <fstream>
@@ -108,6 +115,11 @@ struct App {
         settle();
     }
 };
+
+void run(App& app, const char* command, const model::Args& args) {
+    REQUIRE(app.host.documents().run(app.file(), command, args).empty());
+    settle();
+}
 
 }  // namespace
 
@@ -264,4 +276,153 @@ TEST_CASE("a drawing exports as PDF and DXF, from the Drawing tab and File > Exp
     CHECK(read(QStringLiteral("all.pdf")).find("/Count 1") != std::string::npos);
     CHECK(app.shell->exportDesign(app.dir.filePath(QStringLiteral("first.dxf")).toStdWString()).empty());
     CHECK(read(QStringLiteral("first.dxf")).find("ENTITIES") != std::string::npos);
+}
+
+namespace {
+
+// A field of the side column's form: the one showing (an old form waits to be
+// deleted, with its signals off).
+template <typename W>
+W* field(App& app, const char* name) {
+    for (auto* w :
+         app.panel()->findChildren<W*>(QStringLiteral("sb.drawings.field.") + QString::fromLatin1(name)))
+        if (!w->signalsBlocked() && w->isVisibleTo(app.panel())) return w;
+    return nullptr;
+}
+
+}  // namespace
+
+TEST_CASE("the side column lists sheets and views, and changes them", "[app][drawing]") {
+    App app;
+    app.trigger("sb.drawings.new_sheet_model");
+    auto* tree = app.panel()->findChild<QTreeWidget*>(QStringLiteral("sb.drawings.side.tree"));
+    REQUIRE(tree);
+    REQUIRE(tree->topLevelItemCount() == 1);
+    auto* sheetItem = tree->topLevelItem(0);
+    CHECK(sheetItem->text(0) == "Sheet 1");
+    REQUIRE(sheetItem->childCount() == 3);
+    CHECK(sheetItem->child(1)->text(0) == "Top");
+
+    // The sheet's form: its paper, scale and projection.
+    auto* paper = field<QComboBox>(app, "paper");
+    REQUIRE(paper);
+    emit paper->activated(paper->findData(QStringLiteral("a3")));
+    settle();
+    CHECK(app.doc().drawings().sheets[0].paper == model::PaperSize::A3);
+    auto* scale = field<QComboBox>(app, "scale");
+    REQUIRE(scale);
+    emit scale->activated(scale->findData(QStringLiteral("1:2")));
+    settle();
+    CHECK(app.doc().drawings().sheets[0].scale == model::DrawingScale{1, 2});
+    auto* projection = field<QComboBox>(app, "projection");
+    emit projection->activated(projection->findData(QStringLiteral("first")));
+    settle();
+    CHECK(app.doc().drawings().projection == model::Projection::FirstAngle);
+
+    // An empty title block line shows what it's filled in with.
+    auto* title = field<QLineEdit>(app, "title");
+    REQUIRE(title);
+    CHECK(title->text().isEmpty());
+    CHECK(title->placeholderText() == "Untitled");
+
+    // Picking a view in the tree picks it on the sheet, and shows its form.
+    tree = app.panel()->findChild<QTreeWidget*>(QStringLiteral("sb.drawings.side.tree"));
+    tree->setCurrentItem(tree->topLevelItem(0)->child(1));
+    settle();
+    const auto top = app.doc().drawings().sheets[0].findView(std::string_view("Top"))->id;
+    CHECK(app.canvas()->pickedView() == top);
+    auto* name = field<QLineEdit>(app, "name");
+    REQUIRE(name);
+    CHECK(name->text() == "Top");
+    name->setText(QStringLiteral("Plan"));
+    emit name->editingFinished();
+    settle();
+    CHECK(app.doc().drawings().sheets[0].findView(std::string_view("Plan")));
+    // Still picked, with its new name, after the change.
+    CHECK(app.canvas()->pickedView() == top);
+    CHECK(field<QLineEdit>(app, "name")->text() == "Plan");
+    auto* hidden = field<QCheckBox>(app, "hidden");
+    REQUIRE(hidden);
+    hidden->setChecked(false);
+    settle();
+    CHECK_FALSE(app.doc().drawings().sheets[0].findView(std::string_view("Plan"))->hidden);
+    // A projected view has its base view's scale: no choice of its own.
+    CHECK_FALSE(field<QComboBox>(app, "scale"));
+
+    // Moved by hand, it can go back to where it goes by itself.
+    CHECK_FALSE(field<QPushButton>(app, "place")->isEnabled());
+    app.host.documents().run(app.file(), "drawing.move_view",
+                             {{"view", std::string("Plan")}, {"at", sketch::Point2{150, 160}}});
+    settle();
+    auto* place = field<QPushButton>(app, "place");
+    REQUIRE(place->isEnabled());
+    place->click();
+    settle();
+    CHECK_FALSE(app.doc().drawings().sheets[0].findView(std::string_view("Plan"))->at);
+
+    // Clicking a view on the sheet picks it in the tree too.
+    const auto front = app.doc().drawings().sheets[0].findView(std::string_view("Front"))->id;
+    app.canvas()->pickView(front);
+    settle();
+    tree = app.panel()->findChild<QTreeWidget*>(QStringLiteral("sb.drawings.side.tree"));
+    REQUIRE(tree->currentItem());
+    CHECK(tree->currentItem()->text(0) == "Front");
+}
+
+TEST_CASE("your name, class and teacher go on your next sheets too", "[app][drawing]") {
+    App app;
+    app.trigger("sb.drawings.new_sheet_model");
+    for (const auto& [key, value] :
+         {std::pair{"drawn_by", "Ana Ruiz"}, {"class", "Engineering 1"}, {"teacher", "Mr. Lee"}}) {
+        auto* edit = field<QLineEdit>(app, key);
+        REQUIRE(edit);
+        edit->setText(QString::fromUtf8(value));
+        emit edit->editingFinished();
+        settle();
+    }
+    CHECK(app.doc().drawings().sheets[0].title.drawnBy == "Ana Ruiz");
+    app.trigger("sb.drawings.new_sheet");
+    const auto& next = app.doc().drawings().sheets.at(1).title;
+    CHECK(next.drawnBy == "Ana Ruiz");
+    CHECK(next.className == "Engineering 1");
+    CHECK(next.teacher == "Mr. Lee");
+    // Kept in the settings, for the next time SketchBillet starts.
+    CHECK(app.settings.value(QStringLiteral("plugins/sb.drawings/drawnBy")).toString() == "Ana Ruiz");
+}
+
+TEST_CASE("Print prints every sheet, a page each, at its real size", "[app][drawing]") {
+    App app;
+    app.trigger("sb.drawings.new_sheet_model");
+    app.trigger("sb.drawings.new_sheet");
+    run(app, "drawing.set_sheet",
+        {{"sheet", std::string("Sheet 2")}, {"paper", std::string("a4")}, {"portrait", true}});
+    const QString out = app.dir.filePath(QStringLiteral("printed.pdf"));
+    auto saved = plugins::printWindow();
+    int asked = 0;
+    plugins::printWindow() = [&](QPrinter& printer) {
+        ++asked;
+        // The printer starts on the first sheet's paper: Letter, landscape.
+        CHECK(std::abs(printer.pageLayout().fullRect(QPageLayout::Millimeter).width() - 279.4) < 0.1);
+        printer.setOutputFormat(QPrinter::PdfFormat);
+        printer.setOutputFileName(out);
+        return true;
+    };
+    // From File > Print drawing, which runs the Drawing tab's Print.
+    auto* print = app.shell->findChild<QAction*>(QStringLiteral("sb.shell.print_drawing"));
+    REQUIRE(print);
+    print->trigger();
+    settle();
+    plugins::printWindow() = saved;
+    CHECK(asked == 1);
+    std::ifstream in(out.toStdString(), std::ios::binary);
+    const std::string pdf((std::istreambuf_iterator<char>(in)), {});
+    REQUIRE(pdf.rfind("%PDF", 0) == 0);
+    // Two pages: Letter landscape (792 x 612 points), A4 portrait (595 x 842).
+    std::size_t pages = 0;
+    for (auto at = pdf.find("/Type /Page\n"); at != std::string::npos; at = pdf.find("/Type /Page\n", at + 1))
+        ++pages;
+    CHECK(pages == 2);
+    // (Qt writes them with six decimals.)
+    CHECK(pdf.find("/MediaBox [0 0 792.000000 612.000000]") != std::string::npos);
+    CHECK(pdf.find("/MediaBox [0 0 595.000000 842.000000]") != std::string::npos);
 }

@@ -366,6 +366,17 @@ void Shell::buildMenus() {
         tr("Write the part as STL or 3MF (for 3D printing) or STEP (for other CAD programs). An assembly "
            "writes as 3MF or STEP, with each part once and every component where it is."));
     export_->setToolTip(export_->statusTip());
+    // The drawing's sheets, on paper: the Drawing tab's Print (sb.drawings), if it's there.
+    auto* printDrawing = file->addAction(tr("Print &drawing..."), this, [this] {
+        if (auto* a = action("sb.drawings.print"); a && a->isEnabled()) a->trigger();
+    });
+    printDrawing->setObjectName(QStringLiteral("sb.shell.print_drawing"));
+    printDrawing->setStatusTip(tr("Print the design's drawing sheets, a page each, at their real size."));
+    connect(file, &QMenu::aboutToShow, this, [this, printDrawing] {
+        const auto* a = action("sb.drawings.print");
+        printDrawing->setVisible(a != nullptr);
+        printDrawing->setEnabled(a && a->isEnabled());
+    });
     auto* check = file->addAction(tr("Check for &Printing..."), this, [this] { checkForPrinting(); });
     check->setObjectName(QStringLiteral("sb.shell.check_print"));
     check->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+P")));
