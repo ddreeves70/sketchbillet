@@ -15,6 +15,8 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 #include "sb/model/Document.h"
 #include "sb/model/DrawingLayout.h"
 #include "sb/ui/UiRegistry.h"
@@ -245,6 +247,33 @@ void SheetSide::buildForm() {
             run("drawing.set_projection", {{"projection", projection->itemData(i).toString().toStdString()}});
         });
         layout->addRow(tr("Projection"), projection);
+
+        // Its sizes: parameter names, center marks, and the ones the student removed.
+        auto* names = static_cast<QCheckBox*>(field(new QCheckBox(tr("Parameter names"), form_), "names"));
+        names->setChecked(sheet->names);
+        names->setToolTip(tr("Show a parameter's name on a size that comes from it, like width = 80.00."));
+        connect(names, &QCheckBox::toggled, form_, [this, sheetName](bool on) {
+            run("drawing.set_sheet", {{"sheet", sheetName}, {"names", on}});
+        });
+        layout->addRow(tr("Sizes"), names);
+        auto* marks =
+            static_cast<QCheckBox*>(field(new QCheckBox(tr("On holes seen end-on"), form_), "marks"));
+        marks->setChecked(sheet->centerMarks);
+        connect(marks, &QCheckBox::toggled, form_, [this, sheetName](bool on) {
+            run("drawing.set_sheet", {{"sheet", sheetName}, {"center_marks", on}});
+        });
+        layout->addRow(tr("Center marks"), marks);
+        const auto removed = std::count_if(sheet->sizes.begin(), sheet->sizes.end(),
+                                           [](const model::SizeChange& c) { return c.removed; });
+        if (removed > 0) {
+            auto* back =
+                static_cast<QPushButton*>(field(new QPushButton(tr("Bring them back"), form_), "restore"));
+            back->setToolTip(tr("Put back the sizes you removed, and lay every size out again."));
+            connect(back, &QPushButton::clicked, form_, [this, sheetName] {
+                run("drawing.arrange_sizes", {{"sheet", sheetName}, {"removed", true}});
+            });
+            layout->addRow(removed == 1 ? tr("1 size removed") : tr("%1 sizes removed").arg(removed), back);
+        }
 
         // The title block: an empty line shows what it's filled in with.
         auto* title = new QGroupBox(tr("Title block"), form_);

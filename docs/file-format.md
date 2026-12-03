@@ -624,7 +624,13 @@ sheets the next time it saves.
       "views": [
         { "id": "5f0e...", "name": "Front", "side": "front", "at": [90.0, 70.0], "hidden": true, "smooth": false },
         { "id": "9a3c...", "name": "Top", "side": "top", "from": "5f0e...", "hidden": true, "smooth": false }
-      ]
+      ],
+      "sizes": [
+        { "key": "3e1f.../size_z", "removed": true },
+        { "key": "3e1f.../size_x", "out": -20.0 },
+        { "key": "77ab.../diameter", "bend": [45.0, 30.0] }
+      ],
+      "names": true
     }
   ]
 }
@@ -646,10 +652,17 @@ sheets the next time it saves.
 | `views[].scale` | A base view's own scale, like `"2:1"`. Left out, the sheet's. |
 | `views[].at` | Where its middle is on the sheet, `[x, y]` in mm from the sheet's bottom left corner. Left out, it's placed by itself. |
 | `views[].hidden`, `smooth` | Whether it shows hidden lines (dashed) and smooth edges. |
+| `sizes` | The sizes the student moved or removed (sizes are added by themselves each time the sheet is drawn, so only changes are saved). Left out when there are none. |
+| `sizes[].key` | Which size: `"<step id>/<number>"` (like a Box's `size_x`), `"<sketch id>/<dimension id>"`, or `"overall/x"` (`y`, `z`). A key whose step is gone is kept, and does nothing. |
+| `sizes[].removed` | `true` if it's taken off the sheet. |
+| `sizes[].out` | A length moved by hand: how far its dimension line is past its view's lines, in mm on the paper; plus above or right of the view, minus below or left. |
+| `sizes[].bend` | A diameter or radius moved by hand: where its leader bends, `[x, y]` in mm on the paper from its view's middle. |
+| `names` | `true` to show a parameter's name on a size that comes from it. Left out: `false`. |
+| `centerMarks` | `false` to leave out center marks. Left out: `true`. |
 
 A design is `file.damaged` if `drawings.json` isn't a list of sheets, a sheet or
-view is missing its id, name, paper or side, a scale or projection can't be
-read, two sheets (or two views on a sheet) share a name, or a view is made from
+view is missing its id, name, paper or side, a size has no key or an `out` or
+`bend` that isn't a number (or two), a scale or projection can't be read, two sheets (or two views on a sheet) share a name, or a view is made from
 a view that isn't before it on its sheet, or of a side that isn't next to it.
 
 ## Changing the format

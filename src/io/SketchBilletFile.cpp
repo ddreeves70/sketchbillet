@@ -1331,6 +1331,21 @@ json drawingsJson(const model::Drawings& drawings) {
         one["title"] = {{"title", t.title},     {"material", t.material}, {"drawn_by", t.drawnBy},
                         {"class", t.className}, {"teacher", t.teacher},   {"date", t.date}};
         one["views"] = std::move(views);
+        // The sizes the student moved or removed, and the sheet's size settings,
+        // only when they aren't as they start.
+        if (!sheet.sizes.empty()) {
+            json sizes = json::array();
+            for (const auto& c : sheet.sizes) {
+                json sj{{"key", c.key}};
+                if (c.removed) sj["removed"] = true;
+                if (c.out) sj["out"] = *c.out;
+                if (c.bend) sj["bend"] = json::array({c.bend->x, c.bend->y});
+                sizes.push_back(std::move(sj));
+            }
+            one["sizes"] = std::move(sizes);
+        }
+        if (sheet.names) one["names"] = true;
+        if (!sheet.centerMarks) one["centerMarks"] = false;
         sheets.push_back(std::move(one));
     }
     json out{{"sheets", sheets}};
@@ -1421,6 +1436,39 @@ std::optional<model::Drawings> drawingsFromJson(const json& j, std::string& why)
             v.smooth = vj.value("smooth", false);
             sheet.views.push_back(std::move(v));
         }
+        const json sizes = sj.value("sizes", json::array());
+        if (!sizes.is_array()) {
+            why = "sheet " + *name + " has sizes that aren't a list";
+            return std::nullopt;
+        }
+        for (const auto& cj : sizes) {
+            model::SizeChange c;
+            const auto key = text(cj, "key");
+            if (!key) {
+                why = "a size on sheet " + *name + " has no key";
+                return std::nullopt;
+            }
+            c.key = *key;
+            c.removed = cj.value("removed", false);
+            if (cj.contains("out")) {
+                if (!cj["out"].is_number()) {
+                    why = "size " + *key + " on sheet " + *name + " has an out that isn't a number";
+                    return std::nullopt;
+                }
+                c.out = cj["out"].get<double>();
+            }
+            if (cj.contains("bend")) {
+                const auto& b = cj["bend"];
+                if (!b.is_array() || b.size() != 2 || !b[0].is_number() || !b[1].is_number()) {
+                    why = "size " + *key + " on sheet " + *name + " has a bend that isn't two numbers";
+                    return std::nullopt;
+                }
+                c.bend = kernel::Point2{b[0].get<double>(), b[1].get<double>()};
+            }
+            sheet.sizes.push_back(std::move(c));
+        }
+        sheet.names = sj.value("names", false);
+        sheet.centerMarks = sj.value("centerMarks", true);
         out.sheets.push_back(std::move(sheet));
     }
     return out;

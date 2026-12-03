@@ -363,22 +363,51 @@ void registerDrawings(plugin::PluginContext& ctx) {
                  }});
     }
 
-    ctx.addAction({.id = "sb.drawings.delete_view",
-                   .text = "Delete View",
-                   .menu = "Drawing/Views",
-                   .shortcut = "Delete",
+    // Delete takes off the picked size, or the picked view.
+    const auto pickedSize = [&ctx]() -> std::string {
+        return panel() && shownSheet(ctx) ? panel()->canvas()->pickedSize() : std::string();
+    };
+    ctx.addAction(
+        {.id = "sb.drawings.delete_view",
+         .text = "Delete",
+         .menu = "Drawing/Views",
+         .shortcut = "Delete",
+         .toolbar = true,
+         .toolbarMode = kDrawingMode,
+         .icon = std::string(icons::drawings::delete_view_svg),
+         .tip = "Take the picked view off the sheet, with the views made from it; or the picked size.",
+         .run =
+             [&ctx, pickedSize] {
+                 const auto* s = shownSheet(ctx);
+                 const auto* doc = openDesign(ctx);
+                 if (const auto key = pickedSize(); s && doc && !key.empty()) {
+                     run(ctx, "drawing.remove_size",
+                         {{"sheet", s->name}, {"size", model::sizeName(*doc, key)}});
+                     return;
+                 }
+                 const auto* v = pickedView(ctx);
+                 if (s && v) run(ctx, "drawing.delete_view", {{"sheet", s->name}, {"view", v->name}});
+             },
+         .enabled = [&ctx, pickedSize] { return pickedView(ctx) != nullptr || !pickedSize().empty(); }});
+    ctx.addAction({.id = "sb.drawings.arrange_sizes",
+                   .text = "Arrange Sizes",
+                   .menu = "Drawing/Sizes",
                    .toolbar = true,
                    .toolbarMode = kDrawingMode,
-                   .icon = std::string(icons::drawings::delete_view_svg),
-                   .tip = "Take the picked view off the sheet, with the views made from it.",
+                   .icon = std::string(icons::drawings::arrange_sizes_svg),
+                   .tip = "Lay the sheet's sizes out again by themselves: the ones you moved go back.",
                    .run =
                        [&ctx] {
-                           const auto* s = shownSheet(ctx);
-                           const auto* v = pickedView(ctx);
-                           if (s && v)
-                               run(ctx, "drawing.delete_view", {{"sheet", s->name}, {"view", v->name}});
+                           if (const auto* s = shownSheet(ctx))
+                               run(ctx, "drawing.arrange_sizes", {{"sheet", s->name}});
                        },
-                   .enabled = [&ctx] { return pickedView(ctx) != nullptr; }});
+                   .enabled =
+                       [&ctx] {
+                           const auto* s = shownSheet(ctx);
+                           return s &&
+                                  std::any_of(s->sizes.begin(), s->sizes.end(),
+                                              [](const model::SizeChange& c) { return c.out || c.bend; });
+                       }});
 
     ctx.addAction({.id = "sb.drawings.export_pdf",
                    .text = "Export PDF...",

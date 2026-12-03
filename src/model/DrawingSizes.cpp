@@ -196,8 +196,17 @@ std::optional<ModelSize> round(const std::vector<Body>& bodies, std::string key,
     return std::nullopt;
 }
 
+// The parameter a formula is, if it's just a parameter's name.
+std::string parameterOf(const Document& doc, std::string formula) {
+    const auto first = formula.find_first_not_of(" \t");
+    if (first == std::string::npos) return {};
+    formula = formula.substr(first, formula.find_last_not_of(" \t") - first + 1);
+    return doc.parameters().find(formula) ? formula : std::string();
+}
+
 // A sketch's dimensions, in the design.
-void sketchSizes(const SketchFeature& sketch, const FeatureResult& result, std::vector<ModelSize>& out) {
+void sketchSizes(const Document& doc, const SketchFeature& sketch, const FeatureResult& result,
+                 std::vector<ModelSize>& out) {
     if (!result.sketch || !result.plane) return;
     const auto& axes = *result.plane;
     const Vec3 normal = unit(cross(axes.x, axes.y));
@@ -211,6 +220,7 @@ void sketchSizes(const SketchFeature& sketch, const FeatureResult& result, std::
         ModelSize s;
         s.key = sketch.id().toString() + "/" + c.id.toString();
         s.step = sketch.id();
+        s.parameter = parameterOf(doc, c.expression);
         s.lookAlong = normal;
         if (c.kind == sketch::ConstraintKind::Radius || c.kind == sketch::ConstraintKind::Diameter) {
             if (c.entities.empty()) continue;
@@ -280,8 +290,9 @@ std::vector<ModelSize> modelSizes(const Document& doc, const RebuildReport& repo
             if (!sketchesDone.insert(s).second) continue;
             const auto* sk = dynamic_cast<const SketchFeature*>(doc.find(s));
             const auto* sr = report.result(s);
-            if (sk && sr) sketchSizes(*sk, *sr, out);
+            if (sk && sr) sketchSizes(doc, *sk, *sr, out);
         }
+        const std::size_t before = out.size();
         const std::string me = shortId(f.id().toString());
         const std::string id = f.id().toString();
         switch (f.type()) {
@@ -390,8 +401,36 @@ std::vector<ModelSize> modelSizes(const Document& doc, const RebuildReport& repo
             default:
                 break;
         }
+        // Its numbers that are just a parameter (a Cylinder's radius is shown as a diameter: not that).
+        for (std::size_t k = before; k < out.size(); ++k) {
+            const std::string number = out[k].key.substr(out[k].key.find('/') + 1);
+            if (f.type() == FeatureType::Cylinder && number == "radius") continue;
+            out[k].parameter = parameterOf(doc, f.formula(number));
+        }
     }
     return out;
+}
+
+const std::vector<std::string>& numbersShown(FeatureType type) {
+    static const std::vector<std::string> none, box{"size_x", "size_y", "size_z"},
+        cylinder{"radius", "height"}, extrude{"distance"}, hole{"diameter"}, fillet{"radius"},
+        shell{"thickness"};
+    switch (type) {
+        case FeatureType::Box:
+            return box;
+        case FeatureType::Cylinder:
+            return cylinder;
+        case FeatureType::Extrude:
+            return extrude;
+        case FeatureType::Hole:
+            return hole;
+        case FeatureType::Fillet:
+            return fillet;
+        case FeatureType::Shell:
+            return shell;
+        default:
+            return none;
+    }
 }
 
 // ---- Putting sizes on views -------------------------------------------------------
@@ -564,6 +603,7 @@ std::vector<std::vector<Assigned>> assign(const std::vector<ModelSize>& model,
         a.key = s.key;
         a.step = s.step;
         a.kind = s.kind;
+        a.parameter = s.parameter;
         if (s.kind == SizeKind::Length) {
             a.value = s.value;
             a.across = lies(f, s.dir) == 1;
@@ -686,7 +726,7 @@ std::array<Point2, 4> textBox(const SheetText& t) {
 
 }  // namespace
 
-Layout layout(const std::vector<Assigned>& mine, const SizedView& view, double scale) {
+Layout layout(const std::vector<Assigned>& mine, const SizedView& view, double scale, bool marks) {
     Layout out;
     if (!view.lines) return out;
     const Point2 mid{(view.lo.x + view.hi.x) / 2, (view.lo.y + view.hi.y) / 2};
@@ -729,6 +769,7 @@ Layout layout(const std::vector<Assigned>& mine, const SizedView& view, double s
         if (std::abs(costLow - costHigh) <= kTiny)  // as near: away from the group's other views
             low = !view.neighbor[static_cast<std::size_t>(lowSide)] ||
                   view.neighbor[static_cast<std::size_t>(highSide)];
+        if (s.out) low = *s.out < 0;  // where the student put it
         l.side = low ? lowSide : highSide;
         l.nearA = low ? lowA : highA;
         l.nearB = low ? lowB : highB;
@@ -746,10 +787,13 @@ Layout layout(const std::vector<Assigned>& mine, const SizedView& view, double s
     std::stable_sort(order.begin(), order.end(), [&](std::size_t p, std::size_t q) {
         return lengths[p].b - lengths[p].a < lengths[q].b - lengths[q].a - kTiny;
     });
+    // (One the student moved stays where they put it, and others don't make room for it.)
     for (std::size_t n = 0; n < order.size(); ++n) {
         auto& l = lengths[order[n]];
+        if (l.size->out) continue;
         for (std::size_t m = 0; m < n; ++m) {
             const auto& o = lengths[order[m]];
+            if (o.size->out) continue;
             if (o.side == l.side && o.from < l.to + 2 && l.from < o.to + 2)
                 l.track = std::max(l.track, o.track + 1);
         }
@@ -758,10 +802,12 @@ Layout layout(const std::vector<Assigned>& mine, const SizedView& view, double s
         const auto& s = *l.size;
         DrawnSize d;
         d.key = s.key;
+        d.name = s.name;
         d.step = s.step;
         d.kind = s.kind;
         d.value = s.value;
-        const double out1 = kSizeGap + kSizeStep * l.track;
+        const double out1 =
+            s.out ? std::max(std::abs(*s.out), kExtGap + kExtPast) : kSizeGap + kSizeStep * l.track;
         const bool low = l.side == kBelow || l.side == kLeft;
         const double line = low ? (s.across ? lo.y : lo.x) - out1 : (s.across ? hi.y : hi.x) + out1;
         const double dirOut = low ? -1 : 1;
@@ -864,6 +910,7 @@ Layout layout(const std::vector<Assigned>& mine, const SizedView& view, double s
         const auto& s = *leader;
         DrawnSize d;
         d.key = s.key;
+        d.name = s.name;
         d.step = s.step;
         d.kind = s.kind;
         d.value = s.value;
@@ -894,6 +941,21 @@ Layout layout(const std::vector<Assigned>& mine, const SizedView& view, double s
         Point2 u{}, tip{}, bend{}, end{};
         std::optional<std::array<Point2, 4>> fallback;
         bool found = false;
+        if (s.bend) {
+            // Where the student put it: from the circle (or the arc's middle) toward it.
+            bend = *s.bend;
+            if (s.at) {
+                u = ways.front();
+            } else {
+                const double len = std::hypot(bend.x - c.x, bend.y - c.y);
+                u = len > kTiny ? Point2{(bend.x - c.x) / len, (bend.y - c.y) / len} : Point2{1, 0};
+            }
+            tip = {c.x + r * u.x, c.y + r * u.y};
+            // Its arrow points along the leader, at the arc.
+            const double len = std::hypot(bend.x - tip.x, bend.y - tip.y);
+            if (s.at && len > kTiny) u = {(bend.x - tip.x) / len, (bend.y - tip.y) / len};
+            found = true;
+        }
         // Where each way bends at first: where it first gets kLeaderOut past the lines.
         std::vector<double> first;
         for (const auto& w : ways) {
@@ -940,7 +1002,8 @@ Layout layout(const std::vector<Assigned>& mine, const SizedView& view, double s
                 end = {bend.x + (u.x >= 0 ? kShelf : -kShelf), bend.y};
             }
         }
-        const double way = u.x >= 0 ? 1 : -1;
+        const double way = s.bend ? (bend.x >= tip.x ? 1 : -1) : (u.x >= 0 ? 1 : -1);
+        if (s.bend) end = {bend.x + way * kShelf, bend.y};
         d.text.align = way > 0 ? TextAlign::Left : TextAlign::Right;
         d.text.at = {end.x + way * kTextGap, end.y - h / 2};
         d.lines.push_back(sizeLine(tip, bend));
@@ -953,18 +1016,19 @@ Layout layout(const std::vector<Assigned>& mine, const SizedView& view, double s
     // Center marks on the circles seen end-on: one cross each, the biggest circle's.
     std::vector<std::pair<Point2, double>> circles;
     for (const auto* list : {&view.lines->visible, &view.lines->hidden})
-        for (const auto& l : *list)
-            if (const auto* c = std::get_if<kernel::Circle2>(&l.curve)) {
-                auto it =
-                    std::find_if(circles.begin(), circles.end(), [&](const std::pair<Point2, double>& o) {
-                        return std::hypot(o.first.x - c->center.x, o.first.y - c->center.y) < 1e-4;
-                    });
-                if (it == circles.end()) {
-                    circles.push_back({c->center, c->radius});
-                } else {
-                    it->second = std::max(it->second, c->radius);
+        if (marks)
+            for (const auto& l : *list)
+                if (const auto* c = std::get_if<kernel::Circle2>(&l.curve)) {
+                    auto it =
+                        std::find_if(circles.begin(), circles.end(), [&](const std::pair<Point2, double>& o) {
+                            return std::hypot(o.first.x - c->center.x, o.first.y - c->center.y) < 1e-4;
+                        });
+                    if (it == circles.end()) {
+                        circles.push_back({c->center, c->radius});
+                    } else {
+                        it->second = std::max(it->second, c->radius);
+                    }
                 }
-            }
     for (const auto& [center, radius] : circles) {
         const Point2 c = paper(center);
         const double r = scale * radius + kMarkPast;

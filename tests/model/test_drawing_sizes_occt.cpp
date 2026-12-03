@@ -343,3 +343,126 @@ TEST_CASE("Text widths are Helvetica's", "[model][drawing]") {
     CHECK(textWidth("\xC3\x97", 0.718) == Approx(0.584));
     CHECK(textWidth("", 3.5) == 0);
 }
+
+TEST_CASE("Sizes are called by their step and number", "[model][drawing][occt]") {
+    Design d;
+    d.run("feature.add_sketch", {});
+    const auto sketch = d.last();
+    d.run("sketch.add_rectangle",
+          {{"sketch", sketch}, {"from", sketch::Point2{0, 0}}, {"to", sketch::Point2{40, 20}}});
+    d.constrain(sketch, "length", "Line1", 40);
+    d.run("feature.add_extrude", {{"sketch", sketch}, {"distance", 8.0}});
+    const auto extrude = d.last();
+    const auto& sk = static_cast<const SketchFeature&>(*d.doc.find(sketch));
+    const auto& length = sk.sketch().constraints.back();
+    REQUIRE(length.name == "Length1");
+
+    std::string why;
+    CHECK(sizeKey(d.doc, "Extrude1.distance", why) == extrude.toString() + "/distance");
+    CHECK(sizeKey(d.doc, "Sketch1.Length1", why) == sketch.toString() + "/" + length.id.toString());
+    CHECK(sizeKey(d.doc, "overall.z", why) == "overall/z");
+    CHECK(sizeName(d.doc, extrude.toString() + "/distance") == "Extrude1.distance");
+    CHECK(sizeName(d.doc, sketch.toString() + "/" + length.id.toString()) == "Sketch1.Length1");
+    CHECK(sizeName(d.doc, "overall/y") == "overall.y");
+
+    CHECK_FALSE(sizeKey(d.doc, "Extrude1.width", why));
+    CHECK(why == "Extrude1 has no size called width. Its sizes are: distance.");
+    CHECK_FALSE(sizeKey(d.doc, "Box9.size_x", why));
+    CHECK(why == "Plate has no step called Box9.");
+    CHECK_FALSE(sizeKey(d.doc, "overall.w", why));
+    CHECK_FALSE(sizeKey(d.doc, "width", why));
+
+    // Each drawn size has its name.
+    d.sheet();
+    const auto s = d.draw();
+    CHECK(view(s, "Front").sizes.at(0).name == "Extrude1.distance");
+}
+
+TEST_CASE("Sizes the student removed or moved stay that way", "[model][drawing][occt]") {
+    Design d;
+    d.run("feature.add_box", {{"size", kernel::Vec3{40, 20, 10}}});
+    const auto box = d.last();
+    d.sheet();
+    d.draw();
+
+    // Removed: its height goes, and no overall size takes its place.
+    d.run("drawing.remove_size", {{"size", std::string("Box1.size_z")}});
+    CHECK(d.doc.undoLabel() == "Remove Box1.size_z from Sheet 1");
+    auto s = d.draw();
+    CHECK(view(s, "Right").sizes.empty());
+    CHECK(d.doc.drawings().sheets[0].sizes ==
+          std::vector<SizeChange>{{box.toString() + "/size_z", true, std::nullopt, std::nullopt}});
+
+    // Moved: the width's dimension line 25 mm under the front, not 10.
+    d.run("drawing.move_size", {{"size", std::string("Box1.size_x")}, {"out", -25.0}});
+    s = d.draw();
+    const auto& front = view(s, "Front");
+    const auto& line = std::get<kernel::Line2>(front.sizes.at(0).lines.back().curve);
+    CHECK(line.start.y == Approx(front.at.y - front.size.y / 2 - 25));
+    // Above it, with plus.
+    d.run("drawing.move_size", {{"size", std::string("Box1.size_x")}, {"out", 15.0}});
+    s = d.draw();
+    const auto& above = std::get<kernel::Line2>(view(s, "Front").sizes.at(0).lines.back().curve);
+    CHECK(above.start.y == Approx(view(s, "Front").at.y + view(s, "Front").size.y / 2 + 15));
+
+    // The model changes: they stay as the student left them.
+    d.run("feature.set_value", {{"feature", box}, {"setting", std::string("size_z")}, {"value", 12.0}});
+    s = d.draw();
+    CHECK(view(s, "Right").sizes.empty());
+    CHECK(d.doc.drawings().sheets[0].findSize(box.toString() + "/size_x")->out == 15.0);
+
+    // Too near its view.
+    auto made = CommandRegistry::builtin().create(
+        "drawing.move_size", {{"size", std::string("Box1.size_x")}, {"out", 1.0}}, d.doc);
+    CHECK(d.doc.execute(std::move(made.command)).front().code == "drawing.move_size");
+
+    // Arrange Sizes puts the moved one back; with removed, the removed one too.
+    d.run("drawing.arrange_sizes", {});
+    CHECK(d.doc.drawings().sheets[0].sizes.size() == 1);
+    d.run("drawing.arrange_sizes", {{"removed", true}});
+    CHECK(d.doc.drawings().sheets[0].sizes.empty());
+    CHECK(texts(view(d.draw(), "Right")) == std::vector<std::string>{"12.00"});
+}
+
+TEST_CASE("A moved diameter's leader bends where the student put it", "[model][drawing][occt]") {
+    Design d;
+    d.run("feature.add_cylinder", {{"radius", 10.0}, {"height", 20.0}});
+    d.sheet();
+    d.run("drawing.move_size",
+          {{"size", std::string("Cylinder1.radius")}, {"bend", sketch::Point2{-40, 30}}});
+    const auto s = d.draw();
+    const auto& top = view(s, "Top");
+    REQUIRE(top.sizes.size() == 1);
+    const auto& size = top.sizes[0];
+    const auto& leader = std::get<kernel::Line2>(size.lines[0].curve);
+    CHECK(leader.end.x == Approx(top.at.x - 40));
+    CHECK(leader.end.y == Approx(top.at.y + 30));
+    // From the circle, toward the bend; its number to the left of it.
+    const double k = s.scale.factor();
+    CHECK(std::hypot(leader.start.x - top.at.x, leader.start.y - top.at.y) == Approx(10 * k));
+    CHECK(size.text.align == TextAlign::Right);
+    CHECK(size.text.at.x < leader.end.x);
+}
+
+TEST_CASE("A sheet can show parameter names, and leave out center marks", "[model][drawing][occt]") {
+    Design d;
+    d.run("parameter.set", {{"name", std::string("width")}, {"value", std::string("40 mm")}});
+    d.run("feature.add_box", {{"size", kernel::Vec3{40, 20, 10}}});
+    const auto box = d.last();
+    d.run("feature.set_value",
+          {{"feature", box}, {"setting", std::string("size_x")}, {"formula", std::string("width")}});
+    d.run("feature.add_cylinder", {{"base", kernel::Vec3{70, 10, 0}}, {"radius", 5.0}, {"height", 10.0}});
+    d.sheet();
+    auto s = d.draw();
+    CHECK(texts(view(s, "Front")).at(0) == "40.00");
+    CHECK_FALSE(view(s, "Top").centerLines.empty());
+
+    d.run("drawing.set_sheet", {{"names", true}, {"center_marks", false}});
+    s = d.draw();
+    CHECK(texts(view(s, "Front")).at(0) == "width = 40.00");
+    CHECK(view(s, "Top").centerLines.empty());
+    // The other sizes have no parameter: as they were.
+    for (const auto& v : s.views)
+        for (const auto& size : v.sizes)
+            if (size.name != "Box1.size_x") CHECK(size.text.text.find('=') == std::string::npos);
+}

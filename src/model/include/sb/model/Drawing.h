@@ -87,6 +87,27 @@ struct DrawingView {
     bool operator==(const DrawingView& other) const;
 };
 
+/// A size on a sheet the student moved or removed. Sizes are added by
+/// themselves each time a sheet is drawn (see drawSheet()); this keeps the
+/// student's changes to one, by its key, for as long as it's there.
+struct SizeChange {
+    /// Which size: its DrawnSize::key, like "<step id>/size_x".
+    std::string key;
+    bool removed = false;  ///< Taken off the sheet.
+    /// For a length: where its dimension line is, in mm on the paper past its
+    /// view's lines: plus above (or right of) them, minus below (or left of)
+    /// them. None to be laid out by itself.
+    std::optional<double> out;
+    /// For a diameter or radius: where its leader bends, in mm on the paper from
+    /// its view's middle. None to be laid out by itself.
+    std::optional<kernel::Point2> bend;
+
+    /// Compares two changes, for tests and undo.
+    /// @param other The other change.
+    /// @return True if every field is the same.
+    bool operator==(const SizeChange& other) const;
+};
+
 /// The box in a sheet's corner that says what the drawing is. A line left empty
 /// is filled in from the design when it's drawn (the title is the design's
 /// name, the material its body's); one with words in it shows them.
@@ -115,6 +136,16 @@ struct Sheet {
     std::optional<DrawingScale> scale;
     TitleBlock title;                ///< The title block.
     std::vector<DrawingView> views;  ///< Its views; a projected view after the view it's made from.
+    /// The sizes the student moved or removed, in the order they first did.
+    std::vector<SizeChange> sizes;
+    /// Shows a parameter's name on a size that comes from it, like "width = 80.00".
+    bool names = false;
+    bool centerMarks = true;  ///< Shows a center mark on each circle seen end-on.
+
+    /// Finds the change to a size.
+    /// @param key The size's key (DrawnSize::key).
+    /// @return Its change, or nullptr if it's as it was added.
+    const SizeChange* findSize(std::string_view key) const;
 
     /// Finds a view by id.
     /// @param view The view.

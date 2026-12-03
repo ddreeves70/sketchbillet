@@ -11,6 +11,7 @@ class QPrinter;
 
 #include <functional>
 #include <optional>
+#include <string>
 
 #include "sb/core/Id.h"
 #include "sb/model/DrawingLayout.h"
@@ -27,8 +28,11 @@ namespace sb::plugins {
 ///   to zoom, drag the paper to pan, double-click to fit; drag a view to move
 ///   it (`drawing.move_view`), and a view made from it comes along.
 /// - The **Drawing** toolbar tab, shown while the Drawing panel is: New Sheet,
-///   Base View and Projected View (one item per side), Delete View, and Export
-///   as PDF or DXF.
+///   Base View and Projected View (one item per side), Delete (the picked view,
+///   or the picked size), Arrange Sizes, and Export as PDF or DXF.
+/// - On the sheet, a size can be clicked to pick it, dragged to move it
+///   (`drawing.move_size`), deleted (`drawing.remove_size`), and double-clicked
+///   to open the step it comes from in the 3D view and Properties.
 /// - Model > Make > New drawing sheet, which adds a sheet and shows it.
 ///
 /// Every change runs a `drawing.*` command, so it can be undone.
@@ -70,9 +74,27 @@ public:
     /// @return Its id, or nil if none is picked.
     DrawingViewId pickedView() const { return picked_; }
 
-    /// Picks a view, as clicking it does.
+    /// Picks a view, as clicking it does (and un-picks any size).
     /// @param id The view, or nil to pick none.
     void pickView(const DrawingViewId& id);
+
+    /// Gives the size the student picked (clicked), for Delete.
+    /// @return Its key (model::DrawnSize::key), or empty if none is picked.
+    const std::string& pickedSize() const { return pickedSize_; }
+
+    /// Picks a size, as clicking it does (and un-picks any view).
+    /// @param key Its key (model::DrawnSize::key), or empty to pick none.
+    void pickSize(const std::string& key);
+
+    /// Finds the size under a point on the screen: near one of its lines or on its number.
+    /// @param screen A point in the canvas (pixels).
+    /// @return The size as it's drawn, or nullptr.
+    const model::DrawnSize* sizeAt(const QPointF& screen);
+
+    /// Opens the step a size comes from, as double-clicking it does: picks it,
+    /// and shows the 3D view and Properties, where its numbers change.
+    /// @param size The size.
+    void openStep(const model::DrawnSize& size);
 
     /// Says where a point on the sheet is on the screen.
     /// @param p A point on the sheet (mm from its bottom left corner).
@@ -108,17 +130,17 @@ protected:
     /// Zooms around the mouse.
     /// @param event The wheel turn.
     void wheelEvent(QWheelEvent* event) override;
-    /// Picks the view under the mouse and starts dragging it, or starts panning.
+    /// Picks the size or view under the mouse and starts dragging it, or starts panning.
     /// @param event The click.
     void mousePressEvent(QMouseEvent* event) override;
     /// Drags the view, or pans.
     /// @param event Where the mouse is.
     void mouseMoveEvent(QMouseEvent* event) override;
-    /// Puts the dragged view down (`drawing.move_view`).
+    /// Puts the dragged view down (`drawing.move_view`), or size (`drawing.move_size`).
     /// @param event Where the mouse let go.
     void mouseReleaseEvent(QMouseEvent* event) override;
-    /// Fits the sheet.
-    /// @param event Unused.
+    /// Opens a size's step (openStep()), or fits the sheet.
+    /// @param event Where it was double-clicked.
     void mouseDoubleClickEvent(QMouseEvent* event) override;
 
 private:
@@ -132,7 +154,11 @@ private:
     double zoom_ = 1;     // pixels per mm
     QPointF origin_{};    // where the sheet's top left corner is on the screen
     bool fitted_ = true;  // still fitted: refit when resized
-    enum class Drag { None, Pan, View } drag_ = Drag::None;
+    const model::DrawnView* viewOfSize(const std::string& key);
+    void moveSize();
+
+    std::string pickedSize_;
+    enum class Drag { None, Pan, View, Size } drag_ = Drag::None;
     QPointF pressAt_{}, lastAt_{};
     kernel::Point2 dragBy_{};  // how far the dragged view has moved (mm)
     bool moved_ = false;
