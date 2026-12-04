@@ -28,8 +28,9 @@ class Document;
 Sheet newSheet(const Document& doc, Projection projection, PaperSize paper, std::string date);
 
 /// Checks a design's drawings could be in it: names of their own, scales and
-/// sizes that make sense, and each projected view made from a view on its sheet
-/// before it, of a side next to that one.
+/// sizes that make sense, each projected view made from a view on its sheet
+/// before it, of a side next to that one, and each picked size on a view of its
+/// sheet, with as many edges as its kind measures.
 /// @param drawings The drawings.
 /// @return The first problem, or none.
 std::optional<Diagnostic> checkDrawings(const Drawings& drawings);

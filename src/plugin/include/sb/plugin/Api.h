@@ -227,8 +227,10 @@ class PluginContext;
 /// SheetText::angle, and model::textWidth(). Version 81 keeps the student's
 /// changes to them: SizeChange and Sheet::sizes, names and centerMarks,
 /// DrawnSize::name, model::sizeName() and sizeKey(), and SheetCanvas's
-/// pickedSize(), pickSize(), sizeAt() and openStep().
-inline constexpr int kPluginApiVersion = 81;
+/// pickedSize(), pickSize(), sizeAt() and openStep(). Version 82 adds the
+/// sizes the student picks: PickedSize, PickedKind, SizePick, Sheet::picked
+/// and DrawingSizeId, SizeKind::Aligned and Angle, and DrawnSize::gone.
+inline constexpr int kPluginApiVersion = 82;
 
 /// The function every plugin provides. SketchBillet calls it once, at start, to let the
 /// plugin add its commands and start listening to events.

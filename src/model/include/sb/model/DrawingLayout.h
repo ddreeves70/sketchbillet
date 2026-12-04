@@ -102,23 +102,34 @@ enum class SizeKind {
     Length,    ///< A distance along a line, across or up the paper.
     Diameter,  ///< A circle's diameter, written "Ø6.00".
     Radius,    ///< An arc's radius, written "R2.00".
+    Aligned,   ///< A distance along a slanted line, neither across nor up the paper.
+    Angle,     ///< An angle between two lines, written "30°", with an arc between them.
 };
 
 /// One size (dimension) on a view, as it's drawn: added by itself from the
-/// model's own numbers (see drawSheet()).
+/// model's own numbers, or picked by the student (see drawSheet()).
 struct DrawnSize {
     /// What it comes from, so it stays the same size when the model changes:
     /// "<step id>/<number>", like a Box's "<id>/size_x"; "<sketch id>/<dimension
-    /// id>" for a sketch's dimension; or "overall/x" (y or z) for an overall size.
+    /// id>" for a sketch's dimension; "overall/x" (y or z) for an overall size;
+    /// or "picked/<id>" for one the student picked (PickedSize::key()).
     std::string key;
-    /// What the student calls it (see sizeName()), like "Box1.size_x".
+    /// What the student calls it (see sizeName()), like "Box1.size_x" or "Size1".
     std::string name;
-    FeatureId step{};                  ///< The step or sketch it comes from; nil for an overall size.
+    FeatureId step{};  ///< The step or sketch it comes from; nil for an overall or picked size.
     SizeKind kind = SizeKind::Length;  ///< What it measures.
-    double value = 0;                  ///< What it measures on the model (mm): a length, diameter or radius.
-    std::vector<SheetLine> lines;      ///< Its extension lines and dimension line, or its leader (Pen::Size).
-    std::vector<SheetArrow> arrows;    ///< Its arrowheads.
-    SheetText text;                    ///< Its number, like "80.00", "Ø6.00" or "4× R2.00".
+    /// What it measures on the model: a length, diameter or radius (mm), or an
+    /// angle (radians).
+    double value = 0;
+    /// True for a picked size whose edges are gone from the model (a hole was
+    /// deleted): it's drawn red, where they last were, and DrawnSheet::issues
+    /// says so.
+    bool gone = false;
+    /// Its extension lines and dimension line (an arc, for an angle), or its
+    /// leader (Pen::Size).
+    std::vector<SheetLine> lines;
+    std::vector<SheetArrow> arrows;  ///< Its arrowheads.
+    SheetText text;                  ///< Its number, like "80.00", "Ø6.00" or "4× R2.00".
 };
 
 /// One view as it's drawn: where it is on the sheet, and its lines there.
@@ -137,7 +148,8 @@ struct DrawnView {
     std::vector<kernel::ViewLine> hidden;  ///< Its hidden lines, if it shows them.
     /// Its sizes, on the sheet, outside its lines: added by itself (see drawSheet()).
     std::vector<DrawnSize> sizes;
-    /// Its center marks: a cross on each circle seen end-on (Pen::Center).
+    /// Its center marks: a cross on each circle seen end-on; and its center
+    /// lines: one along each hole or cylinder seen side-on (Pen::Center).
     std::vector<SheetLine> centerLines;
 };
 
@@ -169,8 +181,8 @@ struct DrawnSheet {
 };
 
 /// Says what the student calls a size: "<step>.<number>", like "Box1.size_x"
-/// or "Hole1.diameter"; "<sketch>.<dimension>", like "Sketch1.Length1"; or
-/// "overall.x" (y or z).
+/// or "Hole1.diameter"; "<sketch>.<dimension>", like "Sketch1.Length1";
+/// "overall.x" (y or z); or a picked size's own name, like "Size1".
 /// @param doc The design.
 /// @param key The size's key (DrawnSize::key).
 /// @return Its name, or the key itself if its step is gone.
@@ -178,7 +190,7 @@ std::string sizeName(const Document& doc, const std::string& key);
 
 /// Finds the size a student means by its name (see sizeName()).
 /// @param doc The design.
-/// @param name Like "Box1.size_x", "Sketch1.Length1" or "overall.z".
+/// @param name Like "Box1.size_x", "Sketch1.Length1", "overall.z" or "Size1".
 /// @param why Set to what's wrong, in plain words, if there's no such size.
 /// @return Its key, or none.
 std::optional<std::string> sizeKey(const Document& doc, std::string_view name, std::string& why);
@@ -215,8 +227,13 @@ inline constexpr double kSizeTextHeight = 3.5;
 /// The student's changes (Sheet::sizes) are kept: a size they removed isn't
 /// drawn, and one they moved goes where they put it (the others are laid out
 /// as if it weren't there). With Sheet::names, a size whose number is a
-/// parameter shows its name: "width = 80.00". Without Sheet::centerMarks, there
-/// are no center marks.
+/// parameter shows its name: "width = 80.00". Each hole or cylinder seen
+/// side-on gets a center line along it; without Sheet::centerMarks, there are
+/// no center marks or center lines.
+///
+/// The sizes the student picked (Sheet::picked) are measured on the model and
+/// laid out with the others, on their own views. One whose edges are gone is
+/// drawn red where they last were (DrawnSize::gone).
 /// @code
 /// const auto drawn = drawSheet(doc, report, kernel, doc.drawings().sheets.front());
 /// for (const auto& v : drawn.views) std::printf("%s at %g, %g mm\n", v.name.c_str(), v.at.x, v.at.y);
@@ -228,8 +245,11 @@ inline constexpr double kSizeTextHeight = 3.5;
 /// @param sheet One of the design's sheets.
 /// @return The sheet as it's drawn, with a note "Sizes are in mm." (in the
 ///         design's unit) at the bottom left if it has sizes. Its issues have drawing.too_big (a warning)
-///         if the views don't fit even at the smallest scale, and
-///         drawing.view_failed if a view's lines couldn't be worked out.
+///         if the views don't fit even at the smallest scale,
+///         drawing.view_failed if a view's lines couldn't be worked out,
+///         drawing.size_gone (a warning) for a picked size whose edges are
+///         gone, and drawing.size_picked (a warning) for one that can't measure
+///         what it was picked for on its view (it isn't drawn).
 DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::IKernel& kernel,
                      const Sheet& sheet);
 

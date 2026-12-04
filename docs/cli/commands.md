@@ -93,6 +93,7 @@ volumes and sketch lengths in the design's unit. Positions and sizes are written
 | [`drawing.remove_size`](#drawingremove_size) | Takes a size off a sheet |
 | [`drawing.move_size`](#drawingmove_size) | Moves a size nearer to or further from its view |
 | [`drawing.arrange_sizes`](#drawingarrange_sizes) | Lays a sheet's sizes out again by themselves |
+| [`drawing.add_size`](#drawingadd_size) | Adds a size you pick, between edges of the part |
 
 Plugins can add more commands. [`sketchbillet_cli help`](help.md) lists every command
 SketchBillet has right now.
@@ -4172,7 +4173,8 @@ when the part changes, until
 [`drawing.arrange_sizes`](#drawingarrange_sizes) with `removed=true` brings it
 back. A size is called by its step and the number it shows: `Box1.size_x`,
 `Hole1.diameter`, `Sketch1.Length1` (a sketch's dimension), or `overall.x`
-for an overall size. [`open --sheets`](open.md#drawing-sheets) lists each
+for an overall size; a size you picked by its own name, like `Size1`, and
+removing it deletes it. [`open --sheets`](open.md#drawing-sheets) lists each
 sheet's sizes by name.
 
 | Setting | Kind | Needed | Meaning |
@@ -4201,15 +4203,17 @@ Moves a size on its sheet. A **length** moves nearer to or further from its
 view: `out` says how far its dimension line is past the view's lines, in mm on
 the paper, plus above (or right of) the view and minus below (or left of) it,
 at least 3 mm. A **diameter** or **radius** moves where its leader bends:
-`bend` is that point in mm from the view's middle. Leave both out to put it
-back where it goes by itself. In the desktop app, drag the size.
+`bend` is that point in mm from the view's middle. A size you picked
+[along a slanted line](#drawingadd_size) moves its dimension line through
+`bend`, and an angle's arc goes as far from its corner as `bend` is. Leave both
+out to put it back where it goes by itself. In the desktop app, drag the size.
 
 | Setting | Kind | Needed | Meaning |
 | --- | --- | --- | --- |
 | `sheet` | text | no | Which sheet, like `Sheet 2`. Default the first |
 | `size` | text | yes | Which size, like `Box1.size_x` |
 | `out` | number | no | For a length: how far past its view, like `-20` for 20 mm below it |
-| `bend` | two numbers | no | For a diameter or radius: where its leader bends, like `30,25` |
+| `bend` | two numbers | no | For the others: where a diameter's or radius's leader bends, or a point an aligned size's line or an angle's arc goes through, like `30,25` |
 
 <!-- cli-example -->
 ```console
@@ -4239,6 +4243,80 @@ Drawings, third-angle projection: Bracket views (4 views)
 wrote Bracket.sb
 ```
 
+## drawing.add_size
+
+Adds a size **you pick** to a view, for what the steps' own numbers don't
+say, like how far apart two holes made by two steps are. It measures the
+part's edges each time the sheet is drawn, so when the part changes it shows
+the new number. If an edge it measures is gone (you deleted the hole), it's
+drawn **red** where the edge was, and `run` and
+[`open --sheets`](open.md#drawing-sheets) warn about it: remove it, or pick it
+again.
+
+| `kind` | Edges | What it measures |
+| --- | --- | --- |
+| `horizontal` | one straight edge, or two edges | A length across the paper: one edge's, or between two. A round edge (a hole's) counts from its center |
+| `vertical` | the same | A length up the paper |
+| `aligned` | the same | A length along a slanted line: one straight edge's, or the shortest way between two (round edges' centers, a center and a line, or two parallel lines). It must lie flat to the view, to be its true length |
+| `diameter` | one round edge | A circle's or arc's diameter, written Ø. The view must look along the hole |
+| `radius` | one round edge | Its radius, written R |
+| `angle` | two straight edges | The angle between them, in degrees, with an arc. Both must lie flat to the view |
+
+The edges are numbered as
+[`open --edges`](open.md#a-bodys-edges-and-faces) lists them, on the body of
+the step you name. A picked size is called by its own name (`Size1`,
+`Size2`, ...), and moves like any other with
+[`drawing.move_size`](#drawingmove_size): `out` for a horizontal or vertical
+one, `bend` for the others (a point the dimension line goes through, or as far
+from an angle's corner as its arc). [`drawing.remove_size`](#drawingremove_size)
+deletes it. In the desktop app, picking sizes on a view comes next.
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `sheet` | text | no | Which sheet, like `Sheet 2`. Default the first |
+| `view` | text | yes | Which view it goes on, like `Front`. Not an Iso view |
+| `kind` | `horizontal`, `vertical`, `aligned`, `diameter`, `radius` or `angle` | yes | What it measures (see above) |
+| `body` | step name | yes | The step whose body the edges are on, like `Box1` |
+| `edges` | edge numbers | yes | One or two edges, like `9,1` |
+| `name` | text | no | Its name, without a dot. Default `Size1`, `Size2`, ... |
+
+The bracket's height was removed above. Seen from the right, its top front
+edge (9) and bottom front edge (1) are points one above the other, so a
+vertical size between them is the height again; a size along the end's
+diagonal, between the top front edge and the bottom back edge (4), is
+`aligned`:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Bracket.sb --save Bracket.sb drawing.add_size view=Right kind=vertical body=Box1 edges=9,1
+Bracket: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+Drawings, third-angle projection: Bracket views (4 views)
+wrote Bracket.sb
+```
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Bracket.sb --save Bracket.sb drawing.add_size view=Right kind=aligned body=Box1 edges=9,4 name=Diagonal
+Bracket: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+Drawings, third-angle projection: Bracket views (4 views)
+wrote Bracket.sb
+```
+
+Edges that can't measure what you asked for on that view give a warning, and
+the size isn't drawn until you remove it and pick again. A straight edge has
+no diameter:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Bracket.sb drawing.add_size view=Top kind=diameter body=Box1 edges=9
+Bracket: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+Drawings, third-angle projection: Bracket views (4 views)
+warning [drawing.size_picked]: Size2 on Bracket views can't be drawn: a diameter measures one round edge: a circle or an arc.
+```
+
 The bracket's drawing after all the examples above, listed with
 [`open --sheets`](open.md#drawing-sheets):
 
@@ -4252,9 +4330,11 @@ Drawings, third-angle projection:
     title block: Bracket, PLA, drawn by Ana Ruiz, class Engineering 1, teacher Mr. Lee, date 2026-11-30
     Front      front, at 110, 80 mm, 80 x 20 mm, 4 lines, 0 hidden
       size Box1.size_x:     40.00
-    Top        top, from Front, at 110, 130 mm (placed by itself), 80 x 40 mm, 4 lines, 0 hidden
+    Top        top, from Front, at 110, 133.73 mm (placed by itself), 80 x 40 mm, 4 lines, 0 hidden
       size Box1.size_y:     20.00
-    Right      right, from Front, at 190, 80 mm (placed by itself), 40 x 20 mm, 4 lines, 0 hidden
+    Right      right, from Front, at 197.5, 80 mm (placed by itself), 40 x 20 mm, 4 lines, 0 hidden
+      size Size1:           10.00 (picked, vertical)
+      size Diagonal:        22.36 (picked, aligned)
     Iso        iso, scale 1:2, at 360, 220 mm, 21.21 x 16.33 mm, 9 lines
     removed sizes: Box1.size_z
 ```

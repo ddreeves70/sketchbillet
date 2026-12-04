@@ -46,6 +46,20 @@ bool onText(const kernel::Point2& p, const model::SheetText& t) {
     return along >= x0 - 0.5 && along <= x0 + w + 0.5 && up >= -0.5 && up <= t.height + 0.5;
 }
 
+// A size's line as straight pieces: an angle's arc as short chords.
+std::vector<kernel::Line2> piecesOf(const kernel::Curve2& curve) {
+    if (const auto* l = std::get_if<kernel::Line2>(&curve)) return {*l};
+    std::vector<kernel::Line2> out;
+    if (const auto* a = std::get_if<kernel::Arc2>(&curve))
+        for (int i = 0; i < 16; ++i) {
+            const double t0 = a->startAngle + (a->endAngle - a->startAngle) * i / 16;
+            const double t1 = a->startAngle + (a->endAngle - a->startAngle) * (i + 1) / 16;
+            out.push_back({{a->center.x + a->radius * std::cos(t0), a->center.y + a->radius * std::sin(t0)},
+                           {a->center.x + a->radius * std::cos(t1), a->center.y + a->radius * std::sin(t1)}});
+        }
+    return out;
+}
+
 // Whether a size's dimension line runs across the paper (a length's), or up it.
 bool across(const model::DrawnSize& size) {
     const auto& l = std::get<kernel::Line2>(size.lines.back().curve);
@@ -135,7 +149,8 @@ const model::DrawnSize* SheetCanvas::sizeAt(const QPointF& screen) {
         for (const auto& size : v->sizes) {
             if (onText(at, size.text)) return &size;
             for (const auto& l : size.lines)
-                if (distance(at, std::get<kernel::Line2>(l.curve)) <= near) return &size;
+                for (const auto& piece : piecesOf(l.curve))
+                    if (distance(at, piece) <= near) return &size;
         }
     return nullptr;
 }
@@ -156,8 +171,11 @@ void SheetCanvas::openStep(const model::DrawnSize& size) {
     if (!step) {
         if (ui)
             ui->showMessage(
-                tr("This is the part's overall size: it comes from its shape. Change the steps "
-                   "that make it, and it follows."));
+                size.key.rfind("picked/", 0) == 0
+                    ? tr("You picked this size: it measures the part's edges. Change the steps "
+                         "that make them, and it follows.")
+                    : tr("This is the part's overall size: it comes from its shape. Change the steps "
+                         "that make it, and it follows."));
         return;
     }
     ctx_.selection().set(ctx_.documents().activeDesign(), {size.step});
@@ -238,10 +256,8 @@ void SheetCanvas::paintEvent(QPaintEvent*) {
             const auto to = [&](const kernel::Point2& q) { return toScreen({q.x + by.x, q.y + by.y}); };
             const QColor blue(0x2f, 0x80, 0xed);
             p.setPen(QPen(blue, std::max(1.5, 0.35 * zoom_)));
-            for (const auto& l : size.lines) {
-                const auto& line = std::get<kernel::Line2>(l.curve);
-                p.drawLine(to(line.start), to(line.end));
-            }
+            for (const auto& l : size.lines)
+                for (const auto& line : piecesOf(l.curve)) p.drawLine(to(line.start), to(line.end));
             // A box round its number.
             const auto& t = size.text;
             const double w = model::textWidth(t.text, t.height);
@@ -390,10 +406,18 @@ void SheetCanvas::moveSize() {
         double out = now >= middle ? now - (middle + half) : now - (middle - half);
         if (std::abs(out) < 3) out = now >= middle ? 3 : -3;
         args["out"] = out;
-    } else {
+    } else if (size->kind == model::SizeKind::Diameter || size->kind == model::SizeKind::Radius) {
         // Where its leader bends, from the view's middle.
         const auto& leader = std::get<kernel::Line2>(size->lines.front().curve);
         args["bend"] = sketch::Point2{leader.end.x + by.x - v->at.x, leader.end.y + by.y - v->at.y};
+    } else {
+        // A point its dimension line (or an angle's arc) goes through: its middle, moved.
+        const auto pieces = piecesOf(size->lines.back().curve);
+        const auto& mid = pieces[pieces.size() / 2 - (pieces.size() > 1 ? 1 : 0)];
+        const kernel::Point2 at =
+            pieces.size() > 1 ? mid.end
+                              : kernel::Point2{(mid.start.x + mid.end.x) / 2, (mid.start.y + mid.end.y) / 2};
+        args["bend"] = sketch::Point2{at.x + by.x - v->at.x, at.y + by.y - v->at.y};
     }
     auto& docs = ctx_.documents();
     const auto problems = docs.run(docs.activeDesign(), "drawing.move_size", args);

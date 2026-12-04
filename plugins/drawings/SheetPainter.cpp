@@ -42,10 +42,10 @@ void paintSheet(QPainter& p, const model::DrawnSheet& sheet, const SheetPlacemen
         }
         return path;
     };
-    const auto penFor = [&](model::Pen pen) {
+    const auto penFor = [&](model::Pen pen, const QColor& color = Qt::black) {
         const double width = model::penWidth(pen) * zoom;
         const double thick = printing ? width : std::max(1.0, width);
-        QPen out(Qt::black, thick, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        QPen out(color, thick, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
         if (pen == model::Pen::Hidden) {
             out.setCapStyle(Qt::FlatCap);
             out.setDashPattern({3 * zoom / thick, 1.5 * zoom / thick});  // 3 mm on, 1.5 mm off
@@ -64,7 +64,10 @@ void paintSheet(QPainter& p, const model::DrawnSheet& sheet, const SheetPlacemen
         for (const auto& l : v.visible) p.strokePath(pathOf(l.curve, shift), penFor(model::Pen::Visible));
         for (const auto& l : v.centerLines) p.strokePath(pathOf(l.curve, shift), penFor(model::Pen::Center));
         for (const auto& size : v.sizes) {
-            for (const auto& l : size.lines) p.strokePath(pathOf(l.curve, shift), penFor(model::Pen::Size));
+            // Red when what it measured is gone from the part.
+            const QColor color = size.gone ? QColor(Qt::red) : QColor(Qt::black);
+            for (const auto& l : size.lines)
+                p.strokePath(pathOf(l.curve, shift), penFor(model::Pen::Size, color));
             for (const auto& a : size.arrows) {
                 QPainterPath head;
                 const auto to = [&](const kernel::Point2& q) {
@@ -74,7 +77,7 @@ void paintSheet(QPainter& p, const model::DrawnSheet& sheet, const SheetPlacemen
                 head.lineTo(to(a.left));
                 head.lineTo(to(a.right));
                 head.closeSubpath();
-                p.fillPath(head, Qt::black);
+                p.fillPath(head, color);
             }
         }
     }
@@ -88,12 +91,17 @@ void paintSheet(QPainter& p, const model::DrawnSheet& sheet, const SheetPlacemen
     p.save();
     p.setFont(font);
     p.setPen(Qt::black);
-    std::vector<std::pair<const model::SheetText*, kernel::Point2>> texts;
-    for (const auto& t : sheet.texts) texts.push_back({&t, {}});
+    struct Text {
+        const model::SheetText* text;
+        kernel::Point2 shift;
+        bool red;
+    };
+    std::vector<Text> texts;
+    for (const auto& t : sheet.texts) texts.push_back({&t, {}, false});
     for (const auto& v : sheet.views)
         for (const auto& size : v.sizes)
-            texts.push_back({&size.text, v.id == moving ? movedBy : kernel::Point2{}});
-    for (const auto& [tp, shift] : texts) {
+            texts.push_back({&size.text, v.id == moving ? movedBy : kernel::Point2{}, size.gone});
+    for (const auto& [tp, shift, red] : texts) {
         const auto& t = *tp;
         const QString text = QString::fromStdString(t.text);
         const double k = t.height / 0.718 * zoom / 100;  // capital letters are 0.718 of the size
@@ -102,6 +110,7 @@ void paintSheet(QPainter& p, const model::DrawnSheet& sheet, const SheetPlacemen
                           : t.align == model::TextAlign::Right ? -wide
                                                                : 0;
         p.save();
+        if (red) p.setPen(Qt::red);
         p.translate(at({t.at.x + shift.x, t.at.y + shift.y}, tall));
         p.rotate(-t.angle * 180 / kPi);  // the device's y goes down
         p.translate(dx, 0);

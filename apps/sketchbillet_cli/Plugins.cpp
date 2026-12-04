@@ -764,6 +764,7 @@ int runCommand(int argc, char** argv) {
     }
     if (!assembly) printParameters(design);
     printDrawingsLine(design);
+    if (!assembly) printPickedSizeIssues(design, *report, *kernel);
     for (const auto& p : host.plugins()) {
         for (const auto& line : p.messages) std::printf("[%s] %s\n", p.manifest.id.c_str(), line.c_str());
     }

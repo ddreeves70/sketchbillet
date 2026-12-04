@@ -28,6 +28,8 @@ using Catch::Approx;
 
 namespace {
 
+constexpr double kPi = 3.14159265358979323846;
+
 struct Design {
     Document doc{DocKind::Part, "Plate"};
     std::unique_ptr<kernel::IKernel> kernel = kernel::makeOcctKernel();
@@ -257,8 +259,11 @@ TEST_CASE("Holes and fillets say how many there are", "[model][drawing][occt]") 
             CHECK(size.key == fillet.toString() + "/radius");
         }
     }
-    // Each hole has a center mark; the rounded corners (arcs) don't.
+    // Each hole has a center mark; the rounded corners (arcs) don't. From the
+    // front, each hole (seen side-on) has a center line along it; the rounded
+    // corners, a quarter of the way round, don't.
     CHECK(view(s, "Top").centerLines.size() == 4);
+    CHECK(view(s, "Front").centerLines.size() == 2);
 
     // No two numbers on the top overlap.
     const auto& sizes = view(s, "Top").sizes;
@@ -465,4 +470,270 @@ TEST_CASE("A sheet can show parameter names, and leave out center marks", "[mode
     for (const auto& v : s.views)
         for (const auto& size : v.sizes)
             if (size.name != "Box1.size_x") CHECK(size.text.text.find('=') == std::string::npos);
+}
+
+namespace {
+
+// A plate 80 x 50 x 10 mm with two holes, made by two steps: HoleA at 20, 15 and
+// HoleB at 60, 30 (x, y on its top), and a sheet at 1:1 with its Front, Top
+// and Right views.
+struct TwoHoles : Design {
+    FeatureId box, holeA, holeB;
+    TwoHoles() {
+        run("feature.add_box", {{"size", kernel::Vec3{80, 50, 10}}});
+        box = last();
+        run("feature.add_sketch", {{"body", box}, {"face", top(box)}});
+        run("sketch.add_point", {{"sketch", last()}, {"at", sketch::Point2{20, 15}}});
+        run("feature.add_hole", {{"sketch", last()}, {"name", std::string("HoleA")}});  // M3: 3.4 mm
+        holeA = last();
+        run("feature.add_sketch", {{"body", holeA}, {"face", top(holeA)}});
+        run("sketch.add_point", {{"sketch", last()}, {"at", sketch::Point2{60, 30}}});
+        run("feature.add_hole", {{"sketch", last()}, {"name", std::string("HoleB")}});
+        holeB = last();
+        sheet();
+        run("drawing.set_scale", {{"scale", std::string("1:1")}});
+    }
+    // Picks a size on a view, on HoleB's body (the finished one).
+    void pick(const char* viewName, const char* kind, std::vector<GeometryRef> edges) {
+        run("drawing.add_size", {{"view", std::string(viewName)},
+                                 {"kind", std::string(kind)},
+                                 {"body", holeB},
+                                 {"edges", std::move(edges)}});
+    }
+    GeometryRef circleA() { return edgeAt(holeB, {20, 15, 10}); }
+    GeometryRef circleB() { return edgeAt(holeB, {60, 30, 10}); }
+    GeometryRef frontTop() { return edgeAt(holeB, {40, 0, 10}); }
+    GeometryRef leftTop() { return edgeAt(holeB, {0, 25, 10}); }
+};
+
+const DrawnSize& size(const DrawnSheet& s, std::string_view name) {
+    for (const auto& v : s.views)
+        for (const auto& one : v.sizes)
+            if (one.name == name) return one;
+    FAIL("no size " << name);
+    return s.views.front().sizes.front();
+}
+
+bool has(const DrawnView& v, std::string_view name) {
+    return std::any_of(v.sizes.begin(), v.sizes.end(),
+                       [&](const DrawnSize& one) { return one.name == name; });
+}
+
+}  // namespace
+
+TEST_CASE("Sizes the student picks measure the model on their view", "[model][drawing][occt]") {
+    TwoHoles d;
+    d.pick("Top", "horizontal", {d.circleA(), d.circleB()});  // between the centers: 60 - 20
+    d.pick("Top", "vertical", {d.circleA(), d.circleB()});    // 30 - 15
+    d.pick("Top", "aligned", {d.circleA(), d.circleB()});     // straight between them
+    d.pick("Top", "diameter", {d.circleB()});
+    d.pick("Top", "radius", {d.circleA()});
+    d.pick("Top", "angle", {d.frontTop(), d.leftTop()});        // the plate's corner
+    d.pick("Top", "horizontal", {d.leftTop(), d.circleA()});    // from the left side to HoleA
+    d.pick("Top", "aligned", {d.frontTop()});                   // one edge: its length
+    d.pick("Front", "horizontal", {d.circleA(), d.circleB()});  // seen side-on: still their centers
+    const auto s = d.draw();
+    CHECK(s.issues.empty());
+
+    const auto& top = view(s, "Top");
+    for (const char* name : {"Size1", "Size2", "Size3", "Size4", "Size5", "Size6", "Size7", "Size8"})
+        CHECK(has(top, name));
+    CHECK(has(view(s, "Front"), "Size9"));
+    CHECK(size(s, "Size1").value == Approx(40));
+    CHECK(size(s, "Size1").kind == SizeKind::Length);
+    CHECK(size(s, "Size1").text.text == "40.00");
+    CHECK(size(s, "Size2").value == Approx(15));
+    CHECK(size(s, "Size3").value == Approx(std::sqrt(40.0 * 40 + 15 * 15)));
+    CHECK(size(s, "Size3").kind == SizeKind::Aligned);
+    CHECK(size(s, "Size3").text.text == "42.72");
+    CHECK(size(s, "Size4").text.text ==
+          "\xC3\x98"
+          "3.40");
+    CHECK(size(s, "Size4").kind == SizeKind::Diameter);
+    CHECK(size(s, "Size5").text.text == "R1.70");
+    CHECK(size(s, "Size6").kind == SizeKind::Angle);
+    CHECK(size(s, "Size6").value == Approx(kPi / 2));
+    CHECK(size(s, "Size6").text.text == "90\xC2\xB0");
+    CHECK(size(s, "Size7").value == Approx(20));
+    CHECK(size(s, "Size8").value == Approx(80));
+    CHECK(size(s, "Size9").value == Approx(40));
+    for (const auto& v : s.views)
+        for (const auto& one : v.sizes) {
+            CHECK_FALSE(one.gone);
+            if (one.key.rfind("picked/", 0) == 0) CHECK(one.step.isNil());
+        }
+
+    // The slanted one's dimension line runs beside the line between the centers,
+    // as long as it is at 1:1, 10 mm off it; its number reads along it.
+    const auto& aligned = size(s, "Size3");
+    const auto& dim = line(aligned.lines.at(2));
+    CHECK(std::hypot(dim.end.x - dim.start.x, dim.end.y - dim.start.y) == Approx(aligned.value));
+    CHECK(aligned.text.angle == Approx(std::atan2(15.0, 40.0)));
+    // The angle's dimension line is an arc between the plate's two edges, centered on its corner.
+    const auto& angle = size(s, "Size6");
+    const auto* arc = std::get_if<kernel::Arc2>(&angle.lines.back().curve);
+    REQUIRE(arc);
+    CHECK(arc->endAngle - arc->startAngle == Approx(kPi / 2));
+    CHECK(arc->center.x == Approx(top.at.x - 40));
+    CHECK(arc->center.y == Approx(top.at.y - 25));
+    CHECK(angle.arrows.size() == 2);
+
+    // Its name finds it, and it can be moved like the others.
+    std::string why;
+    CHECK(sizeKey(d.doc, "Size3", why) == d.doc.drawings().sheets[0].picked[2].key());
+    CHECK(sizeName(d.doc, d.doc.drawings().sheets[0].picked[2].key()) == "Size3");
+    d.run("drawing.move_size", {{"size", std::string("Size3")}, {"bend", sketch::Point2{0, 40}}});
+    const auto moved = d.draw();
+    const auto& far = line(size(moved, "Size3").lines.at(2));
+    // Through 0, 40 from the view's middle: further out than before.
+    const double offAt = [&] {
+        const kernel::Point2 u{40 / size(moved, "Size3").value, 15 / size(moved, "Size3").value};
+        const auto& v = view(moved, "Top");
+        return (v.at.x - far.start.x) * -u.y + (v.at.y + 40 - far.start.y) * u.x;
+    }();
+    CHECK(offAt == Approx(0).margin(1e-6));
+}
+
+TEST_CASE("A picked size follows the model, and turns red when its edge is gone", "[model][drawing][occt]") {
+    TwoHoles d;
+    d.pick("Top", "horizontal", {d.circleA(), d.circleB()});
+    d.pick("Top", "horizontal", {d.leftTop(), d.circleA()});
+    d.pick("Front", "horizontal", {d.edgeAt(d.holeB, {0, 0, 5}), d.edgeAt(d.holeB, {80, 0, 5})});
+
+    // The plate gets wider: the size across it follows, the others don't change.
+    d.run("feature.set_value",
+          {{"feature", d.box}, {"setting", std::string("size_x")}, {"formula", std::string("100 mm")}});
+    auto s = d.draw();
+    // (It no longer fits at 1:1, so there's a drawing.too_big too: only the sizes' own warnings count here.)
+    const auto sizeIssues = [](const DrawnSheet& sheet) {
+        Diagnostics out;
+        for (const auto& i : sheet.issues)
+            if (i.code.rfind("drawing.size", 0) == 0) out.push_back(i);
+        return out;
+    };
+    CHECK(sizeIssues(s).empty());
+    CHECK(size(s, "Size3").value == Approx(100));
+    CHECK(size(s, "Size1").value == Approx(40));
+    CHECK(size(s, "Size2").value == Approx(20));
+
+    // HoleB is deleted: the size to its center is drawn red, where it was, and
+    // says so; the one to HoleA, picked on HoleB's body too, is still there.
+    d.run("feature.delete", {{"feature", d.holeB}});
+    s = d.draw();
+    CHECK(size(s, "Size1").gone);
+    CHECK(size(s, "Size1").value == Approx(40));
+    CHECK_FALSE(size(s, "Size2").gone);
+    CHECK_FALSE(size(s, "Size3").gone);
+    const auto issues = sizeIssues(s);
+    REQUIRE(issues.size() == 1);
+    CHECK(issues[0].code == "drawing.size_gone");
+    CHECK(issues[0].severity == Severity::Warning);
+    CHECK(issues[0].message.find("Size1") != std::string::npos);
+}
+
+TEST_CASE("A size picked on edges that can't measure it isn't drawn, and says why",
+          "[model][drawing][occt]") {
+    TwoHoles d;
+    d.pick("Top", "diameter", {d.frontTop()});                                  // a straight edge
+    d.pick("Front", "diameter", {d.circleA()});                                 // a circle seen side-on
+    d.pick("Front", "aligned", {d.edgeAt(d.holeB, {80, 25, 0})});               // slants toward you (along y)
+    d.pick("Top", "angle", {d.frontTop(), d.edgeAt(d.holeB, {40, 50, 10})});    // parallel
+    d.pick("Top", "vertical", {d.circleA(), d.edgeAt(d.holeB, {40, 50, 10})});  // fine: 50 - 15
+    const auto s = d.draw();
+    std::vector<std::string> said;
+    for (const auto& i : s.issues) {
+        CHECK(i.code == "drawing.size_picked");
+        said.push_back(i.message.substr(0, i.message.find(' ')));
+    }
+    std::sort(said.begin(), said.end());
+    CHECK(said == std::vector<std::string>{"Size1", "Size2", "Size3", "Size4"});
+    CHECK(size(s, "Size5").value == Approx(35));
+    for (const char* gone : {"Size1", "Size2", "Size3", "Size4"})
+        for (const auto& v : s.views) CHECK_FALSE(has(v, gone));
+}
+
+TEST_CASE("Picked sizes are named, removed and deleted with their view", "[model][drawing][occt]") {
+    TwoHoles d;
+    d.pick("Top", "diameter", {d.circleA()});
+    d.run("drawing.add_size", {{"view", std::string("Front")},
+                               {"kind", std::string("horizontal")},
+                               {"body", d.holeB},
+                               {"edges", std::vector<GeometryRef>{d.circleA(), d.circleB()}},
+                               {"name", std::string("Gap")}});
+    d.pick("Top", "radius", {d.circleB()});
+    const auto& picked = d.doc.drawings().sheets[0].picked;
+    REQUIRE(picked.size() == 3);
+    CHECK(picked[0].name == "Size1");
+    CHECK(picked[1].name == "Gap");
+    CHECK(picked[2].name == "Size2");
+    CHECK_FALSE(picked[0].id.isNil());
+    CHECK(picked[0].kind == PickedKind::Diameter);
+    CHECK(picked[0].picks.at(0).body == d.holeB);
+
+    const auto refused = [&](std::string_view name, Args args, const char* code) {
+        auto made = CommandRegistry::builtin().create(name, args, d.doc);
+        REQUIRE(made.ok());
+        const auto issues = d.doc.execute(std::move(made.command));
+        REQUIRE_FALSE(issues.empty());
+        CHECK(issues.front().code == code);
+    };
+    // Not twice the same name, not a name with a dot, not on an Iso view, and as many edges as the kind
+    // needs.
+    const Args gap{{"view", std::string("Top")},
+                   {"kind", std::string("radius")},
+                   {"body", d.holeB},
+                   {"edges", std::vector<GeometryRef>{d.circleA()}},
+                   {"name", std::string("Gap")}};
+    refused("drawing.add_size", gap, "drawing.name");
+    auto dotted = gap;
+    dotted["name"] = std::string("Box1.size_x");
+    refused("drawing.add_size", dotted, "drawing.name");
+    auto two = gap;
+    two.erase("name");
+    two["edges"] = std::vector<GeometryRef>{d.circleA(), d.circleB()};
+    refused("drawing.add_size", two, "drawing.size_edges");
+    d.run("drawing.add_view", {{"side", std::string("iso")}});
+    auto iso = two;
+    iso["view"] = std::string("Iso");
+    refused("drawing.add_size", iso, "drawing.size_view");
+
+    // Removing one deletes it, and its move with it; undo brings it back.
+    d.run("drawing.move_size", {{"size", std::string("Gap")}, {"out", 20.0}});
+    d.run("drawing.remove_size", {{"size", std::string("Gap")}});
+    CHECK(d.doc.drawings().sheets[0].picked.size() == 2);
+    CHECK(d.doc.drawings().sheets[0].sizes.empty());
+    d.doc.undo();
+    CHECK(d.doc.drawings().sheets[0].picked.size() == 3);
+
+    // Deleting the Top view deletes the sizes on it (and the Right view, made from Front, stays).
+    d.run("drawing.delete_view", {{"view", std::string("Top")}});
+    REQUIRE(d.doc.drawings().sheets[0].picked.size() == 1);
+    CHECK(d.doc.drawings().sheets[0].picked[0].name == "Gap");
+}
+
+TEST_CASE("A hole seen side-on gets a center line along it", "[model][drawing][occt]") {
+    TwoHoles d;
+    auto s = d.draw();
+    // From the front, each hole is a center line straight up through its
+    // middle, 3 mm past the plate's top and bottom (1:1); from the right too.
+    const auto& front = view(s, "Front");
+    REQUIRE(front.centerLines.size() == 2);
+    std::vector<double> xs;
+    for (const auto& l : front.centerLines) {
+        const auto& c = line(l);
+        CHECK(l.pen == Pen::Center);
+        CHECK(c.start.x == Approx(c.end.x));
+        CHECK(std::abs(c.end.y - c.start.y) == Approx(16));
+        xs.push_back(c.start.x - (front.at.x - 40));
+    }
+    std::sort(xs.begin(), xs.end());
+    CHECK(xs[0] == Approx(20));
+    CHECK(xs[1] == Approx(60));
+    CHECK(view(s, "Right").centerLines.size() == 2);
+    // From the top they're seen end-on: center marks, two lines each.
+    CHECK(view(s, "Top").centerLines.size() == 4);
+
+    d.run("drawing.set_sheet", {{"center_marks", false}});
+    s = d.draw();
+    for (const auto& v : s.views) CHECK(v.centerLines.empty());
 }

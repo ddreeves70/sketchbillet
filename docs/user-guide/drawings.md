@@ -77,7 +77,8 @@ Sizes go outside the view, the smallest nearest, so their lines don't cross,
 and a note in the bottom left corner says their unit: **Sizes are in mm.**
 They're written with 2 decimals, in your design's unit (see
 [Units](README.md#units)). Each hole or round post seen end-on gets a **center
-mark**, a thin cross on its center.
+mark**, a thin cross on its center, and seen from the side, a **center line**
+along its middle: thin, with long and short dashes, a little past its ends.
 
 Sizes follow your model: change a number, and the drawing shows the new one.
 They're **measured**: changing the part changes them, but you change the part
@@ -97,7 +98,38 @@ with its steps, not on the drawing.
   when the sheet is picked.
 - **Parameter names** in the side column shows a size's parameter too, like
   `width = 80.00`, when its number is a [parameter](parameters.md).
-- **Center marks** in the side column turns the center marks off or on.
+- **Center marks** in the side column turns the center marks and center lines
+  off or on.
+
+### Add sizes of your own
+
+The sizes added by themselves are your steps' numbers. Sometimes a drawing
+needs one the steps don't say, like how far apart two holes are when each was
+made by its own step. Then add a size of your own, on the edges it measures:
+
+- **Horizontal** or **vertical**: a length across or up the paper, along one
+  edge, or between two. A hole's edge counts from its center, so picking two
+  holes gives the distance between their centers.
+- **Aligned**: a length along a slanted line, like straight from one hole's
+  center to another's (40 mm across and 15 mm up is 42.72 mm).
+- **Diameter** or **radius** of a hole or a round edge, on a view that looks
+  straight along it.
+- **Angle** between two straight edges, like 30°.
+
+For example, a plate with two holes, at 20, 15 mm and 60, 30 mm from its
+corner: a horizontal size between the holes says 40.00, a vertical one 15.00.
+
+Your sizes **follow the part**: make the plate wider, and a size across it
+shows the new width. If you delete what a size measures (a hole), the size
+turns **red**, where the hole was, and the drawing warns you: remove it, or add
+it again on the edges that are there now. A size can only be measured where it
+shows its true size, so an aligned size or an angle must lie flat to its view;
+if it doesn't, the drawing says so and leaves it off.
+
+They move, like the others, by dragging them, and Delete deletes them. For
+now, you add them with `sketchbillet_cli`, using
+[`drawing.add_size`](../cli/commands.md#drawingadd_size); picking them with
+the mouse on the sheet comes next.
 
 Each change can be undone with **Ctrl+Z**. With `sketchbillet_cli`, list the
 sizes by name with [`open --sheets`](../cli/open.md#drawing-sheets), and
@@ -157,7 +189,7 @@ Every change can be undone with **Ctrl+Z**.
 - With `sketchbillet_cli`, fill in the title block with
   [`drawing.set_title`](../cli/commands.md#drawingset_title).
 - A size you need isn't there, like how far apart two holes are? Give it a
-  dimension in the hole's sketch, and it's on the drawing too.
-- **Coming soon:** sizes you pick on the drawing yourself, center lines along
-  holes seen from the side, section views
-  that cut a part open, and drawings of assemblies with a parts list.
+  dimension in the hole's sketch, and it's on the drawing too; or
+  [add a size of your own](#add-sizes-of-your-own).
+- **Coming soon:** picking your own sizes with the mouse, section views that
+  cut a part open, and drawings of assemblies with a parts list.

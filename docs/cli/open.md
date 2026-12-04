@@ -449,10 +449,16 @@ in from the design, `-` if there's nothing to fill it with), and each view:
   [`drawing.remove_size`](commands.md#drawingremove_size) and
   [`drawing.move_size`](commands.md#drawingmove_size)), in the design's unit:
   `dia 3.40` is a diameter (Ø3.40 on the sheet), `2x` says there are 2 holes
-  that size, and `(moved)` that you moved it.
+  that size, `30 deg` is an angle (30° on the sheet), and `(moved)` that you
+  moved it. A size you picked with
+  [`drawing.add_size`](commands.md#drawingadd_size) is called by its own name
+  and says what it measures, like `(picked, horizontal)`; `(red: its edges are
+  gone)` means the part no longer has the edges it measured.
 
 After the views, a sheet lists the sizes you removed, and says if its sizes
-show parameter names or it has no center marks.
+show parameter names or it has no center marks. Last come its warnings, like a
+picked size that can't be drawn on its view (`drawing.size_picked`) or whose
+edges are gone (`drawing.size_gone`).
 
 A scale picked by itself is the largest of 5:1, 2:1, 1:1, 1:2, 1:5, 1:10, 1:20,
 1:50 and 1:100 at which the views placed by themselves fit inside the sheet's
@@ -500,9 +506,11 @@ its real size: a Letter sheet is a Letter page. Its lines are lines, not a
 picture, so it prints sharp and measures true; print it at **100%** (or
 "actual size"), not "fit to page". Visible lines are 0.5 mm wide, hidden lines
 0.25 mm and dashed. A name ending in `.dxf` writes one sheet for other CAD
-programs: its lines on layers `VISIBLE`, `HIDDEN`, `CENTER` (center marks),
-`SIZES` (each size's lines, arrowheads and number), `BORDER` and `TEXT`, in mm,
-with lines, arcs and circles kept exact.
+programs: its lines on layers `VISIBLE`, `HIDDEN`, `CENTER` (center marks and
+center lines), `SIZES` (each size's lines, arrowheads and number; a size whose
+edges are gone is red, color 1, on the same layer), `BORDER` and `TEXT`, in mm,
+with lines, arcs and circles kept exact. In a PDF, too, a size whose edges are
+gone is red.
 
 <!-- cli-example -->
 ```console

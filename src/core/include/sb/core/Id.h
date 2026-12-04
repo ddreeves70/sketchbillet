@@ -141,6 +141,8 @@ struct SheetTag {};
 struct DrawingViewTag {};
 /// Tag for sb::ExplodeStepId.
 struct ExplodeStepTag {};
+/// Tag for sb::DrawingSizeId.
+struct DrawingSizeTag {};
 
 /// Identifies a document (a part or an assembly).
 using DocId = Id<DocTag>;
@@ -172,6 +174,8 @@ using ExplodeStepId = Id<ExplodeStepTag>;
 using SheetId = Id<SheetTag>;
 /// Identifies one view on a drawing sheet.
 using DrawingViewId = Id<DrawingViewTag>;
+/// Identifies one size the student picked on a drawing sheet.
+using DrawingSizeId = Id<DrawingSizeTag>;
 
 }  // namespace sb
 

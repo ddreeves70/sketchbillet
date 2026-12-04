@@ -138,6 +138,28 @@ TEST_CASE("sizes and center marks have their own pens and layers", "[io][drawing
           std::string::npos);
 }
 
+TEST_CASE("a size whose edges are gone is red, and an angle's arc is an arc", "[io][drawing]") {
+    auto s = sheet();
+    model::DrawnSize size;
+    size.kind = model::SizeKind::Angle;
+    size.gone = true;
+    size.lines.push_back({kernel::Arc2{{30, 40}, 20, 0, std::acos(0.0)}, Pen::Size});
+    size.text = {{45, 55}, 3.5, "90\xC2\xB0", model::TextAlign::Center, 0};
+    s.views.front().sizes.push_back(size);
+
+    // The PDF draws it red, then black again; the degree sign is Windows-1252's 0xB0 (octal 260).
+    const std::string pdf = io::pdfBytes({s}, "Bracket");
+    const auto red = pdf.find("1 0 0 RG 1 0 0 rg\n");
+    REQUIRE(red != std::string::npos);
+    CHECK(pdf.find("(90\\260) Tj", red) < pdf.find("0 G 0 g\n", red));
+    // The DXF: on its layer, red over the layer's color (62 1), the arc from 0 to 90 degrees.
+    const std::string dxf = io::dxfBytes(s);
+    CHECK(dxf.find("0\nARC\n8\nSIZES\n62\n1\n10\n30\n20\n40\n30\n0\n40\n20\n50\n0\n51\n90\n") !=
+          std::string::npos);
+    CHECK(dxf.find("0\nTEXT\n8\nSIZES\n62\n1\n") != std::string::npos);
+    CHECK(count(dxf, "\n62\n1\n10\n") == 2);  // its arc and its number, nothing else
+}
+
 TEST_CASE("a view by itself goes into a DXF at 1:1", "[io][drawing]") {
     model::DrawnView v;
     v.at = {30, 20};

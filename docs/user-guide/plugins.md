@@ -23,6 +23,7 @@ loaded   sb.modeling 0.1.0  Modeling (built in)
            command document.set_units
            command drawing.add_projected_view
            command drawing.add_sheet
+           command drawing.add_size
            command drawing.add_view
            command drawing.arrange_sizes
            command drawing.delete_sheet

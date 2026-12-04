@@ -526,3 +526,70 @@ TEST_CASE("a size is picked, dragged, deleted and brought back, and opens its st
     settle();
     CHECK(app.host.selection().features() == std::vector<FeatureId>{app.doc().featureAt(0).id()});
 }
+
+TEST_CASE("a picked angle and slanted size can be picked and dragged on the sheet", "[app][drawing]") {
+    App app;
+    app.trigger("sb.drawings.new_sheet_model");
+    // The plate's top edges along its front and its left side, by name.
+    const auto box = app.doc().featureAt(0).id();
+    const auto* report = app.host.documents().lastRebuild(app.file());
+    REQUIRE(report);
+    const auto& names = *report->result(box)->names;
+    const auto edgeAt = [&](double x, double y, double z) {
+        for (std::size_t i = 0; i < names.elements.edges.size(); ++i) {
+            const auto& c = names.elements.edges[i].center;
+            if (std::abs(c.x - x) < 1e-9 && std::abs(c.y - y) < 1e-9 && std::abs(c.z - z) < 1e-9)
+                return model::referTo(names, kernel::TopoKind::Edge, static_cast<int>(i));
+        }
+        FAIL("no edge there");
+        return model::GeometryRef{};
+    };
+    const auto front = edgeAt(30, 0, 4), left = edgeAt(0, 15, 4);
+    run(app, "drawing.add_size",
+        {{"view", std::string("Top")},
+         {"kind", std::string("angle")},
+         {"body", box},
+         {"edges", std::vector<model::GeometryRef>{front, left}}});
+    run(app, "drawing.add_size",
+        {{"view", std::string("Top")},
+         {"kind", std::string("aligned")},
+         {"body", box},
+         {"edges", std::vector<model::GeometryRef>{front}}});
+    auto* c = app.canvas();
+    const auto find = [&](const char* name) {
+        for (const auto& s : app.drawnView("Top").sizes)
+            if (s.name == name) return s;
+        FAIL("no size " << name);
+        return model::DrawnSize{};
+    };
+    const auto angle = find("Size1");
+    CHECK(angle.text.text == "90\xC2\xB0");
+
+    // Clicking on its arc picks it.
+    const auto& arc = std::get<kernel::Arc2>(angle.lines.back().curve);
+    const double m = (arc.startAngle + arc.endAngle) / 2;
+    const QPointF onArc =
+        c->toScreen({arc.center.x + arc.radius * std::cos(m), arc.center.y + arc.radius * std::sin(m)});
+    app.drag(onArc, {0, 0});
+    CHECK(c->pickedSize() == angle.key);
+
+    // Dragging it out makes its arc bigger.
+    app.drag(onArc, {20, -20});
+    CHECK(app.doc().undoLabel() == "Move Size1");
+    const auto* change = app.doc().drawings().sheets[0].findSize(angle.key);
+    REQUIRE(change);
+    REQUIRE(change->bend);
+    const auto bigger = std::get<kernel::Arc2>(find("Size1").lines.back().curve);
+    CHECK(bigger.radius > arc.radius + 1);
+
+    // The slanted one (here, along the front edge) moves too, and Delete deletes it.
+    const auto aligned = find("Size2");
+    CHECK(aligned.value == 60);
+    const QPointF text = c->toScreen({aligned.text.at.x, aligned.text.at.y + aligned.text.height / 2});
+    app.drag(text, {0, 30});
+    CHECK(app.doc().undoLabel() == "Move Size2");
+    app.drag(c->toScreen({find("Size2").text.at.x, find("Size2").text.at.y + 1.75}), {0, 0});
+    REQUIRE(c->pickedSize() == aligned.key);
+    app.trigger("sb.drawings.delete_view");
+    CHECK(app.doc().drawings().sheets[0].picked.size() == 1);
+}
