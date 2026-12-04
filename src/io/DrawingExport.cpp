@@ -171,17 +171,17 @@ std::string pageContent(const model::DrawnSheet& sheet) {
     for (const auto& v : sheet.views)
         for (const auto& l : v.centerLines) pdfCurve(s, l.curve);
     pdfPen(s, model::Pen::Size);
-    for (const auto& v : sheet.views)
-        for (const auto& size : v.sizes)
-            for (const auto& l : size.lines) pdfCurve(s, l.curve);
     const auto pt = [](const kernel::Point2& p) { return num(p.x) + " " + num(p.y); };
     for (const auto& v : sheet.views)
-        for (const auto& size : v.sizes)
+        for (const auto& size : v.sizes) {
+            if (size.gone) s += "1 0 0 RG 1 0 0 rg\n";  // red: what it measured is gone
+            for (const auto& l : size.lines) pdfCurve(s, l.curve);
             for (const auto& a : size.arrows)
                 s += pt(a.tip) + " m " + pt(a.left) + " l " + pt(a.right) + " l h f\n";
+            pdfText(s, size.text);
+            if (size.gone) s += "0 G 0 g\n";
+        }
     for (const auto& t : sheet.texts) pdfText(s, t);
-    for (const auto& v : sheet.views)
-        for (const auto& size : v.sizes) pdfText(s, size.text);
     return s + "Q\n";
 }
 
@@ -189,6 +189,9 @@ std::string pageContent(const model::DrawnSheet& sheet) {
 
 class Dxf {
 public:
+    /// What follows is drawn red (color 1) over its layer's color, or in its layer's color again.
+    void red(bool on) { red_ = on; }
+
     void pair(int code, const std::string& value) { out_ += std::to_string(code) + "\n" + value + "\n"; }
     void pair(int code, double value) { pair(code, num(value)); }
     void point(int code, double x, double y) {
@@ -201,19 +204,19 @@ public:
         const auto deg = [](double a) { return a * 180 / kPi; };
         if (const auto* l = std::get_if<kernel::Line2>(&c)) {
             pair(0, "LINE");
-            pair(8, layer);
+            onLayer(layer);
             point(10, l->start.x, l->start.y);
             point(11, l->end.x, l->end.y);
         } else if (const auto* a = std::get_if<kernel::Arc2>(&c)) {
             pair(0, "ARC");
-            pair(8, layer);
+            onLayer(layer);
             point(10, a->center.x, a->center.y);
             pair(40, a->radius);
             pair(50, deg(std::fmod(a->startAngle, 2 * kPi)));
             pair(51, deg(std::fmod(a->endAngle, 2 * kPi)));
         } else if (const auto* ci = std::get_if<kernel::Circle2>(&c)) {
             pair(0, "CIRCLE");
-            pair(8, layer);
+            onLayer(layer);
             point(10, ci->center.x, ci->center.y);
             pair(40, ci->radius);
         } else {
@@ -222,23 +225,23 @@ public:
                 p.size() > 2 && std::hypot(p.front().x - p.back().x, p.front().y - p.back().y) < 1e-9;
             if (closed) p.pop_back();
             pair(0, "POLYLINE");
-            pair(8, layer);
+            onLayer(layer);
             pair(66, "1");
             point(10, 0, 0);
             pair(70, closed ? "1" : "0");
             for (const auto& q : p) {
                 pair(0, "VERTEX");
-                pair(8, layer);
+                onLayer(layer);
                 point(10, q.x, q.y);
             }
             pair(0, "SEQEND");
-            pair(8, layer);
+            onLayer(layer);
         }
     }
 
     void text(const model::SheetText& t, const std::string& layer = "TEXT") {
         pair(0, "TEXT");
-        pair(8, layer);
+        onLayer(layer);
         point(10, t.at.x, t.at.y);
         pair(40, t.height);
         pair(1, windows1252(t.text));
@@ -308,7 +311,7 @@ public:
     // A filled arrowhead.
     void arrow(const model::SheetArrow& a) {
         pair(0, "SOLID");
-        pair(8, "SIZES");
+        onLayer("SIZES");
         point(10, a.tip.x, a.tip.y);
         point(11, a.left.x, a.left.y);
         point(12, a.right.x, a.right.y);
@@ -322,6 +325,13 @@ public:
     }
 
 private:
+    // An entity's layer, and red over its color when red() says so.
+    void onLayer(const std::string& layer) {
+        pair(8, layer);
+        if (red_) pair(62, "1");
+    }
+
+    bool red_ = false;
     void lineType(const std::string& name, const std::string& description,
                   const std::vector<double>& dashes) {
         double total = 0;
@@ -417,9 +427,11 @@ std::string dxfBytes(const model::DrawnSheet& sheet) {
         for (const auto& l : v.hidden) dxf.curve(l.curve, "HIDDEN");
         for (const auto& l : v.centerLines) dxf.curve(l.curve, "CENTER");
         for (const auto& size : v.sizes) {
+            dxf.red(size.gone);  // what it measured is gone
             for (const auto& l : size.lines) dxf.curve(l.curve, "SIZES");
             for (const auto& a : size.arrows) dxf.arrow(a);
             dxf.text(size.text, "SIZES");
+            dxf.red(false);
         }
     }
     for (const auto& t : sheet.texts) dxf.text(t);

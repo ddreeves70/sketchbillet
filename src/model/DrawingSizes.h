@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "sb/core/Diagnostic.h"
 #include "sb/core/Id.h"
 #include "sb/core/Units.h"
 #include "sb/kernel/Projection.h"
@@ -71,12 +72,22 @@ const std::vector<std::string>& numbersShown(FeatureType type);
 std::vector<ModelSize> modelSizes(const Document& doc, const RebuildReport& report,
                                   const std::vector<FeatureId>& bodies);
 
+// A hole's or cylinder's axis, for its center line: from one end to the other.
+struct Axis3 {
+    kernel::Point3 from{}, to{};
+};
+
+// The axes of the bodies' holes and cylinders: each round face that goes all
+// the way round (not a fillet's), or round faces that do together.
+std::vector<Axis3> axesOf(const RebuildReport& report, const std::vector<FeatureId>& bodies);
+
 // A view, for its sizes: which way it looks, and its lines at 1:1.
 struct SizedView {
     kernel::ViewDirection direction{};
     const kernel::ProjectedView* lines = nullptr;
-    kernel::Point2 lo{}, hi{};  // the box round its lines (mm, 1:1)
-    bool usable = false;        // can have sizes: not an Iso view, and has lines
+    const std::vector<Axis3>* axes = nullptr;  // for center lines along those seen side-on
+    kernel::Point2 lo{}, hi{};                 // the box round its lines (mm, 1:1)
+    bool usable = false;                       // can have sizes: not an Iso view, and has lines
     // Another view of its group is on that side of it: left, right, below, above.
     std::array<bool, 4> neighbor{};
 };
@@ -98,6 +109,10 @@ struct Assigned {
     kernel::Point2 center{};
     double radius = 0;
     std::optional<double> at;
+    // An Aligned: its ends. An Angle: the far ends of its two lines, with its
+    // corner (where they meet) at `center`.
+    kernel::Point2 from{}, to{};
+    bool gone = false;      // as DrawnSize::gone
     std::string parameter;  // as ModelSize::parameter
     // Where the student moved it (see SizeChange), and the name it's called by.
     std::optional<double> out;
@@ -110,6 +125,18 @@ struct Assigned {
 std::vector<std::vector<Assigned>> assign(const std::vector<ModelSize>& model,
                                           const std::vector<SizedView>& views, LengthUnit unit);
 
+// A size the student picked, measured on its view at 1:1: the size, or why it
+// can't be drawn there. `bodies` are the sheet's shapes' bodies, in order; a
+// size whose edges are gone is measured where they last were, with `gone` set
+// and an issue that says so.
+struct Picked {
+    std::optional<Assigned> size;
+    std::optional<Diagnostic> issue;
+};
+Picked measurePicked(const Document& doc, const RebuildReport& report, const std::vector<FeatureId>& bodies,
+                     const PickedSize& picked, const SizedView& view, const std::string& sheetName,
+                     const std::string& viewName, LengthUnit unit);
+
 // A view's sizes laid out round it at a scale, on the paper, with its middle
 // at 0, 0; and how far they reach past its lines on each side (left, right,
 // below, above; mm on the paper, 0 where there are none).
@@ -119,7 +146,8 @@ struct Layout {
     std::array<double, 4> margin{};
 };
 
-// `marks` adds center marks on the circles seen end-on.
+// `marks` adds center marks on the circles seen end-on, and center lines
+// along the view's axes seen side-on.
 Layout layout(const std::vector<Assigned>& mine, const SizedView& view, double scale, bool marks = true);
 
 }  // namespace sb::model::sizes

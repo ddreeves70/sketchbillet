@@ -76,6 +76,17 @@ void printDrawingsLine(const model::Document& doc) {
     std::printf("Drawings, %s-angle projection: %s\n", model::projectionName(*d.projection), sheets.c_str());
 }
 
+void printPickedSizeIssues(const model::Document& doc, const model::RebuildReport& report,
+                           kernel::IKernel& kernel) {
+    for (const auto& s : doc.drawings().sheets) {
+        if (s.picked.empty()) continue;
+        Diagnostics issues;
+        for (const auto& d : model::drawSheet(doc, report, kernel, s).issues)
+            if (d.code == "drawing.size_gone" || d.code == "drawing.size_picked") issues.push_back(d);
+        printIssues(issues);
+    }
+}
+
 void printSheets(const model::Document& doc, const model::RebuildReport& report, kernel::IKernel& kernel) {
     const auto& d = doc.drawings();
     if (d.empty()) {
@@ -108,17 +119,24 @@ void printSheets(const model::Document& doc, const model::RebuildReport& report,
             if (v.smooth) how += ", smooth edges";
             std::printf("    %-10s %s\n", v.name.c_str(), how.c_str());
             // Each size, by its name, with its text in plain letters so every
-            // terminal shows it: "dia 8.00" for Ø8.00, "2x" for 2×. A moved one says so.
+            // terminal shows it: "dia 8.00" for Ø8.00, "2x" for 2×, "30 deg" for 30°.
+            // A picked one says what it measures; a moved one says so.
             for (const auto& size : w.sizes) {
                 std::string text = size.text.text;
                 for (const auto& [from, to] : {std::pair<std::string, std::string>{"\xC3\x98", "dia "},
-                                               std::pair<std::string, std::string>{"\xC3\x97", "x"}})
+                                               std::pair<std::string, std::string>{"\xC3\x97", "x"},
+                                               std::pair<std::string, std::string>{"\xC2\xB0", " deg"}})
                     for (auto at = text.find(from); at != std::string::npos; at = text.find(from, at))
                         text.replace(at, from.size(), to);
                 const auto* change = s.findSize(size.key);
                 const bool moved = change && (change->out || change->bend);
+                std::string notes;
+                if (const auto* p = s.findPicked(size.key))
+                    notes = std::string(" (picked, ") + model::pickedKindName(p->kind) + ")";
+                if (moved) notes += " (moved)";
+                if (size.gone) notes += " (red: its edges are gone)";
                 std::printf("      size %-16s %s%s\n", (size.name + ":").c_str(), text.c_str(),
-                            moved ? " (moved)" : "");
+                            notes.c_str());
             }
         }
         std::string removed;

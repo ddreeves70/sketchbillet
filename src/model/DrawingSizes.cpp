@@ -695,6 +695,409 @@ std::vector<std::vector<Assigned>> assign(const std::vector<ModelSize>& model,
     return out;
 }
 
+// ---- Center lines and picked sizes ----------------------------------------------------
+
+namespace {
+
+// A round edge's circle, from its vertices and middle: a whole circle's middle
+// is its center; an arc's is on the line from its chord's middle out through
+// the middle of the arc, sin(t/2)/(t/2) of the radius from its center.
+Circle3 circleOf(const kernel::ElementInfo& info, const std::vector<Point3>& ends,
+                 std::optional<Point3>* middle = nullptr) {
+    Circle3 c{info.center, unit(info.direction), info.radius};
+    const double turn = info.radius > 0 ? info.size / info.radius : 0;
+    if (ends.size() < 2 || turn >= 2 * kPi - 1e-6 || turn < kTiny) return c;
+    const Point3 chord = mul(add(ends[0], ends[1]), 0.5);
+    const Vec3 out = unit(sub(info.center, chord));
+    if (length(out) < kTiny) return c;
+    const double half = turn / 2;
+    c.center = sub(info.center, mul(out, info.radius * std::sin(half) / half));
+    if (middle) *middle = add(c.center, mul(out, info.radius));
+    return c;
+}
+
+}  // namespace
+
+std::vector<Axis3> axesOf(const RebuildReport& report, const std::vector<FeatureId>& bodies) {
+    std::vector<Axis3> out;
+    for (const auto& body : bodies) {
+        const auto* r = report.result(body);
+        if (!r || !r->names) continue;
+        const auto& el = r->names->elements;
+        // Each round face, by its axis and radius: where it starts and ends
+        // along its axis, and how much of the way round it goes (its area over
+        // its length).
+        struct Round {
+            Point3 at{};  // a point on its axis
+            Vec3 axis{};
+            double radius = 0, lo = 0, hi = 0, area = 0;
+        };
+        std::vector<Round> rounds;
+        for (std::size_t f = 0; f < el.faces.size(); ++f) {
+            const auto& face = el.faces[f];
+            if (face.geom != kernel::GeomKind::Cylinder || face.radius <= 0) continue;
+            Round round;
+            round.axis = unit(face.direction);
+            round.radius = face.radius;
+            bool any = false;
+            for (std::size_t e = 0; e < el.edges.size(); ++e) {
+                const auto& edge = el.edges[e];
+                if (edge.geom != kernel::GeomKind::Circle || std::abs(edge.radius - face.radius) > 1e-6)
+                    continue;
+                const auto& faces = el.edgeFaces[e];
+                if (std::find(faces.begin(), faces.end(), static_cast<int>(f)) == faces.end()) continue;
+                std::vector<Point3> ends;
+                for (const int v : el.edgeVertices[e])
+                    ends.push_back(el.vertices[static_cast<std::size_t>(v)].center);
+                const auto c = circleOf(edge, ends);
+                const double along = dot(c.center, round.axis);
+                if (!any) {
+                    round.at = c.center;
+                    round.lo = round.hi = along;
+                    any = true;
+                }
+                round.lo = std::min(round.lo, along);
+                round.hi = std::max(round.hi, along);
+            }
+            if (!any || round.hi - round.lo < kTiny) continue;
+            round.area = face.size;
+            // The same cylinder split into pieces is one, with their areas added.
+            auto same = std::find_if(rounds.begin(), rounds.end(), [&](const Round& o) {
+                const Vec3 off = sub(round.at, o.at);
+                return length(cross(o.axis, round.axis)) < 1e-6 && std::abs(o.radius - round.radius) < 1e-6 &&
+                       length(cross(off, o.axis)) < 1e-6 && std::abs(o.lo - round.lo) < 1e-6 &&
+                       std::abs(o.hi - round.hi) < 1e-6;
+            });
+            if (same == rounds.end()) {
+                rounds.push_back(round);
+            } else {
+                same->area += round.area;
+            }
+        }
+        for (const auto& round : rounds) {
+            // All the way round (a fillet's is only part of the way).
+            if (round.area < 0.99 * 2 * kPi * round.radius * (round.hi - round.lo)) continue;
+            const Point3 base = sub(round.at, mul(round.axis, dot(round.at, round.axis)));
+            out.push_back({add(base, mul(round.axis, round.lo)), add(base, mul(round.axis, round.hi))});
+        }
+    }
+    return out;
+}
+
+namespace {
+
+// An edge a picked size measures, in the model.
+struct PickedEdge {
+    bool round = false;
+    Point3 a{}, b{};  // a straight one's ends
+    Circle3 circle;   // a round one's
+    std::optional<Point3> arcMiddle;
+    int shape = -1, edge = -1;  // where it is among a view's lines, if it was found
+};
+
+std::optional<PickedEdge> edgeFrom(const kernel::ElementInfo& info, const std::vector<Point3>& ends) {
+    PickedEdge e;
+    if (info.geom == kernel::GeomKind::Line) {
+        if (ends.size() == 2) {
+            e.a = ends[0];
+            e.b = ends[1];
+        } else {
+            const Vec3 half = mul(unit(info.direction), info.size / 2);
+            e.a = sub(info.center, half);
+            e.b = add(info.center, half);
+        }
+        return e;
+    }
+    if (info.geom == kernel::GeomKind::Circle && info.radius > 0) {
+        e.round = true;
+        e.circle = circleOf(info, ends, &e.arcMiddle);
+        return e;
+    }
+    return std::nullopt;
+}
+
+// The finished body a step's body ends up in: itself, or the one made from it by later steps.
+FeatureId finishedBody(const Document& doc, const RebuildReport& report, const FeatureId& step) {
+    const auto& bodies = report.bodies();
+    if (std::find(bodies.begin(), bodies.end(), step) != bodies.end()) return step;
+    for (const auto& body : bodies) {
+        std::vector<FeatureId> todo{body};
+        std::set<FeatureId> seen;
+        while (!todo.empty()) {
+            const auto id = todo.back();
+            todo.pop_back();
+            if (!seen.insert(id).second) continue;
+            if (id == step) return body;
+            if (const auto* f = doc.find(id))
+                for (const auto& d : f->dependencies()) todo.push_back(d);
+        }
+    }
+    return {};
+}
+
+// An angle as a drawing shows it: in degrees, to a tenth, without ".0".
+std::string degreesText(double radians) {
+    double v = std::round(radians * 180 / kPi * 10) / 10;
+    if (v == 0) v = 0;
+    char buf[64];
+    const auto r = std::to_chars(buf, buf + sizeof buf, v, std::chars_format::fixed, 1);
+    std::string out(buf, r.ptr);
+    if (out.size() > 2 && out.compare(out.size() - 2, 2, ".0") == 0) out.resize(out.size() - 2);
+    return out + "\xC2\xB0";
+}
+
+}  // namespace
+
+Picked measurePicked(const Document& doc, const RebuildReport& report, const std::vector<FeatureId>& bodies,
+                     const PickedSize& p, const SizedView& view, const std::string& sheetName,
+                     const std::string& viewName, LengthUnit lengthUnit) {
+    Picked out;
+    const std::string who = p.name + " on " + sheetName;
+    const auto bad = [&](const std::string& why) {
+        out.issue = Diagnostic{"drawing.size_picked", Severity::Warning, who + " can't be drawn: " + why, {}};
+        out.size.reset();
+        return out;
+    };
+    if (!view.usable || !view.lines)
+        return bad(
+            viewName +
+            " is an Iso view, or has nothing on it, and sizes go only on a view that looks straight at the "
+            "part. Remove it and pick it again on another view.");
+    const Frame f = frameOf(view.direction);
+
+    // Each pick's edge: on its finished body if it's still there, or where it last was.
+    std::vector<PickedEdge> edges;
+    bool gone = false;
+    for (const auto& pick : p.picks) {
+        auto body = finishedBody(doc, report, pick.body);
+        // Its step is gone (deleted): an edge with exactly its name on a body that's left is still it.
+        if (body.isNil())
+            for (const auto& b : report.bodies()) {
+                const auto* r = report.result(b);
+                if (r && r->names && r->names->find(pick.ref.kind, pick.ref.name) >= 0) {
+                    body = b;
+                    break;
+                }
+            }
+        const auto* r = body.isNil() ? nullptr : report.result(body);
+        std::optional<PickedEdge> e;
+        if (r && r->status == FeatureStatus::Ok && r->names && pick.ref.kind == kernel::TopoKind::Edge) {
+            const auto found = resolve(pick.ref, *r->names);
+            if (found.found()) {
+                const auto& el = r->names->elements;
+                std::vector<Point3> ends;
+                for (const int v : el.edgeVertices[static_cast<std::size_t>(found.index)])
+                    ends.push_back(el.vertices[static_cast<std::size_t>(v)].center);
+                e = edgeFrom(el.edges[static_cast<std::size_t>(found.index)], ends);
+                if (e) {
+                    const auto shape = std::find(bodies.begin(), bodies.end(), body);
+                    e->shape = shape == bodies.end() ? -1 : static_cast<int>(shape - bodies.begin());
+                    e->edge = found.index;
+                } else {
+                    return bad(
+                        "it was picked on an edge that's neither straight nor round. Remove it and pick "
+                        "straight or round edges.");
+                }
+            }
+        }
+        if (!e) {
+            gone = true;
+            e = edgeFrom(pick.ref.signature, {});
+            if (!e) return bad("an edge it measured is gone from the part. Remove it, or pick it again.");
+        }
+        edges.push_back(*e);
+    }
+    const auto count = [&](std::size_t want) { return edges.size() == want; };
+
+    Assigned a;
+    a.key = p.key();
+    a.name = p.name;
+    a.gone = gone;
+    const auto P = [&](const Point3& q) { return onPaper(f, q); };
+    const bool flat = [&] {
+        for (const auto& e : edges)
+            if (!e.round && std::abs(dot(unit(sub(e.b, e.a)), f.look)) > 1e-6) return false;
+        return true;
+    }();
+    switch (p.kind) {
+        case PickedKind::Horizontal:
+        case PickedKind::Vertical: {
+            a.kind = SizeKind::Length;
+            a.across = p.kind == PickedKind::Horizontal;
+            const char* way = a.across ? "across" : "up";
+            const auto along = [&](const Point2& q) { return a.across ? q.x : q.y; };
+            const auto other = [&](const Point2& q) { return a.across ? q.y : q.x; };
+            struct Place {
+                double at = 0;
+                std::vector<double> near;
+            };
+            std::vector<Place> places;
+            if (count(1)) {
+                if (edges[0].round)
+                    return bad(
+                        "it measures one round edge. For a hole's size, pick diameter or radius; to "
+                        "measure from it, pick a second edge.");
+                for (const auto& q : {P(edges[0].a), P(edges[0].b)}) places.push_back({along(q), {other(q)}});
+            } else if (count(2)) {
+                for (const auto& e : edges) {
+                    if (e.round) {
+                        const auto c = P(e.circle.center);
+                        places.push_back({along(c), {other(c)}});
+                        continue;
+                    }
+                    const auto qa = P(e.a), qb = P(e.b);
+                    if (std::abs(along(qa) - along(qb)) > 1e-6)
+                        return bad(std::string("one of its edges slants ") + way + " the paper on " +
+                                   viewName +
+                                   ", so there's no one place to measure it from. Pick edges that run square "
+                                   "to the way it measures, or round edges (it measures to their centers).");
+                    places.push_back({along(qa), {other(qa), other(qb)}});
+                }
+            } else {
+                return bad("a horizontal or vertical size measures one straight edge, or between two edges.");
+            }
+            if (places[0].at > places[1].at) std::swap(places[0], places[1]);
+            a.a = places[0].at;
+            a.b = places[1].at;
+            a.nearA = places[0].near;
+            a.nearB = places[1].near;
+            a.value = a.b - a.a;
+            if (a.value < 1e-6)
+                return bad(std::string("what it measures is lined up ") + (a.across ? "up" : "across") +
+                           " the paper on " + viewName + ", so it's 0 mm " + way + " it. Pick " +
+                           (a.across ? "vertical" : "horizontal") + " instead.");
+            a.text = number(a.value, lengthUnit);
+            break;
+        }
+        case PickedKind::Aligned: {
+            a.kind = SizeKind::Aligned;
+            Point3 from{}, to{};
+            // The foot of a point on a straight edge's line.
+            const auto foot = [](const Point3& q, const PickedEdge& e) {
+                const Vec3 d = unit(sub(e.b, e.a));
+                return add(e.a, mul(d, dot(sub(q, e.a), d)));
+            };
+            if (count(1)) {
+                if (edges[0].round)
+                    return bad("it measures one round edge. For a hole's size, pick diameter or radius.");
+                from = edges[0].a;
+                to = edges[0].b;
+            } else if (count(2)) {
+                const auto& e = edges[0];
+                const auto& g = edges[1];
+                if (e.round && g.round) {
+                    from = e.circle.center;
+                    to = g.circle.center;
+                } else if (e.round || g.round) {
+                    const auto& c = e.round ? e : g;
+                    const auto& l = e.round ? g : e;
+                    from = c.circle.center;
+                    to = foot(from, l);
+                } else {
+                    if (length(cross(unit(sub(e.b, e.a)), unit(sub(g.b, g.a)))) > 1e-6)
+                        return bad(
+                            "its two straight edges aren't parallel, so they aren't one distance apart. "
+                            "Pick angle to measure the angle between them.");
+                    from = mul(add(e.a, e.b), 0.5);
+                    to = foot(from, g);
+                }
+            } else {
+                return bad("an aligned size measures one straight edge, or between two edges.");
+            }
+            const Vec3 d = sub(to, from);
+            a.value = length(d);
+            if (a.value < 1e-6)
+                return bad("what it measures is 0 mm long: its two edges touch. Pick others.");
+            if (std::abs(dot(unit(d), f.look)) > 1e-6)
+                return bad("what it measures slants toward you on " + viewName +
+                           ", so it isn't its true length there. Remove it and pick it again on a view that "
+                           "looks square at it.");
+            a.from = P(from);
+            a.to = P(to);
+            a.text = number(a.value, lengthUnit);
+            break;
+        }
+        case PickedKind::Diameter:
+        case PickedKind::Radius: {
+            a.kind = p.kind == PickedKind::Diameter ? SizeKind::Diameter : SizeKind::Radius;
+            if (!count(1) || !edges[0].round)
+                return bad(std::string("a ") + pickedKindName(p.kind) +
+                           " measures one round edge: a circle or an arc.");
+            const auto& e = edges[0];
+            if (std::abs(std::abs(dot(e.circle.axis, f.look)) - 1) > 1e-6)
+                return bad("its round edge is seen side-on on " + viewName +
+                           ", not as a circle. Remove it and pick it again on a view that looks along the "
+                           "hole.");
+            a.center = P(e.circle.center);
+            a.radius = e.circle.radius;
+            if (e.arcMiddle) {
+                const auto m = P(*e.arcMiddle);
+                a.at = std::atan2(m.y - a.center.y, m.x - a.center.x);
+            }
+            // As the view draws it, when it's there.
+            for (const auto* list : {&view.lines->visible, &view.lines->hidden})
+                for (const auto& l : *list) {
+                    if (e.shape < 0 || l.shape != e.shape || l.edge != e.edge) continue;
+                    if (const auto* c = std::get_if<kernel::Circle2>(&l.curve)) {
+                        a.center = c->center;
+                        a.radius = c->radius;
+                    } else if (const auto* arc = std::get_if<kernel::Arc2>(&l.curve)) {
+                        a.center = arc->center;
+                        a.radius = arc->radius;
+                        a.at = (arc->startAngle + arc->endAngle) / 2;
+                    }
+                }
+            a.value = a.kind == SizeKind::Diameter ? 2 * a.radius : a.radius;
+            a.text = prefixFor(a.kind) + number(a.value, lengthUnit);
+            break;
+        }
+        case PickedKind::Angle: {
+            a.kind = SizeKind::Angle;
+            if (!count(2) || edges[0].round || edges[1].round)
+                return bad("an angle measures between two straight edges.");
+            if (!flat)
+                return bad("one of its edges slants toward you on " + viewName +
+                           ", so the angle isn't its true size there. Remove it and pick it again on a view "
+                           "that looks square at both edges.");
+            const Point2 p0 = P(edges[0].a), p1 = P(edges[0].b), q0 = P(edges[1].a), q1 = P(edges[1].b);
+            const Point2 d{p1.x - p0.x, p1.y - p0.y}, e{q1.x - q0.x, q1.y - q0.y};
+            const double across = d.x * e.y - d.y * e.x;
+            const double dl = std::hypot(d.x, d.y), el = std::hypot(e.x, e.y);
+            if (dl < kTiny || el < kTiny || std::abs(across) < 1e-6 * dl * el)
+                return bad(
+                    "its two edges are parallel on " + viewName +
+                    ", so there's no angle between them. Pick aligned to measure how far apart they are.");
+            // Where the two lines meet, and each line's far end from there.
+            const double t = ((q0.x - p0.x) * e.y - (q0.y - p0.y) * e.x) / across;
+            a.center = {p0.x + t * d.x, p0.y + t * d.y};
+            const auto far = [&](const Point2& u, const Point2& v) {
+                return std::hypot(u.x - a.center.x, u.y - a.center.y) >=
+                               std::hypot(v.x - a.center.x, v.y - a.center.y)
+                           ? u
+                           : v;
+            };
+            a.from = far(p0, p1);
+            a.to = far(q0, q1);
+            const Point2 u{a.from.x - a.center.x, a.from.y - a.center.y},
+                v{a.to.x - a.center.x, a.to.y - a.center.y};
+            a.value = std::acos(std::clamp(
+                (u.x * v.x + u.y * v.y) / (std::hypot(u.x, u.y) * std::hypot(v.x, v.y)), -1.0, 1.0));
+            a.text = degreesText(a.value);
+            break;
+        }
+    }
+    if (gone)
+        out.issue =
+            Diagnostic{"drawing.size_gone",
+                       Severity::Warning,
+                       who +
+                           " measured an edge that isn't in the part any more, so it's drawn red where "
+                           "the edge was. Remove it, or pick it again on the edges that are there now.",
+                       {}};
+    out.size = std::move(a);
+    return out;
+}
+
 // ---- Laying a view's sizes out -------------------------------------------------------
 
 namespace {
@@ -710,6 +1113,24 @@ SheetArrow arrow(const Point2& tip, const Point2& toward) {
 
 SheetLine sizeLine(const Point2& a, const Point2& b) {
     return {kernel::Line2{a, b}, Pen::Size};
+}
+
+// A size's line as straight pieces: an arc as short chords.
+std::vector<std::pair<Point2, Point2>> pieces(const kernel::Curve2& curve) {
+    if (const auto* l = std::get_if<kernel::Line2>(&curve)) return {{l->start, l->end}};
+    std::vector<std::pair<Point2, Point2>> out;
+    if (const auto* a = std::get_if<kernel::Arc2>(&curve)) {
+        const int n = 16;
+        Point2 last{a->center.x + a->radius * std::cos(a->startAngle),
+                    a->center.y + a->radius * std::sin(a->startAngle)};
+        for (int i = 1; i <= n; ++i) {
+            const double t = a->startAngle + (a->endAngle - a->startAngle) * i / n;
+            const Point2 next{a->center.x + a->radius * std::cos(t), a->center.y + a->radius * std::sin(t)};
+            out.push_back({last, next});
+            last = next;
+        }
+    }
+    return out;
 }
 
 // The corners of a text's box on the paper.
@@ -806,6 +1227,7 @@ Layout layout(const std::vector<Assigned>& mine, const SizedView& view, double s
         d.step = s.step;
         d.kind = s.kind;
         d.value = s.value;
+        d.gone = s.gone;
         const double out1 =
             s.out ? std::max(std::abs(*s.out), kExtGap + kExtPast) : kSizeGap + kSizeStep * l.track;
         const bool low = l.side == kBelow || l.side == kLeft;
@@ -879,10 +1301,8 @@ Layout layout(const std::vector<Assigned>& mine, const SizedView& view, double s
     std::vector<std::pair<Point2, Point2>> drawn;
     const auto take = [&](const DrawnSize& d) {
         numbers.push_back(boxOf(textBox(d.text), 0.5));
-        for (const auto& l : d.lines) {
-            const auto& line = std::get<kernel::Line2>(l.curve);
-            drawn.push_back({line.start, line.end});
-        }
+        for (const auto& l : d.lines)
+            for (const auto& piece : pieces(l.curve)) drawn.push_back(piece);
     };
     for (const auto& d : out.sizes) take(d);
     const auto free = [&](const Box& box) {
@@ -899,13 +1319,135 @@ Layout layout(const std::vector<Assigned>& mine, const SizedView& view, double s
                            [&](const Box& box) { return through(p, q, box); });
     };
 
+    // Slanted lengths: a dimension line beside the line between their ends, on
+    // the side away from the view's middle, or through where the student put it.
+    for (const auto& s : mine) {
+        if (s.kind != SizeKind::Aligned) continue;
+        DrawnSize d;
+        d.key = s.key;
+        d.name = s.name;
+        d.kind = s.kind;
+        d.value = s.value;
+        d.gone = s.gone;
+        Point2 p = paper(s.from), q = paper(s.to);
+        const double len = std::hypot(q.x - p.x, q.y - p.y);
+        if (len < kTiny) continue;
+        Point2 u{(q.x - p.x) / len, (q.y - p.y) / len};
+        Point2 n{-u.y, u.x};
+        double off = kSizeGap;
+        if (s.bend) {
+            off = (s.bend->x - p.x) * n.x + (s.bend->y - p.y) * n.y;
+        } else if (n.x * (p.x + q.x) + n.y * (p.y + q.y) < 0) {
+            off = -off;
+        }
+        if (off < 0) {
+            n = {-n.x, -n.y};
+            off = -off;
+        }
+        off = std::max(off, kExtGap + kExtPast);
+        const auto at = [&](const Point2& from, double k) {
+            return Point2{from.x + k * n.x, from.y + k * n.y};
+        };
+        d.lines.push_back(sizeLine(at(p, kExtGap), at(p, off + kExtPast)));
+        d.lines.push_back(sizeLine(at(q, kExtGap), at(q, off + kExtPast)));
+        const Point2 a = at(p, off), b = at(q, off);
+        d.text.text = s.text;
+        d.text.height = h;
+        const double textW = textWidth(s.text, h);
+        if (len >= 2 * kArrow + 2) {
+            d.lines.push_back(sizeLine(a, b));
+            d.arrows.push_back(arrow(a, u));
+            d.arrows.push_back(arrow(b, {-u.x, -u.y}));
+        } else {
+            d.lines.push_back(sizeLine({a.x - (kArrow + 2) * u.x, a.y - (kArrow + 2) * u.y},
+                                       {b.x + (kArrow + 2) * u.x, b.y + (kArrow + 2) * u.y}));
+            d.arrows.push_back(arrow(a, {-u.x, -u.y}));
+            d.arrows.push_back(arrow(b, u));
+        }
+        // Its number reads along it, from the left (or from below), on the side away from the part.
+        double angle = std::atan2(u.y, u.x);
+        if (angle > kPi / 2 + kTiny) angle -= kPi;
+        if (angle <= -kPi / 2 + kTiny) angle += kPi;
+        const Point2 up{-std::sin(angle), std::cos(angle)};
+        const Point2 middle{(a.x + b.x) / 2, (a.y + b.y) / 2};
+        const double lift = up.x * n.x + up.y * n.y >= 0 ? kTextGap : -(kTextGap + h);
+        d.text.align = TextAlign::Center;
+        d.text.angle = angle;
+        d.text.at = {middle.x + lift * up.x, middle.y + lift * up.y};
+        if (len < textW + 2) {
+            // Too short for its number between its arrows: past its second end.
+            const Point2 along{std::cos(angle), std::sin(angle)};
+            const Point2 end = along.x * u.x + along.y * u.y >= 0 ? b : a;
+            d.text.align = TextAlign::Left;
+            d.text.at = {end.x + (kArrow + 2) * along.x + lift * up.x,
+                         end.y + (kArrow + 2) * along.y + lift * up.y};
+        }
+        take(d);
+        out.sizes.push_back(std::move(d));
+    }
+
+    // Angles: an arc between the two lines, centered where they meet, with
+    // extension lines out to it, and the number just outside its middle.
+    for (const auto& s : mine) {
+        if (s.kind != SizeKind::Angle) continue;
+        DrawnSize d;
+        d.key = s.key;
+        d.name = s.name;
+        d.kind = s.kind;
+        d.value = s.value;
+        d.gone = s.gone;
+        const Point2 c = paper(s.center);
+        const Point2 ends[2] = {paper(s.from), paper(s.to)};
+        double far[2], dir[2];
+        for (int k = 0; k < 2; ++k) {
+            far[k] = std::hypot(ends[k].x - c.x, ends[k].y - c.y);
+            dir[k] = std::atan2(ends[k].y - c.y, ends[k].x - c.x);
+        }
+        // The arc goes counterclockwise the short way between them.
+        double from = dir[0], sweep = dir[1] - dir[0];
+        while (sweep < 0) sweep += 2 * kPi;
+        while (sweep >= 2 * kPi) sweep -= 2 * kPi;
+        if (sweep > kPi) {
+            from = dir[1];
+            sweep = 2 * kPi - sweep;
+        }
+        double r = std::max(12.0, 0.6 * std::min(far[0], far[1]));
+        if (s.bend) r = std::max(std::hypot(s.bend->x - c.x, s.bend->y - c.y), kArrow + 2);
+        for (int k = 0; k < 2; ++k)
+            if (r > far[k] + kExtGap) {
+                const Point2 w{std::cos(dir[k]), std::sin(dir[k])};
+                d.lines.push_back(sizeLine({c.x + (far[k] + kExtGap) * w.x, c.y + (far[k] + kExtGap) * w.y},
+                                           {c.x + (r + kExtPast) * w.x, c.y + (r + kExtPast) * w.y}));
+            }
+        const double to = from + sweep;
+        d.lines.push_back({kernel::Arc2{c, r, from, to}, Pen::Size});
+        d.arrows.push_back(
+            arrow({c.x + r * std::cos(from), c.y + r * std::sin(from)}, {-std::sin(from), std::cos(from)}));
+        d.arrows.push_back(
+            arrow({c.x + r * std::cos(to), c.y + r * std::sin(to)}, {std::sin(to), -std::cos(to)}));
+        d.text.text = s.text;
+        d.text.height = h;
+        d.text.align = TextAlign::Center;
+        const double m = from + sweep / 2;
+        const Point2 w{std::cos(m), std::sin(m)};
+        // Far enough out that its upright box clears the arc.
+        const double half = textWidth(s.text, h) / 2;
+        const double out1 = r + kTextGap + std::abs(w.x) * half + std::abs(w.y) * h / 2;
+        d.text.at = {c.x + out1 * w.x, c.y + out1 * w.y - h / 2};
+        take(d);
+        out.sizes.push_back(std::move(d));
+    }
+
     // Diameters and radii: a leader from the circle, out past the view's lines;
     // arcs' first, as they have only one way to go.
     std::vector<const Assigned*> leaders;
+    const auto round = [](const Assigned& s) {
+        return s.kind == SizeKind::Diameter || s.kind == SizeKind::Radius;
+    };
     for (const auto& s : mine)
-        if (s.kind != SizeKind::Length && s.at) leaders.push_back(&s);
+        if (round(s) && s.at) leaders.push_back(&s);
     for (const auto& s : mine)
-        if (s.kind != SizeKind::Length && !s.at) leaders.push_back(&s);
+        if (round(s) && !s.at) leaders.push_back(&s);
     for (const auto* leader : leaders) {
         const auto& s = *leader;
         DrawnSize d;
@@ -914,6 +1456,7 @@ Layout layout(const std::vector<Assigned>& mine, const SizedView& view, double s
         d.step = s.step;
         d.kind = s.kind;
         d.value = s.value;
+        d.gone = s.gone;
         const Point2 c = paper(s.center);
         const double r = scale * s.radius;
         // The ways out it can go: an arc's straight out from its middle; a
@@ -1036,6 +1579,53 @@ Layout layout(const std::vector<Assigned>& mine, const SizedView& view, double s
         out.centerLines.push_back({kernel::Line2{{c.x, c.y - r}, {c.x, c.y + r}}, Pen::Center});
     }
 
+    // Center lines along the holes and cylinders seen side-on, past their ends
+    // as far as a center mark goes past its circle. Ones on one line that
+    // touch or overlap, like a counterbore's two, are one.
+    if (marks && view.axes) {
+        const Frame f = frameOf(view.direction);
+        struct Run {
+            Point2 a, b;
+        };
+        std::vector<Run> runs;
+        for (const auto& axis : *view.axes) {
+            const Vec3 d = sub(axis.to, axis.from);
+            if (length(d) < kTiny || std::abs(dot(unit(d), f.look)) > 1e-6) continue;
+            Run run{paper(onPaper(f, axis.from)), paper(onPaper(f, axis.to))};
+            bool joined = true;
+            while (joined) {
+                joined = false;
+                for (auto it = runs.begin(); it != runs.end(); ++it) {
+                    const double len = std::hypot(run.b.x - run.a.x, run.b.y - run.a.y);
+                    const Point2 u{(run.b.x - run.a.x) / len, (run.b.y - run.a.y) / len};
+                    const auto off = [&](const Point2& q) {
+                        return (q.x - run.a.x) * -u.y + (q.y - run.a.y) * u.x;
+                    };
+                    const auto t = [&](const Point2& q) {
+                        return (q.x - run.a.x) * u.x + (q.y - run.a.y) * u.y;
+                    };
+                    if (std::abs(off(it->a)) > 1e-6 || std::abs(off(it->b)) > 1e-6) continue;
+                    const double first = std::min(t(it->a), t(it->b)), last = std::max(t(it->a), t(it->b));
+                    if (last < -1e-6 || first > len + 1e-6) continue;
+                    const double from = std::min(0.0, first), to = std::max(len, last);
+                    run = {{run.a.x + from * u.x, run.a.y + from * u.y},
+                           {run.a.x + to * u.x, run.a.y + to * u.y}};
+                    runs.erase(it);
+                    joined = true;
+                    break;
+                }
+            }
+            runs.push_back(run);
+        }
+        for (const auto& run : runs) {
+            const double len = std::hypot(run.b.x - run.a.x, run.b.y - run.a.y);
+            const Point2 u{(run.b.x - run.a.x) / len, (run.b.y - run.a.y) / len};
+            out.centerLines.push_back({kernel::Line2{{run.a.x - kMarkPast * u.x, run.a.y - kMarkPast * u.y},
+                                                     {run.b.x + kMarkPast * u.x, run.b.y + kMarkPast * u.y}},
+                                       Pen::Center});
+        }
+    }
+
     // How far it all reaches past the lines.
     const auto grow = [&](const Point2& p) {
         out.margin[kLeft] = std::max(out.margin[kLeft], lo.x - p.x);
@@ -1044,11 +1634,11 @@ Layout layout(const std::vector<Assigned>& mine, const SizedView& view, double s
         out.margin[kAbove] = std::max(out.margin[kAbove], p.y - hi.y);
     };
     for (const auto& d : out.sizes) {
-        for (const auto& l : d.lines) {
-            const auto& line = std::get<kernel::Line2>(l.curve);
-            grow(line.start);
-            grow(line.end);
-        }
+        for (const auto& l : d.lines)
+            for (const auto& [from, to] : pieces(l.curve)) {
+                grow(from);
+                grow(to);
+            }
         for (const auto& a : d.arrows) {
             grow(a.left);
             grow(a.right);

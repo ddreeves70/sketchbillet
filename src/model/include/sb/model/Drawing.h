@@ -12,6 +12,7 @@
 #include "sb/core/Diagnostic.h"
 #include "sb/core/Id.h"
 #include "sb/kernel/Projection.h"
+#include "sb/model/Naming.h"
 
 namespace sb::model {
 
@@ -98,14 +99,65 @@ struct SizeChange {
     /// view's lines: plus above (or right of) them, minus below (or left of)
     /// them. None to be laid out by itself.
     std::optional<double> out;
-    /// For a diameter or radius: where its leader bends, in mm on the paper from
-    /// its view's middle. None to be laid out by itself.
+    /// For a diameter or radius: where its leader bends; for a slanted length or
+    /// an angle: where its number is. In mm on the paper from its view's middle.
+    /// None to be laid out by itself.
     std::optional<kernel::Point2> bend;
 
     /// Compares two changes, for tests and undo.
     /// @param other The other change.
     /// @return True if every field is the same.
     bool operator==(const SizeChange& other) const;
+};
+
+/// What a size the student picked measures.
+enum class PickedKind {
+    Horizontal,  ///< A length across the paper: between two edges, or along one.
+    Vertical,    ///< A length up the paper: between two edges, or along one.
+    /// A length along a slanted line: one straight edge's, or the shortest way
+    /// between two edges (the centers of round ones).
+    Aligned,
+    Diameter,  ///< A round edge's diameter, seen as a circle.
+    Radius,    ///< A round edge's radius, seen as a circle or an arc.
+    Angle,     ///< The angle between two straight edges.
+};
+
+/// One edge a picked size measures, kept by name so it follows the model.
+struct SizePick {
+    /// The step whose body it was picked on. When later steps change that body,
+    /// the edge is found again on the finished body they make; if the step is
+    /// deleted, on a body that has an edge with exactly its name.
+    FeatureId body{};
+    GeometryRef ref{};  ///< The edge, by name.
+
+    /// Compares two picks.
+    /// @param other The other pick.
+    /// @return True if the body and the edge are the same.
+    bool operator==(const SizePick& other) const = default;
+};
+
+/// A size the student added by picking edges on a view, for what the steps'
+/// own numbers don't say, like how far apart two holes made by two steps are.
+/// It measures the model each time the sheet is drawn, so it shows the new
+/// number when the part changes; if what it measures is gone, it's drawn red.
+struct PickedSize {
+    DrawingSizeId id{};  ///< Stays the same for as long as it's there.
+    /// What the student calls it, like "Size1". No two sizes in the design share one.
+    std::string name;
+    DrawingViewId view{};                      ///< The view it's on.
+    PickedKind kind = PickedKind::Horizontal;  ///< What it measures.
+    /// The edges: one or two for a length, one for a diameter or radius, two
+    /// for an angle.
+    std::vector<SizePick> picks;
+
+    /// Gives its key, as DrawnSize::key and SizeChange::key call it.
+    /// @return "picked/<id>".
+    std::string key() const { return "picked/" + id.toString(); }
+
+    /// Compares two picked sizes.
+    /// @param other The other.
+    /// @return True if every field is the same.
+    bool operator==(const PickedSize& other) const = default;
 };
 
 /// The box in a sheet's corner that says what the drawing is. A line left empty
@@ -140,12 +192,21 @@ struct Sheet {
     std::vector<SizeChange> sizes;
     /// Shows a parameter's name on a size that comes from it, like "width = 80.00".
     bool names = false;
-    bool centerMarks = true;  ///< Shows a center mark on each circle seen end-on.
+    /// Shows a center mark on each circle seen end-on, and a center line along
+    /// each hole or cylinder seen side-on.
+    bool centerMarks = true;
+    /// The sizes the student picked, in the order they were added.
+    std::vector<PickedSize> picked;
 
     /// Finds the change to a size.
     /// @param key The size's key (DrawnSize::key).
     /// @return Its change, or nullptr if it's as it was added.
     const SizeChange* findSize(std::string_view key) const;
+
+    /// Finds a size the student picked.
+    /// @param key Its key (PickedSize::key()).
+    /// @return It, or nullptr.
+    const PickedSize* findPicked(std::string_view key) const;
 
     /// Finds a view by id.
     /// @param view The view.
@@ -237,6 +298,16 @@ const char* sideTitle(ViewSide side);
 /// @param name For example "front" or "Top".
 /// @return The side, or none.
 std::optional<ViewSide> parseSide(std::string_view name);
+
+/// Gives a picked size's kind's name, as commands and files spell it.
+/// @param kind The kind.
+/// @return "horizontal", "vertical", "aligned", "diameter", "radius" or "angle".
+const char* pickedKindName(PickedKind kind);
+
+/// Reads a picked size's kind's name.
+/// @param name For example "horizontal" or "Diameter".
+/// @return The kind, or none.
+std::optional<PickedKind> parsePickedKind(std::string_view name);
 
 /// Gives the direction a view of one side looks in, for IKernel::project().
 /// @param side The side.

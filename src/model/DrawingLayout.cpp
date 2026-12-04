@@ -336,6 +336,8 @@ double textWidth(const std::string& text, double height) {
 }
 
 std::string sizeName(const Document& doc, const std::string& key) {
+    for (const auto& sheet : doc.drawings().sheets)
+        if (const auto* p = sheet.findPicked(key)) return p->name;
     const auto slash = key.find('/');
     if (slash == std::string::npos) return key;
     const std::string first = key.substr(0, slash), second = key.substr(slash + 1);
@@ -352,12 +354,14 @@ std::string sizeName(const Document& doc, const std::string& key) {
 }
 
 std::optional<std::string> sizeKey(const Document& doc, std::string_view name, std::string& why) {
+    for (const auto& sheet : doc.drawings().sheets)
+        for (const auto& p : sheet.picked)
+            if (p.name == name) return p.key();
     const auto dot = name.rfind('.');
     if (dot == std::string_view::npos) {
-        why =
-            "A size is called by its step and number, like Box1.size_x, Sketch1.Length1 or overall.x. You "
-            "wrote " +
-            std::string(name) + ".";
+        why = "There's no size called " + std::string(name) +
+              ". A size is called by its step and number, like Box1.size_x, Sketch1.Length1 or overall.x, or "
+              "by its own name if you picked it, like Size1 (open --sheets lists them).";
         return std::nullopt;
     }
     const std::string first(name.substr(0, dot)), second(name.substr(dot + 1));
@@ -455,12 +459,15 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
     }
 
     // A part's sizes, each on one of its views (not an assembly's).
+    const auto axes =
+        doc.kind() == DocKind::Part ? sizes::axesOf(report, bodies) : std::vector<sizes::Axis3>{};
     if (doc.kind() == DocKind::Part) {
         std::vector<sizes::SizedView> sized;
         for (std::size_t i = 0; i < views.size(); ++i) {
             auto& u = views[i];
             u.sized.direction = viewDirection(u.view->side);
             u.sized.lines = &u.lines;
+            u.sized.axes = &axes;
             u.sized.lo = u.lo;
             u.sized.hi = u.hi;
             u.sized.usable =
@@ -484,11 +491,20 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
             for (auto& a : mine) {
                 a.name = sizeName(doc, a.key);
                 if (sheet.names && !a.parameter.empty()) a.text = a.parameter + " = " + a.text;
+            }
+            // The sizes the student picked on this view.
+            for (const auto& p : sheet.picked) {
+                if (p.view != views[i].view->id) continue;
+                auto picked = sizes::measurePicked(doc, report, bodies, p, sized[i], sheet.name,
+                                                   views[i].view->name, doc.lengthUnit());
+                if (picked.issue) out.issues.push_back(std::move(*picked.issue));
+                if (picked.size) mine.push_back(std::move(*picked.size));
+            }
+            for (auto& a : mine)
                 if (const auto* c = sheet.findSize(a.key)) {
                     if (a.kind == SizeKind::Length) a.out = c->out;
                     if (a.kind != SizeKind::Length) a.bend = c->bend;
                 }
-            }
             views[i].sizes = std::move(mine);
         }
     } else {
@@ -591,9 +607,12 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
         const auto move = [&](kernel::Point2& p) { p = {p.x + u.at.x, p.y + u.at.y}; };
         for (auto& size : laid.sizes) {
             for (auto& l : size.lines) {
-                auto& line = std::get<kernel::Line2>(l.curve);
-                move(line.start);
-                move(line.end);
+                if (auto* line = std::get_if<kernel::Line2>(&l.curve)) {
+                    move(line->start);
+                    move(line->end);
+                } else if (auto* arc = std::get_if<kernel::Arc2>(&l.curve)) {
+                    move(arc->center);
+                }
             }
             for (auto& a : size.arrows) {
                 move(a.tip);

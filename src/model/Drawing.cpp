@@ -73,12 +73,18 @@ const DrawingView* Sheet::findView(std::string_view viewName) const {
 bool Sheet::operator==(const Sheet& o) const {
     return id == o.id && name == o.name && paper == o.paper && portrait == o.portrait && scale == o.scale &&
            title == o.title && views == o.views && sizes == o.sizes && names == o.names &&
-           centerMarks == o.centerMarks;
+           centerMarks == o.centerMarks && picked == o.picked;
 }
 
 const SizeChange* Sheet::findSize(std::string_view key) const {
     for (const auto& s : sizes)
         if (s.key == key) return &s;
+    return nullptr;
+}
+
+const PickedSize* Sheet::findPicked(std::string_view key) const {
+    for (const auto& p : picked)
+        if (p.key() == key) return &p;
     return nullptr;
 }
 
@@ -200,6 +206,32 @@ std::optional<ViewSide> parseSide(std::string_view name) {
     const auto n = lower(name);
     for (auto s : kSides)
         if (n == sideName(s)) return s;
+    return std::nullopt;
+}
+
+const char* pickedKindName(PickedKind kind) {
+    switch (kind) {
+        case PickedKind::Horizontal:
+            return "horizontal";
+        case PickedKind::Vertical:
+            return "vertical";
+        case PickedKind::Aligned:
+            return "aligned";
+        case PickedKind::Diameter:
+            return "diameter";
+        case PickedKind::Radius:
+            return "radius";
+        case PickedKind::Angle:
+            return "angle";
+    }
+    return "horizontal";
+}
+
+std::optional<PickedKind> parsePickedKind(std::string_view name) {
+    const auto n = lower(name);
+    for (auto k : {PickedKind::Horizontal, PickedKind::Vertical, PickedKind::Aligned, PickedKind::Diameter,
+                   PickedKind::Radius, PickedKind::Angle})
+        if (n == pickedKindName(k)) return k;
     return std::nullopt;
 }
 
@@ -418,6 +450,43 @@ std::optional<Diagnostic> checkDrawings(const Drawings& drawings) {
                                                  ". Pick a side that is, like the top or the right.");
         }
     }
+    // Picked sizes: a name no other size has, on a view of their sheet, with
+    // the edges their kind needs.
+    std::set<std::string> sizeNames;
+    std::set<DrawingSizeId> sizeIds;
+    for (const auto& sheet : drawings.sheets) {
+        for (const auto& p : sheet.picked) {
+            if (p.name.empty() || p.name.find('.') != std::string::npos)
+                return error("drawing.name",
+                             "A size needs a name without a dot in it, like Size1 (names with a dot, like "
+                             "Box1.size_x, are the part's own sizes).");
+            if (!sizeNames.insert(p.name).second)
+                return error("drawing.name",
+                             "There's a size called " + p.name + " already. Give this one another name.");
+            if (!sizeIds.insert(p.id).second)
+                return error("drawing.exists", "That size is on a sheet already.");
+            if (!sheet.findView(p.view))
+                return error("drawing.no_view", p.name + " is on a view that isn't on " + sheet.name + ".");
+            const auto n = p.picks.size();
+            const bool good = p.kind == PickedKind::Diameter || p.kind == PickedKind::Radius ? n == 1
+                              : p.kind == PickedKind::Angle                                  ? n == 2
+                                                            : n == 1 || n == 2;
+            if (!good)
+                return error(
+                    "drawing.size_edges",
+                    p.kind == PickedKind::Diameter || p.kind == PickedKind::Radius
+                        ? std::string("A ") + pickedKindName(p.kind) + " measures one round edge. Pick one."
+                    : p.kind == PickedKind::Angle
+                        ? std::string("An angle measures between two straight edges. Pick two.")
+                        : std::string("A ") + pickedKindName(p.kind) +
+                              " size measures one straight edge, or between two edges. Pick one or "
+                              "two.");
+            for (const auto& pick : p.picks)
+                if (pick.body.isNil() || pick.ref.name.empty() || pick.ref.kind != kernel::TopoKind::Edge)
+                    return error("drawing.size_edges",
+                                 p.name + " needs edges of a body, picked on its view.");
+        }
+    }
     return std::nullopt;
 }
 
@@ -429,6 +498,8 @@ Diagnostics SetDrawingsCommand::apply(DocumentEditor& editor) {
         if (sheet.id.isNil()) sheet.id = SheetId::generate();
         for (auto& v : sheet.views)
             if (v.id.isNil()) v.id = DrawingViewId::generate();
+        for (auto& p : sheet.picked)
+            if (p.id.isNil()) p.id = DrawingSizeId::generate();
     }
     // With no sheets there's nothing to keep a projection for: the design saves as before.
     if (drawings_.sheets.empty()) drawings_.projection.reset();
