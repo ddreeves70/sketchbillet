@@ -128,6 +128,11 @@ std::unique_ptr<model::Document> drawnPart() {
          {"edges", std::vector<model::GeometryRef>{front, left}},
          {"name", std::string("Corner")}});
     run(*doc, "drawing.move_size", {{"size", std::string("Corner")}, {"bend", sketch::Point2{-10, -5}}});
+    // Two sections: one cut at a place, one through the middle.
+    run(*doc, "drawing.add_section",
+        {{"from", std::string("Front")}, {"side", std::string("top")}, {"cut_at", std::string("4.5")}});
+    run(*doc, "drawing.add_section",
+        {{"from", std::string("Front")}, {"side", std::string("right")}, {"label", std::string("C")}});
     return doc;
 }
 
@@ -147,6 +152,9 @@ TEST_CASE("a design's drawings are saved in drawings.json, as schema 3, and open
     CHECK(json.find(R"("names": true)") != std::string::npos);
     CHECK(json.find(R"("centerMarks": false)") != std::string::npos);
     CHECK(json.find(R"("kind": "angle")") != std::string::npos);
+    CHECK(json.find(R"("section": {)") != std::string::npos);
+    CHECK(json.find(R"("at": 4.5,)") != std::string::npos);
+    CHECK(json.find(R"("label": "C")") != std::string::npos);
     CHECK(json.find(R"("name": "Corner")") != std::string::npos);
     REQUIRE(doc->drawings().sheets[0].picked.size() == 1);
     CHECK(doc->drawings().sheets[0].picked[0].picks.size() == 2);
@@ -216,6 +224,19 @@ TEST_CASE("damaged drawings say what's wrong", "[io][drawing]") {
               "paper": "letter", "views": [], "sizes": [{"key": "overall/x", "out": "far"}]}]})",
          R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
               "paper": "letter", "views": [], "sizes": [{"key": "overall/x", "bend": [1]}]}]})",
+         // A section without its letter, with a cut that isn't a number, and on a base view.
+         R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
+              "paper": "letter", "views": [{"id": "00000000-0000-4000-8000-000000000002", "name": "Front",
+              "side": "front"}, {"id": "00000000-0000-4000-8000-000000000005", "name": "Section A-A",
+              "side": "top", "from": "00000000-0000-4000-8000-000000000002", "section": {"at": 5}}]}]})",
+         R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
+              "paper": "letter", "views": [{"id": "00000000-0000-4000-8000-000000000002", "name": "Front",
+              "side": "front"}, {"id": "00000000-0000-4000-8000-000000000005", "name": "Section A-A",
+              "side": "top", "from": "00000000-0000-4000-8000-000000000002",
+              "section": {"at": "five", "label": "A"}}]}]})",
+         R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
+              "paper": "letter", "views": [{"id": "00000000-0000-4000-8000-000000000002", "name": "Front",
+              "side": "front", "section": {"label": "A"}}]}]})",
          // A picked size without its kind, with an edge that can't be read, and on a view that isn't there.
          R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
               "paper": "letter", "views": [], "picked": [{"id": "00000000-0000-4000-8000-000000000003",

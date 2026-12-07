@@ -55,7 +55,7 @@ bool SizeChange::operator==(const SizeChange& o) const {
 
 bool DrawingView::operator==(const DrawingView& o) const {
     return id == o.id && name == o.name && side == o.side && from == o.from && scale == o.scale &&
-           sameAt(at, o.at) && hidden == o.hidden && smooth == o.smooth;
+           sameAt(at, o.at) && hidden == o.hidden && smooth == o.smooth && section == o.section;
 }
 
 const DrawingView* Sheet::findView(const DrawingViewId& view) const {
@@ -448,6 +448,30 @@ std::optional<Diagnostic> checkDrawings(const Drawings& drawings) {
                                                  sideName(v.side) + " isn't next to the " +
                                                  sideName(base->side) +
                                                  ". Pick a side that is, like the top or the right.");
+        }
+    }
+    // Section views: made from another view, with a letter no other section on
+    // their sheet has.
+    for (const auto& sheet : drawings.sheets) {
+        std::set<std::string> labels;
+        for (const auto& v : sheet.views) {
+            if (!v.section) continue;
+            if (v.from.isNil() || v.side == ViewSide::Iso)
+                return error("drawing.section",
+                             v.name +
+                                 " can't be a section: a section is made from another view, seen from a "
+                                 "side next to it, like the top of the front.");
+            const auto& label = v.section->label;
+            const bool letters =
+                !label.empty() && label.size() <= 2 &&
+                std::all_of(label.begin(), label.end(), [](char c) { return c >= 'A' && c <= 'Z'; });
+            if (!letters)
+                return error("drawing.section",
+                             "A section's letter is one or two capital letters, like A or AB. " + v.name +
+                                 " has " + (label.empty() ? std::string("none") : label) + ".");
+            if (!labels.insert(label).second)
+                return error("drawing.section", "There's a section " + label + "-" + label + " on " +
+                                                    sheet.name + " already. Give this one another letter.");
         }
     }
     // Picked sizes: a name no other size has, on a view of their sheet, with

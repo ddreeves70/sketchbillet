@@ -138,6 +138,33 @@ TEST_CASE("sizes and center marks have their own pens and layers", "[io][drawing
           std::string::npos);
 }
 
+TEST_CASE("a section's hatching and cutting line go into the PDF and DXF", "[io][drawing]") {
+    auto s = sheet();
+    auto& v = s.views.front();
+    v.hatch.push_back({kernel::Line2{{10, 10}, {14, 14}}, Pen::Hatch});
+    v.cutLines.push_back({kernel::Line2{{0, 20}, {60, 20}}, Pen::Center});
+    v.cutLines.push_back({kernel::Line2{{0, 20}, {0, 24}}, Pen::Cut});
+    v.cutArrows.push_back({{0, 28}, {-0.7, 24}, {0.7, 24}});
+
+    // The PDF: the hatching thin (0.25 mm), the cutting line's ends thick (0.7 mm), the arrow filled.
+    const std::string pdf = io::pdfBytes({s}, "Bracket");
+    const auto hatch = pdf.find("10 10 m 14 14 l S");
+    REQUIRE(hatch != std::string::npos);
+    CHECK(pdf.rfind("0.25 w [] 0 d", hatch) != std::string::npos);
+    const auto end = pdf.find("0 20 m 0 24 l S");
+    REQUIRE(end != std::string::npos);
+    CHECK(pdf.rfind("0.7 w [] 0 d", end) > pdf.rfind("0.25 w", end));
+    CHECK(pdf.find("0 28 m -0.7 24 l 0.7 24 l h f") != std::string::npos);
+    // The DXF: the hatching on HATCH, the chain on CENTER, its ends and arrow on SECTION.
+    const std::string dxf = io::dxfBytes(s);
+    CHECK(dxf.find("2\nHATCH\n70\n0\n62\n8\n") != std::string::npos);
+    CHECK(dxf.find("2\nSECTION\n70\n0\n62\n6\n") != std::string::npos);
+    CHECK(dxf.find("0\nLINE\n8\nHATCH\n10\n10\n20\n10\n") != std::string::npos);
+    CHECK(dxf.find("0\nLINE\n8\nCENTER\n10\n0\n20\n20\n") != std::string::npos);
+    CHECK(dxf.find("0\nLINE\n8\nSECTION\n10\n0\n20\n20\n") != std::string::npos);
+    CHECK(dxf.find("0\nSOLID\n8\nSECTION\n") != std::string::npos);
+}
+
 TEST_CASE("a size whose edges are gone is red, and an angle's arc is an arc", "[io][drawing]") {
     auto s = sheet();
     model::DrawnSize size;

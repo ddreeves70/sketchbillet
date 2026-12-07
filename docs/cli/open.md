@@ -439,7 +439,10 @@ projection they all use, then each sheet's paper and scale (and whether it was
 picked by itself), its title block as it will show (a line left empty is filled
 in from the design, `-` if there's nothing to fill it with), and each view:
 
-- the side it looks at, and the view it's made from;
+- the side it looks at, and the view it's made from; for a
+  [section](commands.md#drawingadd_section), where it's cut (like
+  `cut at z = 5 mm`, or `cut through the middle`) and how many hatch lines it
+  has;
 - where its middle is on the sheet, in mm from the bottom left corner, and
   whether it was placed by itself;
 - how wide and tall it is on the sheet (mm), and how many lines it has, and how
@@ -506,8 +509,10 @@ its real size: a Letter sheet is a Letter page. Its lines are lines, not a
 picture, so it prints sharp and measures true; print it at **100%** (or
 "actual size"), not "fit to page". Visible lines are 0.5 mm wide, hidden lines
 0.25 mm and dashed. A name ending in `.dxf` writes one sheet for other CAD
-programs: its lines on layers `VISIBLE`, `HIDDEN`, `CENTER` (center marks and
-center lines), `SIZES` (each size's lines, arrowheads and number; a size whose
+programs: its lines on layers `VISIBLE`, `HIDDEN`, `CENTER` (center marks,
+center lines, and the long-and-short line of a section's cutting line),
+`HATCH` (sections' hatching), `SECTION` (the thick ends of a cutting line, and
+its arrows), `SIZES` (each size's lines, arrowheads and number; a size whose
 edges are gone is red, color 1, on the same layer), `BORDER` and `TEXT`, in mm,
 with lines, arcs and circles kept exact. In a PDF, too, a size whose edges are
 gone is red.

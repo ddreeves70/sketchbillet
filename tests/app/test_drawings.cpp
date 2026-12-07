@@ -719,3 +719,19 @@ TEST_CASE("the Size tool adds a size from lines clicked on a view", "[app][drawi
     settle();
     CHECK(app.doc().drawings().sheets[0].picked.empty());
 }
+
+TEST_CASE("a section view is drawn hatched, and its lines can't be picked for a size", "[app][drawing]") {
+    App app;
+    app.trigger("sb.drawings.new_sheet_model");
+    run(app, "drawing.add_section", {{"from", std::string("Front")}, {"side", std::string("top")}});
+    const auto cut = app.drawnView("Section A-A");
+    CHECK_FALSE(cut.hatch.empty());
+    CHECK(app.drawnView("Front").cutLines.size() == 5);
+    app.trigger("sb.drawings.add_size");
+    auto* c = app.canvas();
+    REQUIRE(c->sizeTool());
+    for (const auto& l : cut.visible)
+        if (const auto* s = std::get_if<kernel::Line2>(&l.curve))
+            CHECK_FALSE(c->lineAt(c->toScreen({(s->start.x + s->end.x) / 2, (s->start.y + s->end.y) / 2})));
+    c->grab();  // it paints
+}

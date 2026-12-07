@@ -3,6 +3,7 @@
 #include "sb/io/DrawingExport.h"
 #include "sb/model/DrawingLayout.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -76,13 +77,17 @@ void printDrawingsLine(const model::Document& doc) {
     std::printf("Drawings, %s-angle projection: %s\n", model::projectionName(*d.projection), sheets.c_str());
 }
 
-void printPickedSizeIssues(const model::Document& doc, const model::RebuildReport& report,
-                           kernel::IKernel& kernel) {
+void printDrawingIssues(const model::Document& doc, const model::RebuildReport& report,
+                        kernel::IKernel& kernel) {
     for (const auto& s : doc.drawings().sheets) {
-        if (s.picked.empty()) continue;
+        const bool sections = std::any_of(s.views.begin(), s.views.end(),
+                                          [](const model::DrawingView& v) { return v.section; });
+        if (s.picked.empty() && !sections) continue;
         Diagnostics issues;
         for (const auto& d : model::drawSheet(doc, report, kernel, s).issues)
-            if (d.code == "drawing.size_gone" || d.code == "drawing.size_picked") issues.push_back(d);
+            if (d.code == "drawing.size_gone" || d.code == "drawing.size_picked" ||
+                d.code == "drawing.section_missed")
+                issues.push_back(d);
         printIssues(issues);
     }
 }
@@ -111,6 +116,18 @@ void printSheets(const model::Document& doc, const model::RebuildReport& report,
             if (const auto* base = v.from.isNil() ? nullptr : s.findView(v.from))
                 how += ", from " + base->name;
             if (v.scale) how += ", scale " + model::scaleText(*v.scale);
+            if (v.section) {
+                // On the axis it looks along: z from the top or bottom, y from the front or back, x from the
+                // sides.
+                const char* axis = v.side == model::ViewSide::Top || v.side == model::ViewSide::Bottom ? "z"
+                                   : v.side == model::ViewSide::Front || v.side == model::ViewSide::Back
+                                       ? "y"
+                                       : "x";
+                how += ", cut " +
+                       (v.section->at ? std::string("at ") + axis + " = " + mm(*v.section->at) + " mm"
+                                      : std::string("through the middle")) +
+                       ", " + std::to_string(w.hatch.size()) + " hatch lines";
+            }
             how += ", at " + mm(w.at.x) + ", " + mm(w.at.y) + " mm";
             if (w.placedByItself) how += " (placed by itself)";
             how += ", " + mm(w.size.x) + " x " + mm(w.size.y) + " mm, " +

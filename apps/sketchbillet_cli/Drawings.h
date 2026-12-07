@@ -20,10 +20,11 @@ void useComputersCountry();
 void printDrawingsLine(const model::Document& doc);
 
 // After `run`: a warning for each size the student picked that can't be drawn,
-// or whose edges are gone (drawn red), so they hear about it when they add it
-// or change the part. Prints nothing if no sheet has picked sizes.
-void printPickedSizeIssues(const model::Document& doc, const model::RebuildReport& report,
-                           kernel::IKernel& kernel);
+// or whose edges are gone (drawn red), and each section whose cut misses the
+// part, so they hear about it when they add it or change the part. Prints
+// nothing if no sheet has picked sizes or sections.
+void printDrawingIssues(const model::Document& doc, const model::RebuildReport& report,
+                        kernel::IKernel& kernel);
 
 // Every sheet as it's drawn: its paper, scale, title block, and where each
 // view is, how big, and how many lines it has (open --sheets).

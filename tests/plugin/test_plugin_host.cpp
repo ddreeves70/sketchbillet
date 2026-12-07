@@ -98,6 +98,7 @@ TEST_CASE("sb.modeling loads and its commands work", "[plugin][host]") {
                                                         "component.rename",
                                                         "document.set_units",
                                                         "drawing.add_projected_view",
+                                                        "drawing.add_section",
                                                         "drawing.add_sheet",
                                                         "drawing.add_size",
                                                         "drawing.add_view",

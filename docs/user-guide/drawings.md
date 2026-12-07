@@ -202,6 +202,44 @@ Every change can be undone with **Ctrl+Z**.
 - For a **laser cutter** or a CNC router, export just one view by itself at
   1:1, with no border: see [Export a drawing](../cli/open.md#export-a-drawing).
 
+## Section views
+
+A **section view** shows the inside of a part: it's cut through, like a loaf
+of bread, and you look at the cut. The faces the cut made are **hatched**
+with thin slanted lines, so you can tell solid from empty: how thick a wall
+is, how deep a pocket goes, what a hole looks like along its length.
+
+The view you cut across shows the **cutting line**: long and short dashes,
+thick at the ends, with an arrow at each end pointing the way you look, and a
+letter, like **A**. The section is called **Section A-A**, so the reader can
+match the two.
+
+![A bracket's front view with cutting line A-A through its hole, and Section A-A, hatched, beside it](images/app-drawing-section.png)
+
+For now, add one with `sketchbillet_cli`, using
+[`drawing.add_section`](../cli/commands.md#drawingadd_section): say which
+view it's cut across, which side you look from, and where the cut is. For the
+bracket above, cut across the front view 30 mm from the left (through the
+hole), seen from the right:
+
+```
+sketchbillet_cli run --open Bracket.sb --save Bracket.sb drawing.add_section from=Front side=right cut_at=30
+```
+
+Leave `cut_at` out to cut through the middle. Move the cut later with
+[`drawing.set_view`](../cli/commands.md#drawingset_view) `cut_at=`. A
+section has no hidden lines and no sizes of its own; sizes go on the other
+views.
+
+Tips:
+
+- Cut through what you want to show: a hole's middle, a wall, a pocket.
+- A section goes where a view of that side would go. If a view is already
+  there, it goes one place further out.
+- If the cut misses the part (a cut 40 mm up a part 30 mm tall), the section is
+  drawn uncut, and you're told.
+- On a small drawing, a thin wall may get only a few hatch lines, or none.
+
 ## Tips
 
 - **Hidden lines** are dashed: edges you couldn't see from that side, like a
@@ -214,5 +252,5 @@ Every change can be undone with **Ctrl+Z**.
 - A size you need isn't there, like how far apart two holes are? Give it a
   dimension in the hole's sketch, and it's on the drawing too; or
   [add a size of your own](#add-sizes-of-your-own).
-- **Coming soon:** section views that cut a part open, and drawings of
-  assemblies with a parts list.
+- **Coming soon:** drawing a section's cutting line with the mouse, sections of
+  assemblies, and drawings of assemblies with a parts list.

@@ -63,6 +63,25 @@ struct DrawingScale {
     bool operator==(const DrawingScale& other) const = default;
 };
 
+/// Where a section view cuts the part: a flat cut, square to the way the view
+/// looks. The part between the cut and the viewer is taken away, so the view
+/// shows the inside, with the faces the cut made hatched.
+struct SectionCut {
+    /// Where the cut is, on the axis the view looks along (mm from the model's
+    /// 0, 0, 0): the height (z) for a view of the top or bottom, y for the front
+    /// or back, x for the left or right. None: through the middle of the part.
+    std::optional<double> at;
+    /// Its letter, like "A": the cutting line on the view it's made from says
+    /// A at each end, and the view is "Section A-A". No two sections on a sheet
+    /// share one.
+    std::string label = "A";
+
+    /// Compares two cuts.
+    /// @param other The other.
+    /// @return True if both fields are the same.
+    bool operator==(const SectionCut& other) const = default;
+};
+
 /// One view on a sheet: the model seen straight on from one side.
 struct DrawingView {
     DrawingViewId id{};               ///< Stays the same for as long as it's there.
@@ -81,6 +100,10 @@ struct DrawingView {
     std::optional<kernel::Point2> at;
     bool hidden = true;   ///< Shows hidden lines (behind something), dashed.
     bool smooth = false;  ///< Shows smooth edges, where faces meet without a corner.
+    /// For a section view: where it cuts the part. Only a projected view (one
+    /// made from another) can be a section; the view it's made from shows the
+    /// cutting line.
+    std::optional<SectionCut> section;
 
     /// Compares two views, for tests and undo.
     /// @param other The other view.
