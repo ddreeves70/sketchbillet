@@ -4,10 +4,11 @@
 #include "DrawingRegistry.h"
 
 #include <algorithm>
-#include <charconv>
 #include <cmath>
 #include <ctime>
+#include <locale>
 #include <set>
+#include <sstream>
 
 #include "sb/model/Commands.h"
 #include "sb/model/Document.h"
@@ -108,9 +109,12 @@ std::optional<DrawingScale> scaleArg(const Args& a, const char* none, bool& isNo
 // A cut's place: a number of mm, or "middle" (none) for through the middle of the part.
 std::optional<std::optional<double>> cutPlace(const std::string& text) {
     if (text == "middle") return std::optional<double>{};
+    // Read the same whatever language the computer uses ("1.5", never "1,5").
+    std::istringstream in(text);
+    in.imbue(std::locale::classic());
     double v = 0;
-    const auto r = std::from_chars(text.data(), text.data() + text.size(), v);
-    if (r.ec != std::errc() || r.ptr != text.data() + text.size() || !std::isfinite(v)) return std::nullopt;
+    in >> v;
+    if (!in || in.peek() != std::char_traits<char>::eof() || !std::isfinite(v)) return std::nullopt;
     return std::optional<double>{v};
 }
 
