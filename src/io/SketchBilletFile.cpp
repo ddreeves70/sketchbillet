@@ -1320,6 +1320,11 @@ json drawingsJson(const model::Drawings& drawings) {
             if (v.at) view["at"] = json::array({v.at->x, v.at->y});
             view["hidden"] = v.hidden;
             view["smooth"] = v.smooth;
+            if (v.section) {
+                json cut{{"label", v.section->label}};
+                if (v.section->at) cut["at"] = *v.section->at;
+                view["section"] = std::move(cut);
+            }
             views.push_back(std::move(view));
         }
         const auto& t = sheet.title;
@@ -1449,6 +1454,19 @@ std::optional<model::Drawings> drawingsFromJson(const json& j, std::string& why)
             }
             v.hidden = vj.value("hidden", true);
             v.smooth = vj.value("smooth", false);
+            if (vj.contains("section")) {
+                const json& cj = vj["section"];
+                const auto label = text(cj, "label");
+                const bool atGood = !cj.is_object() || !cj.contains("at") || cj["at"].is_number();
+                if (!cj.is_object() || !label || !atGood) {
+                    why = "section " + *vname + " has a cut that can't be read";
+                    return std::nullopt;
+                }
+                model::SectionCut cut;
+                cut.label = *label;
+                if (cj.contains("at")) cut.at = cj["at"].get<double>();
+                v.section = cut;
+            }
             sheet.views.push_back(std::move(v));
         }
         const json sizes = sj.value("sizes", json::array());

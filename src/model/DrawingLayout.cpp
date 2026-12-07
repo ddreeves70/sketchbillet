@@ -29,7 +29,82 @@ struct Unplaced {
     kernel::Point2 at{};                 // where its middle goes on the sheet, once placed
     sizes::SizedView sized;              // for its sizes
     std::vector<sizes::Assigned> sizes;  // its sizes, before they're laid out
+    // For a section view: where it's cut (on the axis it looks along), and the
+    // edges of the faces the cut made, on its paper at 1:1, for each shape, to hatch.
+    std::optional<double> cutAt;
+    std::vector<std::vector<std::pair<kernel::Point2, kernel::Point2>>> cutEdges;
+    std::vector<sizes::Axis3> cutAxes;  // the axes the cut goes along, for center lines
 };
+
+// A point's or direction's part along an axis: 0 x, 1 y, 2 z.
+double along(const kernel::Vec3& v, int k) {
+    return k == 0 ? v.x : k == 1 ? v.y : v.z;
+}
+
+// The axis a view looks along: the one its look is most along.
+int axisOf(const kernel::Vec3& look) {
+    const double ax = std::abs(look.x), ay = std::abs(look.y), az = std::abs(look.z);
+    return ax >= ay && ax >= az ? 0 : ay >= az ? 1 : 2;
+}
+
+// A line of a view as straight pieces, at 1:1: an arc or circle as chords.
+std::vector<std::pair<kernel::Point2, kernel::Point2>> chords(const kernel::Curve2& curve) {
+    std::vector<std::pair<kernel::Point2, kernel::Point2>> out;
+    const auto round = [&](const kernel::Point2& c, double r, double a0, double a1) {
+        const int n = std::max(8, static_cast<int>(std::ceil((a1 - a0) / (2 * std::acos(-1.0)) * 72)));
+        kernel::Point2 last{c.x + r * std::cos(a0), c.y + r * std::sin(a0)};
+        for (int i = 1; i <= n; ++i) {
+            const double a = a0 + (a1 - a0) * i / n;
+            const kernel::Point2 next{c.x + r * std::cos(a), c.y + r * std::sin(a)};
+            out.push_back({last, next});
+            last = next;
+        }
+    };
+    if (const auto* l = std::get_if<kernel::Line2>(&curve)) {
+        out.push_back({l->start, l->end});
+    } else if (const auto* a = std::get_if<kernel::Arc2>(&curve)) {
+        round(a->center, a->radius, a->startAngle, a->endAngle);
+    } else if (const auto* c = std::get_if<kernel::Circle2>(&curve)) {
+        round(c->center, c->radius, 0, 2 * std::acos(-1.0));
+    } else {
+        const auto& pts = std::get<kernel::Polyline2>(curve).points;
+        for (std::size_t i = 1; i < pts.size(); ++i) out.push_back({pts[i - 1], pts[i]});
+    }
+    return out;
+}
+
+// Hatching inside closed outlines (on the sheet): lines at 45 degrees, `gap`
+// apart, from one crossing of the outlines to the next, in and out in turn.
+// The lines line up with the sheet's corner, so they don't move as it redraws.
+std::vector<SheetLine> hatching(const std::vector<std::pair<kernel::Point2, kernel::Point2>>& outline,
+                                double gap) {
+    std::vector<SheetLine> out;
+    if (outline.empty()) return out;
+    const double h = std::sqrt(0.5);
+    const kernel::Point2 u{h, h}, n{-h, h};  // along the hatching, and across it
+    const auto dotOf = [](const kernel::Point2& p, const kernel::Point2& d) { return p.x * d.x + p.y * d.y; };
+    double lo = 1e300, hi = -1e300;
+    for (const auto& [a, b] : outline) {
+        lo = std::min({lo, dotOf(a, n), dotOf(b, n)});
+        hi = std::max({hi, dotOf(a, n), dotOf(b, n)});
+    }
+    for (double t = std::ceil(lo / gap) * gap; t <= hi; t += gap) {
+        std::vector<double> at;
+        for (const auto& [a, b] : outline) {
+            const double da = dotOf(a, n) - t, db = dotOf(b, n) - t;
+            if ((da < 0) == (db < 0)) continue;  // one end on each side, a corner counted once
+            const double f = da / (da - db);
+            at.push_back(dotOf({a.x + f * (b.x - a.x), a.y + f * (b.y - a.y)}, u));
+        }
+        std::sort(at.begin(), at.end());
+        for (std::size_t i = 0; i + 1 < at.size(); i += 2) {
+            if (at[i + 1] - at[i] < 1e-9) continue;
+            const auto point = [&](double w) { return kernel::Point2{t * n.x + w * u.x, t * n.y + w * u.y}; };
+            out.push_back({kernel::Line2{point(at[i]), point(at[i + 1])}, Pen::Hatch});
+        }
+    }
+    return out;
+}
 
 kernel::Point2 middle(const Unplaced& u) {
     return {(u.lo.x + u.hi.x) / 2, (u.lo.y + u.hi.y) / 2};
@@ -90,6 +165,101 @@ kernel::ViewLine placed(kernel::ViewLine l, double s, const kernel::Point2& from
         for (auto& p : std::get<kernel::Polyline2>(l.curve).points) p = move(p);
     }
     return l;
+}
+
+// Works out a section view's lines: the shapes cut where its SectionCut says,
+// with the part between the cut and the viewer taken away, and the edges of
+// the faces the cut made, for hatching. Its lines don't say which edges of
+// the bodies they are (ViewLine::edge is -1): they're edges of the cut shapes.
+void section(Unplaced& u, const DrawingView& v, const Sheet& sheet,
+             const std::vector<kernel::ShapeHandle>& shapes, kernel::IKernel& kernel,
+             const kernel::ProjectOptions& options, Diagnostics& issues) {
+    const auto look = viewDirection(v.side).look;
+    const int k = axisOf(look);
+    const char* axisName = k == 0 ? "x" : k == 1 ? "y" : "z";
+    kernel::Box3 all{};
+    bool any = false;
+    for (const auto& shape : shapes) {
+        const auto b = kernel.bounds(shape);
+        if (!any) {
+            all = b;
+            any = true;
+            continue;
+        }
+        all.min = {std::min(all.min.x, b.min.x), std::min(all.min.y, b.min.y), std::min(all.min.z, b.min.z)};
+        all.max = {std::max(all.max.x, b.max.x), std::max(all.max.y, b.max.y), std::max(all.max.z, b.max.z)};
+    }
+    const double lo = along({all.min.x, all.min.y, all.min.z}, k),
+                 hi = along({all.max.x, all.max.y, all.max.z}, k);
+    const double at = v.section->at.value_or((lo + hi) / 2);
+    u.cutAt = at;
+    const auto mm = [](double x) {
+        char text[32];
+        std::snprintf(text, sizeof text, "%.2f", x);
+        return std::string(text);
+    };
+    if (at <= lo + 1e-6 || at >= hi - 1e-6) {
+        issues.push_back({"drawing.section_missed",
+                          Severity::Warning,
+                          v.name + " on " + sheet.name + " cuts at " + axisName + " = " + mm(at) +
+                              " mm, which misses the part (it's from " + mm(lo) + " to " + mm(hi) +
+                              " mm), so it's "
+                              "drawn uncut. Move the cut into the part with drawing.set_view cut_at, or use "
+                              "cut_at=middle to cut through its middle.",
+                          {}});
+        u.lines = kernel.project(shapes, viewDirection(v.side), options);
+        return;
+    }
+    // A box over the part on the viewer's side of the cut: the viewer is on the
+    // side the view looks away from.
+    const double pad = 10;
+    kernel::Point3 corner{all.min.x - pad, all.min.y - pad, all.min.z - pad};
+    kernel::Vec3 size{all.max.x - all.min.x + 2 * pad, all.max.y - all.min.y + 2 * pad,
+                      all.max.z - all.min.z + 2 * pad};
+    const bool viewerHigh = along(look, k) < 0;  // looking down: the viewer is above
+    const double from = viewerHigh ? at : lo - pad, to = viewerHigh ? hi + pad : at;
+    (k == 0 ? corner.x : k == 1 ? corner.y : corner.z) = from;
+    (k == 0 ? size.x : k == 1 ? size.y : size.z) = to - from;
+    const auto away = kernel.makeBox(corner, size.x, size.y, size.z);
+    std::vector<kernel::ShapeHandle> cut;
+    std::vector<int> which;  // each cut shape's place in `shapes`
+    for (std::size_t i = 0; i < shapes.size(); ++i) {
+        if (!away.ok()) break;
+        auto left = kernel.boolean(kernel::BoolOp::Cut, shapes[i], away.shape);
+        if (!left.ok() || kernel.massProps(left.shape).volume < 1e-9) continue;  // all of it was taken away
+        cut.push_back(left.shape);
+        which.push_back(static_cast<int>(i));
+    }
+    if (cut.empty()) {
+        u.lines = kernel.project(shapes, viewDirection(v.side), options);
+        return;
+    }
+    u.lines = kernel.project(cut, viewDirection(v.side), options);
+    if (!u.lines.ok()) return;
+    // The faces the cut made: the edges that lie on the cut, as the view sees them.
+    std::vector<kernel::Elements> elements;
+    for (const auto& c : cut) elements.push_back(kernel.elements(c));
+    u.cutEdges.assign(shapes.size(), {});
+    for (auto* list : {&u.lines.visible, &u.lines.hidden})
+        for (auto& l : *list) {
+            const auto shape = static_cast<std::size_t>(l.shape);
+            if (shape < cut.size() && l.edge >= 0 && list == &u.lines.visible) {
+                const auto& el = elements[shape];
+                if (static_cast<std::size_t>(l.edge) < el.edges.size()) {
+                    const auto& e = el.edges[static_cast<std::size_t>(l.edge)];
+                    const double dir = std::abs(along(e.direction, k));
+                    const bool onCut = std::abs(along({e.center.x, e.center.y, e.center.z}, k) - at) < 1e-6 &&
+                                       (e.geom == kernel::GeomKind::Line     ? dir < 1e-6
+                                        : e.geom == kernel::GeomKind::Circle ? std::abs(dir - 1) < 1e-6
+                                                                             : true);
+                    if (onCut)
+                        for (const auto& piece : chords(l.curve))
+                            u.cutEdges[static_cast<std::size_t>(which[shape])].push_back(piece);
+                }
+            }
+            l.edge = -1;
+            if (shape < which.size()) l.shape = which[shape];
+        }
 }
 
 // The shapes a sheet shows, and their names: a part's finished bodies, or each
@@ -294,8 +464,10 @@ double penWidth(Pen pen) {
         case Pen::Thin:
         case Pen::Size:
         case Pen::Center:
+        case Pen::Hatch:
             return 0.25;
         case Pen::Border:
+        case Pen::Cut:
             return 0.7;
     }
     return 0.25;
@@ -433,6 +605,16 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
                 const auto offset = place.value_or(kernel::Point2{1, 1});
                 u.base = views[b].base;
                 u.cell = {views[b].cell.x + offset.x, views[b].cell.y + offset.y};
+                // Its place is taken (a section beside the view of that side):
+                // the next place out, the same way.
+                const auto taken = [&] {
+                    for (std::size_t o = 0; o < i; ++o)
+                        if (views[o].base == u.base && views[o].cell.x == u.cell.x &&
+                            views[o].cell.y == u.cell.y)
+                            return true;
+                    return false;
+                };
+                while (place && taken()) u.cell = {u.cell.x + offset.x, u.cell.y + offset.y};
                 if (offset.x == 0 || offset.y == 0)
                     u.lineUp = kernel::Point2{offset.x != 0 ? 1.0 : 0.0, offset.y != 0 ? 1.0 : 0.0};
                 break;
@@ -445,6 +627,21 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
         kernel::ProjectOptions options;
         options.hidden = v.hidden;
         options.smooth = v.smooth;
+        if (v.section && !v.from.isNil()) {
+            section(u, v, sheet, shapes, kernel, options, out.issues);
+            if (!u.lines.ok()) {
+                out.issues.push_back(
+                    {"drawing.view_failed",
+                     Severity::Warning,
+                     v.name + " on " + sheet.name + " couldn't be drawn: " +
+                         (u.lines.issues.empty() ? std::string() : u.lines.issues.front().message),
+                     {}});
+                u.lines = {};
+                continue;
+            }
+            box(u);
+            continue;
+        }
         u.lines = kernel.project(shapes, viewDirection(v.side), options);
         if (!u.lines.ok()) {
             out.issues.push_back(
@@ -469,10 +666,22 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
             u.sized.direction = viewDirection(u.view->side);
             u.sized.lines = &u.lines;
             u.sized.axes = &axes;
+            // A section's center lines: only along the holes it cuts through
+            // (the others are behind the cut, and not drawn).
+            if (u.view->section && u.cutAt) {
+                const int k = axisOf(viewDirection(u.view->side).look);
+                for (const auto& axis : axes)
+                    if (std::abs(along({axis.from.x, axis.from.y, axis.from.z}, k) - *u.cutAt) < 1e-6 &&
+                        std::abs(along({axis.to.x, axis.to.y, axis.to.z}, k) - *u.cutAt) < 1e-6)
+                        u.cutAxes.push_back(axis);
+                u.sized.axes = &u.cutAxes;
+            }
             u.sized.lo = u.lo;
             u.sized.hi = u.hi;
-            u.sized.usable =
-                u.view->side != ViewSide::Iso && !(u.lines.visible.empty() && u.lines.hidden.empty());
+            // No sizes on an Iso view (not true size), or a section's yet (its
+            // lines are the cut shapes', not the bodies').
+            u.sized.usable = u.view->side != ViewSide::Iso && !u.view->section &&
+                             !(u.lines.visible.empty() && u.lines.hidden.empty());
             for (std::size_t j = 0; j < views.size(); ++j) {
                 if (j == i || views[j].base != u.base) continue;
                 const auto& c = views[j].cell;
@@ -629,6 +838,76 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
         }
         d.sizes = std::move(laid.sizes);
         d.centerLines = std::move(laid.centerLines);
+        // A section's hatching, on each shape's cut faces: closer on a small view.
+        for (const auto& edges : u.cutEdges) {
+            if (edges.empty()) continue;
+            std::vector<std::pair<kernel::Point2, kernel::Point2>> onSheet;
+            double x0 = 1e300, x1 = -1e300, y0 = 1e300, y1 = -1e300;
+            for (const auto& [a, b] : edges) {
+                const auto pa = kernel::Point2{u.at.x + s * (a.x - from.x), u.at.y + s * (a.y - from.y)};
+                const auto pb = kernel::Point2{u.at.x + s * (b.x - from.x), u.at.y + s * (b.y - from.y)};
+                onSheet.push_back({pa, pb});
+                x0 = std::min({x0, pa.x, pb.x});
+                x1 = std::max({x1, pa.x, pb.x});
+                y0 = std::min({y0, pa.y, pb.y});
+                y1 = std::max({y1, pa.y, pb.y});
+            }
+            const double gap = std::min(x1 - x0, y1 - y0) < 20 ? 1.5 : 2.5;
+            for (auto& l : hatching(onSheet, gap)) d.hatch.push_back(std::move(l));
+        }
+        // The cutting line of each section made from this view, across it where
+        // the cut is, with an arrow at each end the way the section looks.
+        for (std::size_t j = 0; j < views.size(); ++j) {
+            const auto& sv = sheet.views[j];
+            if (!sv.section || sv.from != v.id || !views[j].cutAt) continue;
+            const auto dir = viewDirection(v.side);
+            const kernel::Vec3 up = dir.up;
+            const kernel::Vec3 right{dir.look.y * up.z - dir.look.z * up.y,
+                                     dir.look.z * up.x - dir.look.x * up.z,
+                                     dir.look.x * up.y - dir.look.y * up.x};
+            const auto sightLook = viewDirection(sv.side).look;
+            const int k = axisOf(sightLook);
+            const double c = *views[j].cutAt;
+            const bool flat = std::abs(along(up, k)) > 0.5;  // the cut runs across this view
+            // Its ends on the sheet, 3 mm past the view's lines: its letters stay
+            // clear of the sizes, which start 10 mm out.
+            kernel::Point2 e1, e2;
+            if (flat) {
+                const double y = u.at.y + s * (c * along(up, k) - from.y);
+                e1 = {d.at.x - d.size.x / 2 - 3, y};
+                e2 = {d.at.x + d.size.x / 2 + 3, y};
+            } else {
+                const double x = u.at.x + s * (c * along(right, k) - from.x);
+                e1 = {x, d.at.y - d.size.y / 2 - 3};
+                e2 = {x, d.at.y + d.size.y / 2 + 3};
+            }
+            const kernel::Point2 sight{along(right, k) * along(sightLook, k),
+                                       along(up, k) * along(sightLook, k)};
+            const double len = std::hypot(e2.x - e1.x, e2.y - e1.y);
+            const kernel::Point2 t{(e2.x - e1.x) / len, (e2.y - e1.y) / len};
+            const auto at = [](const kernel::Point2& p, const kernel::Point2& w, double k2) {
+                return kernel::Point2{p.x + k2 * w.x, p.y + k2 * w.y};
+            };
+            d.cutLines.push_back({kernel::Line2{e1, e2}, Pen::Center});
+            d.cutLines.push_back({kernel::Line2{e1, at(e1, t, 5)}, Pen::Cut});
+            d.cutLines.push_back({kernel::Line2{at(e2, t, -5), e2}, Pen::Cut});
+            for (const auto& e : {e1, e2}) {
+                const auto tip = at(e, sight, 8);
+                d.cutLines.push_back({kernel::Line2{e, at(e, sight, 4)}, Pen::Cut});
+                const auto back = at(e, sight, 4);
+                d.cutArrows.push_back({tip,
+                                       {back.x - 0.7 * sight.y, back.y + 0.7 * sight.x},
+                                       {back.x + 0.7 * sight.y, back.y - 0.7 * sight.x}});
+                // Its letter just past the arrow's point.
+                const auto letter = at(e, sight, 8 + 2 + 2.5);
+                SheetText text;
+                text.at = {letter.x, letter.y - 2.5};
+                text.height = 5;
+                text.text = sv.section->label;
+                text.align = TextAlign::Center;
+                out.texts.push_back(std::move(text));
+            }
+        }
         labelDrops.push_back(labelDrop(laid.margin[2]));
         out.views.push_back(std::move(d));
     }

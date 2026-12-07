@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <cmath>
 #include <ctime>
+#include <locale>
 #include <set>
+#include <sstream>
 
 #include "sb/model/Commands.h"
 #include "sb/model/Document.h"
@@ -102,6 +104,31 @@ std::optional<DrawingScale> scaleArg(const Args& a, const char* none, bool& isNo
                       "2:1 for twice the size. You wrote " +
                           text + ".");
     return scale;
+}
+
+// A cut's place: a number of mm, or "middle" (none) for through the middle of the part.
+std::optional<std::optional<double>> cutPlace(const std::string& text) {
+    if (text == "middle") return std::optional<double>{};
+    // Read the same whatever language the computer uses ("1.5", never "1,5").
+    std::istringstream in(text);
+    in.imbue(std::locale::classic());
+    double v = 0;
+    in >> v;
+    if (!in || in.peek() != std::char_traits<char>::eof() || !std::isfinite(v)) return std::nullopt;
+    return std::optional<double>{v};
+}
+
+// The first letter no section on a sheet has: A, B, C, ... (not I, O or Q,
+// which look like 1, 0 and O).
+std::string freeLabel(const Sheet& sheet) {
+    for (char c = 'A'; c <= 'Z'; ++c) {
+        if (c == 'I' || c == 'O' || c == 'Q') continue;
+        const std::string label(1, c);
+        if (std::none_of(sheet.views.begin(), sheet.views.end(),
+                         [&](const DrawingView& v) { return v.section && v.section->label == label; }))
+            return label;
+    }
+    return "AA";
 }
 
 kernel::Point2 point(const sketch::Point2& p) {
@@ -324,6 +351,63 @@ void addDrawingCommands(CommandRegistry& r) {
               return change(std::move(d), label);
           });
 
+    const ArgSpec cutAtArg{
+        "cut_at",
+        ArgType::Text,
+        "Where the cut is, in mm on the axis the section looks along: the height (z) for a section seen from "
+        "the top or bottom, y from the front or back, x from the left or right. Or middle, for through the "
+        "middle of the part.",
+        false,
+        {}};
+    r.add(
+        {"drawing.add_section",
+         "Add section view",
+         "Adds a section view: the part cut through, seen from a side next to a view on the sheet, with the "
+         "faces the cut made hatched. The view it's made from shows where it's cut, with arrows.",
+         {sheetArg,
+          {"from", ArgType::Text, "The view it's cut across, like Front.", true, {}},
+          {"side", ArgType::Choice,
+           "Which side it looks from, next to that view's, like top: the arrows point that way.", true,
+           kSidesWords},
+          cutAtArg,
+          {"label", ArgType::Text, "Its letter. Default the first free one: A, B, C, ...", false, {}},
+          {"name", ArgType::Text, "Its name. Default Section A-A, with its letter.", false, {}}}},
+        [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
+            auto [i, bad] = sheetOf(doc, a);
+            if (bad) return std::move(bad);
+            Drawings d = doc.drawings();
+            auto& sheet = d.sheets[i];
+            auto [b, noBase] = viewOf(sheet, a, "from");
+            if (noBase) return std::move(noBase);
+            DrawingView v;
+            v.side = *parseSide(argText(a, "side"));
+            v.from = sheet.views[b].id;
+            v.hidden = false;  // a section shows what the cut opens up, not what's behind it
+            if (v.side == ViewSide::Iso || sheet.views[b].side == ViewSide::Iso ||
+                !projectedPlace(sheet.views[b].side, v.side, Projection::ThirdAngle))
+                return problem(
+                    "drawing.section",
+                    "A section looks from a side next to the view it's cut across, like the top or "
+                    "the right of the front, not from " +
+                        argText(a, "side") + ".");
+            SectionCut cut;
+            if (a.count("cut_at")) {
+                const auto place = cutPlace(argText(a, "cut_at"));
+                if (!place)
+                    return problem("drawing.section",
+                                   "cut_at is a number of mm, like 5, or middle. You wrote " +
+                                       argText(a, "cut_at") + ".");
+                cut.at = *place;
+            }
+            cut.label = a.count("label") ? argText(a, "label") : freeLabel(sheet);
+            v.name = a.count("name") ? argText(a, "name")
+                                     : freeViewName(sheet, "Section " + cut.label + "-" + cut.label);
+            v.section = cut;
+            const std::string label = "Add " + v.name + " to " + sheet.name;
+            sheet.views.push_back(std::move(v));
+            return change(std::move(d), label);
+        });
+
     r.add({"drawing.move_view",
            "Move drawing view",
            "Moves a view on its sheet. The views made from it move with it. Leave out where to put it back "
@@ -361,28 +445,54 @@ void addDrawingCommands(CommandRegistry& r) {
               return change(std::move(d), label);
           });
 
-    r.add({"drawing.set_view",
-           "Change drawing view",
-           "Changes a view's name, or whether it shows hidden lines (dashed) and smooth edges.",
-           {sheetArg,
-            {"view", ArgType::Text, "Which view, like Front.", true, {}},
-            {"name", ArgType::Text, "Its new name.", false, {}},
-            {"hidden", ArgType::Bool, "True to show lines behind something, dashed.", false, {}},
-            {"smooth", ArgType::Bool, "True to show edges where faces meet smoothly.", false, {}}}},
-          [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
-              auto [i, bad] = sheetOf(doc, a);
-              if (bad) return std::move(bad);
-              Drawings d = doc.drawings();
-              auto& sheet = d.sheets[i];
-              auto [j, noView] = viewOf(sheet, a);
-              if (noView) return std::move(noView);
-              auto& v = sheet.views[j];
-              const std::string label = "Change " + v.name;
-              if (a.count("name")) v.name = argText(a, "name");
-              if (a.count("hidden")) v.hidden = argBool(a, "hidden", true);
-              if (a.count("smooth")) v.smooth = argBool(a, "smooth", false);
-              return change(std::move(d), label);
-          });
+    r.add(
+        {"drawing.set_view",
+         "Change drawing view",
+         "Changes a view's name, or whether it shows hidden lines (dashed) and smooth edges; for a section, "
+         "where it's cut and its letter.",
+         {sheetArg,
+          {"view", ArgType::Text, "Which view, like Front.", true, {}},
+          {"name", ArgType::Text, "Its new name.", false, {}},
+          {"hidden", ArgType::Bool, "True to show lines behind something, dashed.", false, {}},
+          {"smooth", ArgType::Bool, "True to show edges where faces meet smoothly.", false, {}},
+          cutAtArg,
+          {"label",
+           ArgType::Text,
+           "A section's new letter, like B. If its name was Section A-A, it becomes Section B-B.",
+           false,
+           {}}}},
+        [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
+            auto [i, bad] = sheetOf(doc, a);
+            if (bad) return std::move(bad);
+            Drawings d = doc.drawings();
+            auto& sheet = d.sheets[i];
+            auto [j, noView] = viewOf(sheet, a);
+            if (noView) return std::move(noView);
+            auto& v = sheet.views[j];
+            const std::string label = "Change " + v.name;
+            if (a.count("name")) v.name = argText(a, "name");
+            if (a.count("hidden")) v.hidden = argBool(a, "hidden", true);
+            if (a.count("smooth")) v.smooth = argBool(a, "smooth", false);
+            if ((a.count("cut_at") || a.count("label")) && !v.section)
+                return problem(
+                    "drawing.section",
+                    v.name + " isn't a section, so it has no cut. Add one with drawing.add_section.");
+            if (a.count("cut_at")) {
+                const auto place = cutPlace(argText(a, "cut_at"));
+                if (!place)
+                    return problem("drawing.section",
+                                   "cut_at is a number of mm, like 5, or middle. You wrote " +
+                                       argText(a, "cut_at") + ".");
+                v.section->at = *place;
+            }
+            if (a.count("label")) {
+                const auto old = v.section->label;
+                v.section->label = argText(a, "label");
+                if (!a.count("name") && v.name == "Section " + old + "-" + old)
+                    v.name = "Section " + v.section->label + "-" + v.section->label;
+            }
+            return change(std::move(d), label);
+        });
 
     r.add(
         {"drawing.set_scale",
@@ -556,6 +666,12 @@ void addDrawingCommands(CommandRegistry& r) {
                     sheet.views[j].name +
                         " is an Iso view, where lengths aren't their true size. Pick the size on a "
                         "view that looks straight at the part, like Front.");
+            if (sheet.views[j].section)
+                return problem(
+                    "drawing.size_view",
+                    sheet.views[j].name +
+                        " is a section: sizes can't go on one yet. Pick the size on a view of the whole "
+                        "part, like Front.");
             PickedSize p;
             p.view = sheet.views[j].id;
             p.kind = *parsePickedKind(argText(a, "kind"));

@@ -29,6 +29,7 @@ Commands for sketchbillet_cli run:
   component.rename         Rename component
   document.set_units       Set units
   drawing.add_projected_view Add projected view
+  drawing.add_section      Add section view
   drawing.add_sheet        Add drawing sheet
   drawing.add_size         Add size to drawing
   drawing.add_view         Add drawing view

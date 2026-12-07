@@ -63,6 +63,18 @@ void paintSheet(QPainter& p, const model::DrawnSheet& sheet, const SheetPlacemen
         for (const auto& l : v.hidden) p.strokePath(pathOf(l.curve, shift), penFor(model::Pen::Hidden));
         for (const auto& l : v.visible) p.strokePath(pathOf(l.curve, shift), penFor(model::Pen::Visible));
         for (const auto& l : v.centerLines) p.strokePath(pathOf(l.curve, shift), penFor(model::Pen::Center));
+        for (const auto& l : v.hatch) p.strokePath(pathOf(l.curve, shift), penFor(model::Pen::Hatch));
+        // Sections' cutting lines across this view, and their arrows.
+        for (const auto& l : v.cutLines) p.strokePath(pathOf(l.curve, shift), penFor(l.pen));
+        for (const auto& a : v.cutArrows) {
+            QPainterPath head;
+            const auto to = [&](const kernel::Point2& q) { return at({q.x + shift.x, q.y + shift.y}, tall); };
+            head.moveTo(to(a.tip));
+            head.lineTo(to(a.left));
+            head.lineTo(to(a.right));
+            head.closeSubpath();
+            p.fillPath(head, Qt::black);
+        }
         for (const auto& size : v.sizes) {
             // Red when what it measured is gone from the part.
             const QColor color = size.gone ? QColor(Qt::red) : QColor(Qt::black);

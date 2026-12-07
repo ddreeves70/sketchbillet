@@ -52,6 +52,10 @@ enum class Pen {
     /// A center mark or center line: thin, 0.25 mm, long dashes and short ones
     /// (ISO 128 type 04): 8 mm on, 1.5 mm off, 1.5 mm on, 1.5 mm off.
     Center,
+    /// The thick ends of a section's cutting line, and the short lines its
+    /// arrows are on: 0.7 mm (ISO 128 type 04's thick ends).
+    Cut,
+    Hatch,  ///< A section's hatching, on the faces the cut made: thin, 0.25 mm.
 };
 
 /// Gives how wide a pen draws.
@@ -151,6 +155,15 @@ struct DrawnView {
     /// Its center marks: a cross on each circle seen end-on; and its center
     /// lines: one along each hole or cylinder seen side-on (Pen::Center).
     std::vector<SheetLine> centerLines;
+    /// For a section view: the hatching on the faces the cut made, thin lines
+    /// at 45 degrees, 2.5 mm apart (1.5 mm on a small view) (Pen::Hatch).
+    std::vector<SheetLine> hatch;
+    /// The cutting lines of the section views made from this one: each a
+    /// center line across it (Pen::Center), a thick piece at each end, and a
+    /// short thick line from each end to the arrow that shows which way the
+    /// section looks (Pen::Cut). Their letters are in DrawnSheet::texts.
+    std::vector<SheetLine> cutLines;
+    std::vector<SheetArrow> cutArrows;  ///< The cutting lines' arrows: 4 mm long.
 };
 
 /// A sheet as it's drawn.
@@ -238,6 +251,14 @@ inline constexpr double kSizeTextHeight = 3.5;
 /// The sizes the student picked (Sheet::picked) are measured on the model and
 /// laid out with the others, on their own views. One whose edges are gone is
 /// drawn red where they last were (DrawnSize::gone).
+///
+/// A **section view** (DrawingView::section) shows the part cut where its
+/// SectionCut says, with the part between the cut and the viewer taken away,
+/// and the faces the cut made hatched (DrawnView::hatch). It has no sizes of
+/// its own yet. The view it's made from shows the cutting line, with an arrow
+/// and the letter at each end. A projected view whose place around its base
+/// view is taken (a section of the front seen from the top, beside a top
+/// view) goes the next place out.
 /// @code
 /// const auto drawn = drawSheet(doc, report, kernel, doc.drawings().sheets.front());
 /// for (const auto& v : drawn.views) std::printf("%s at %g, %g mm\n", v.name.c_str(), v.at.x, v.at.y);
@@ -252,8 +273,10 @@ inline constexpr double kSizeTextHeight = 3.5;
 ///         if the views don't fit even at the smallest scale,
 ///         drawing.view_failed if a view's lines couldn't be worked out,
 ///         drawing.size_gone (a warning) for a picked size whose edges are
-///         gone, and drawing.size_picked (a warning) for one that can't measure
-///         what it was picked for on its view (it isn't drawn).
+///         gone, drawing.size_picked (a warning) for one that can't measure
+///         what it was picked for on its view (it isn't drawn), and
+///         drawing.section_missed (a warning) for a section whose cut misses
+///         the part (it's drawn uncut).
 DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::IKernel& kernel,
                      const Sheet& sheet);
 

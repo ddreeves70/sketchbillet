@@ -94,6 +94,7 @@ volumes and sketch lengths in the design's unit. Positions and sizes are written
 | [`drawing.move_size`](#drawingmove_size) | Moves a size nearer to or further from its view |
 | [`drawing.arrange_sizes`](#drawingarrange_sizes) | Lays a sheet's sizes out again by themselves |
 | [`drawing.add_size`](#drawingadd_size) | Adds a size you pick, between edges of the part |
+| [`drawing.add_section`](#drawingadd_section) | Adds a section view: the part cut through, with the cut hatched |
 
 Plugins can add more commands. [`sketchbillet_cli help`](help.md) lists every command
 SketchBillet has right now.
@@ -4097,7 +4098,8 @@ wrote Bracket.sb
 
 Renames a view, or shows or hides its **hidden lines** (edges behind something,
 drawn dashed) and **smooth edges** (where faces meet without a corner, like the
-edges of a fillet seen face-on).
+edges of a fillet seen face-on). For a [section](#drawingadd_section), it moves
+the cut or changes its letter.
 
 | Setting | Kind | Needed | Meaning |
 | --- | --- | --- | --- |
@@ -4106,6 +4108,8 @@ edges of a fillet seen face-on).
 | `name` | text | no | Its new name |
 | `hidden` | true or false | no | `true` to show lines behind something, dashed |
 | `smooth` | true or false | no | `true` to show edges where faces meet smoothly |
+| `cut_at` | number (mm), or `middle` | no | A section's cut: where it is on the axis the section looks along (see [`drawing.add_section`](#drawingadd_section)), or `middle` for through the middle of the part |
+| `label` | text | no | A section's new letter, like `B`. A name like `Section A-A` becomes `Section B-B` |
 
 An iso view usually leaves hidden lines out:
 
@@ -4321,6 +4325,54 @@ Drawings, third-angle projection: Bracket views (4 views)
 warning [drawing.size_picked]: Size2 on Bracket views can't be drawn: a diameter measures one round edge: a circle or an arc.
 ```
 
+## drawing.add_section
+
+Adds a **section view**: the part cut through, so the drawing shows its
+inside, like how deep a pocket is or what a hole looks like along its length.
+The cut is flat, across a view on the sheet (`from`). The section looks at it
+from a side next to that view (`side`), and the part between the cut and you
+is taken away. The faces the cut made are **hatched** with thin lines at 45°.
+
+The view it's cut across shows the **cutting line**: a long-and-short dashed
+line across it, thick at the ends, with an arrow at each end pointing the way
+the section looks, and its letter, like A. The section is called
+`Section A-A`, and goes where a view of that side would go, or the next place
+out if a view is already there. It shows no hidden lines (turn them on with
+[`drawing.set_view`](#drawingset_view) `hidden=true`) and has no sizes of its
+own yet.
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `sheet` | text | no | Which sheet, like `Sheet 2`. Default the first |
+| `from` | text | yes | The view it's cut across, like `Front` |
+| `side` | `front`, `back`, `left`, `right`, `top` or `bottom` | yes | Which side it looks from, next to that view's: from the front, `top`, `bottom`, `left` or `right` |
+| `cut_at` | number (mm), or `middle` | no | Where the cut is, on the axis the section looks along: the height (z) for a section seen from the top or bottom, y from the front or back, x from the left or right. Default `middle`: through the middle of the part |
+| `label` | text | no | Its letter: one or two capital letters, like `B`. Default the first free one: A, B, C, ... (not I, O or Q, which look like 1 and 0) |
+| `name` | text | no | Its name. Default `Section A-A`, with its letter |
+
+Cut through the bracket's middle (5 mm up), seen from the top:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Bracket.sb --save Bracket.sb drawing.add_section from=Front side=top
+Bracket: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+Drawings, third-angle projection: Bracket views (5 views)
+wrote Bracket.sb
+```
+
+A cut that misses the part (it's 10 mm tall) gives a warning, and the section
+is drawn uncut:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Bracket.sb drawing.set_view "view=Section A-A" cut_at=12
+Bracket: 1 step
+  Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
+Drawings, third-angle projection: Bracket views (5 views)
+warning [drawing.section_missed]: Section A-A on Bracket views cuts at z = 12.00 mm, which misses the part (it's from 0.00 to 10.00 mm), so it's drawn uncut. Move the cut into the part with drawing.set_view cut_at, or use cut_at=middle to cut through its middle.
+```
+
 The bracket's drawing after all the examples above, listed with
 [`open --sheets`](open.md#drawing-sheets):
 
@@ -4340,5 +4392,6 @@ Drawings, third-angle projection:
       size Size1:           10.00 (picked, vertical)
       size Diagonal:        22.36 (picked, aligned)
     Iso        iso, scale 1:2, at 360, 220 mm, 21.21 x 16.33 mm, 9 lines
+    Section A-A top, from Front, cut through the middle, 34 hatch lines, at 110, 193.73 mm (placed by itself), 80 x 40 mm, 4 lines
     removed sizes: Box1.size_z
 ```

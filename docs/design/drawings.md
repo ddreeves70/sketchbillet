@@ -27,7 +27,7 @@ This page covers what the student gets, in the order it gets built:
 | 3. PDF and DXF | A drawing exported to print or send, and one view to a laser cutter | Done |
 | 4. In the app | Sheets as page tabs in the design's tab: placing and dragging views, printing | Done |
 | 5. Dimensions | Sizes added by themselves from the model's own numbers, more picked on the views, all following the model when it changes; center marks | In progress |
-| 6. Section views | A view cut through the part, with the cut faces hatched | Planned |
+| 6. Section views | A view cut through the part, with the cut faces hatched | In progress |
 | 7. Assembly drawings | Assembly and exploded views, a parts list table and balloons | Planned |
 | 8. Guides | The user's guide, a tutorial, and reference drawings | Planned |
 
@@ -477,7 +477,25 @@ Each step is one or a few pull requests, with tests and guides as it goes:
          where the number is. `drawing.add_size` takes `out` or `bend`, so the
          size and where it goes are one undo step. A size that can't be
          measured on its view is taken back, and the reason shown.
-6. **Section views.**
+6. **Section views**, in three pull requests:
+   1. From the command line (done): `drawing.add_section` adds a projected
+      view with a `SectionCut` (its letter, and where it's cut on the axis it
+      looks along, or the middle). The part is cut with a box over the
+      viewer's side (`makeBox` and `boolean(Cut)`), and projected. The cut
+      faces' edges are the visible lines whose edges lie on the cut (from
+      the cut shape's `elements()`); each shape's are hatched at 45°, even-odd,
+      2.5 mm apart on the paper (1.5 mm when the cut is under 20 mm), the
+      lines lined up with the sheet's corner. Its lines say no body edge
+      (`ViewLine::edge` is -1), so it gets no sizes and can't be picked on.
+      Center lines only along the holes it cuts through. The base view gets
+      the cutting line (a center line, thick 5 mm ends, legs to 4 mm arrows
+      pointing the way the section looks, and its letter, 5 mm tall). A
+      projected view whose place is taken goes the next place out. A cut that
+      misses the part warns `drawing.section_missed` and is drawn uncut.
+      Files keep `views[].section`. Left for later: blacking in walls too
+      thin to hatch, slanted and stepped cuts, and sizes on sections.
+   2. In the app: a Section tool, dragging the cutting line across a view.
+   3. Assemblies: parts hatched different ways; pins, axles and screws not cut.
 7. **Assembly drawings:** the parts list table, balloons, exploded views,
    sheets for parts.
 8. **Guides:** the Drawings page, Tutorial 12, reference drawings.

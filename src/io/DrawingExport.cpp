@@ -167,11 +167,24 @@ std::string pageContent(const model::DrawnSheet& sheet) {
     pdfPen(s, model::Pen::Visible);
     for (const auto& v : sheet.views)
         for (const auto& l : v.visible) pdfCurve(s, l.curve);
+    pdfPen(s, model::Pen::Hatch);
+    for (const auto& v : sheet.views)
+        for (const auto& l : v.hatch) pdfCurve(s, l.curve);
     pdfPen(s, model::Pen::Center);
     for (const auto& v : sheet.views)
         for (const auto& l : v.centerLines) pdfCurve(s, l.curve);
-    pdfPen(s, model::Pen::Size);
     const auto pt = [](const kernel::Point2& p) { return num(p.x) + " " + num(p.y); };
+    // Sections' cutting lines: a center line with thick ends, and arrows.
+    for (const auto pen : {model::Pen::Center, model::Pen::Cut}) {
+        pdfPen(s, pen);
+        for (const auto& v : sheet.views)
+            for (const auto& l : v.cutLines)
+                if (l.pen == pen) pdfCurve(s, l.curve);
+    }
+    for (const auto& v : sheet.views)
+        for (const auto& a : v.cutArrows)
+            s += pt(a.tip) + " m " + pt(a.left) + " l " + pt(a.right) + " l h f\n";
+    pdfPen(s, model::Pen::Size);
     for (const auto& v : sheet.views)
         for (const auto& size : v.sizes) {
             if (size.gone) s += "1 0 0 RG 1 0 0 rg\n";  // red: what it measured is gone
@@ -279,8 +292,8 @@ public:
         pair(0, "ENDTAB");
         pair(0, "TABLE");
         pair(2, "LAYER");
-        pair(70, "7");
-        // Colors: 7 black (white on a dark screen), 5 blue, 8 gray, 3 green, 4 cyan, 1 red.
+        pair(70, "9");
+        // Colors: 7 black (white on a dark screen), 5 blue, 8 gray, 3 green, 4 cyan, 1 red, 6 magenta.
         layer("0", 7, "CONTINUOUS");
         layer("VISIBLE", 7, "CONTINUOUS");
         layer("HIDDEN", 5, "HIDDEN");
@@ -288,6 +301,8 @@ public:
         layer("TEXT", 3, "CONTINUOUS");
         layer("SIZES", 4, "CONTINUOUS");
         layer("CENTER", 1, "CENTER");
+        layer("HATCH", 8, "CONTINUOUS");
+        layer("SECTION", 6, "CONTINUOUS");
         pair(0, "ENDTAB");
         pair(0, "TABLE");
         pair(2, "STYLE");
@@ -309,9 +324,9 @@ public:
     }
 
     // A filled arrowhead.
-    void arrow(const model::SheetArrow& a) {
+    void arrow(const model::SheetArrow& a, const std::string& layer = "SIZES") {
         pair(0, "SOLID");
-        onLayer("SIZES");
+        onLayer(layer);
         point(10, a.tip.x, a.tip.y);
         point(11, a.left.x, a.left.y);
         point(12, a.right.x, a.right.y);
@@ -426,6 +441,11 @@ std::string dxfBytes(const model::DrawnSheet& sheet) {
         for (const auto& l : v.visible) dxf.curve(l.curve, "VISIBLE");
         for (const auto& l : v.hidden) dxf.curve(l.curve, "HIDDEN");
         for (const auto& l : v.centerLines) dxf.curve(l.curve, "CENTER");
+        for (const auto& l : v.hatch) dxf.curve(l.curve, "HATCH");
+        // A cutting line's chain on CENTER, its thick ends and arrows on SECTION.
+        for (const auto& l : v.cutLines)
+            dxf.curve(l.curve, l.pen == model::Pen::Center ? "CENTER" : "SECTION");
+        for (const auto& a : v.cutArrows) dxf.arrow(a, "SECTION");
         for (const auto& size : v.sizes) {
             dxf.red(size.gone);  // what it measured is gone
             for (const auto& l : size.lines) dxf.curve(l.curve, "SIZES");
