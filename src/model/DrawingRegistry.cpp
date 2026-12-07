@@ -577,7 +577,7 @@ void addDrawingCommands(CommandRegistry& r) {
                     return problem("drawing.move_size",
                                    "Give out for a horizontal or vertical length, or bend for the others, "
                                    "not both.");
-                if (a.count("out") != lengthKind)
+                if ((a.count("out") > 0) != lengthKind)
                     return problem("drawing.move_size",
                                    lengthKind ? "A horizontal or vertical size goes where out says, not bend."
                                               : "Only a horizontal or vertical size takes out: give bend.");
