@@ -33,6 +33,9 @@ namespace sb::plugins {
 /// - On the sheet, a size can be clicked to pick it, dragged to move it
 ///   (`drawing.move_size`), deleted (`drawing.remove_size`), and double-clicked
 ///   to open the step it comes from in the 3D view and Properties.
+/// - The **Size** tool (Drawing > Sizes): click one or two lines on a view,
+///   then where the size goes, and it's added (`drawing.add_size`). What it
+///   measures comes from the lines and where it goes (see SheetCanvas::sizeKind()).
 /// - Model > Make > New drawing sheet, which adds a sheet and shows it.
 ///
 /// Every change runs a `drawing.*` command, so it can be undone.
@@ -47,6 +50,31 @@ inline constexpr const char* kDrawingMode = "sb.drawings.sheet";
 /// @return The function: it gets the printer, set to the first sheet's paper,
 ///         and gives true to print, false if the student cancels.
 std::function<bool(QPrinter&)>& printWindow();
+
+/// One line picked on a view for a new size, with the Size tool: a model edge.
+struct EdgePick {
+    DrawingViewId view{};  ///< The view it was picked on.
+    int shape = 0;         ///< Which of model::DrawnSheet::shapes it's on.
+    int edge = -1;         ///< Its edge, by kernel::ViewLine::edge.
+    /// Where it is on the sheet (mm): the whole edge, its hidden parts and
+    /// visible parts together; a circle, an arc or a line.
+    kernel::Curve2 curve{};
+};
+
+/// Says what a new size would measure: what the Size tool adds when its
+/// number goes at a point.
+///
+/// One circle gives a diameter, one arc a radius. Two straight edges that
+/// aren't parallel give the angle between them. Otherwise it's a length,
+/// between the ends of one straight edge or between two edges (a round one's
+/// center): horizontal if the point is above or below what it measures,
+/// vertical if it's to the left or right, and aligned (along the slant) if it's
+/// off a corner, or inside. What lines up across the paper is always vertical,
+/// what lines up up the paper horizontal.
+/// @param picks One or two lines, on one view (EdgePick::curve).
+/// @param at Where its number goes, on the sheet (mm).
+/// @return Its kind, or none if the picks can't make a size (none, or a polyline).
+std::optional<model::PickedKind> sizeKind(const std::vector<EdgePick>& picks, const kernel::Point2& at);
 
 /// The paper of the Drawing panel: one sheet of the open design, drawn as it
 /// prints, with its views to pick and drag.
@@ -116,6 +144,39 @@ public:
     /// Forgets the drawn sheet, so it's drawn again: after the design changes.
     void redraw();
 
+    /// Turns the Size tool on or off. While it's on, clicking a line of a view
+    /// picks it for a new size (up to two, on one view), and the next click
+    /// elsewhere adds the size there (placeSize()); Esc lets go of the picked
+    /// lines, then turns it off.
+    /// @param on True to turn it on.
+    void setSizeTool(bool on);
+
+    /// Says whether the Size tool is on.
+    /// @return True if it is.
+    bool sizeTool() const { return sizeTool_; }
+
+    /// Gives the lines picked so far with the Size tool.
+    /// @return One or two, or none.
+    const std::vector<EdgePick>& sizePicks() const { return sizePicks_; }
+
+    /// Finds the line of a view under a point: one along a model edge (not a
+    /// round side's outline), with its whole edge.
+    /// @param screen A point in the canvas (pixels).
+    /// @return It, or none.
+    std::optional<EdgePick> lineAt(const QPointF& screen);
+
+    /// Clicks with the Size tool, as a left click does: picks the line under
+    /// the point, or adds the size there if there's nothing more to pick.
+    /// @param screen Where (pixels).
+    void sizeClick(const QPointF& screen);
+
+    /// Adds a size on the picked lines with its number at a point, the kind
+    /// sizeKind() says, as one step (`drawing.add_size`, with `out` or `bend`).
+    /// If the size can't measure the lines on that view, it's taken back and the
+    /// reason shown. The tool stays on, with no lines picked.
+    /// @param screen Where its number goes (pixels).
+    void placeSize(const QPointF& screen);
+
     /// Called after a view is picked or un-picked (by a click, or pickView()), so
     /// the side column can show it.
     std::function<void()> onPick;
@@ -142,6 +203,9 @@ protected:
     /// Opens a size's step (openStep()), or fits the sheet.
     /// @param event Where it was double-clicked.
     void mouseDoubleClickEvent(QMouseEvent* event) override;
+    /// Esc lets go of the Size tool's picked lines, or turns it off.
+    /// @param event The key.
+    void keyPressEvent(QKeyEvent* event) override;
 
 private:
     const model::DrawnView* viewAt(const QPointF& screen);
@@ -158,6 +222,10 @@ private:
     void moveSize();
 
     std::string pickedSize_;
+    bool sizeTool_ = false;
+    std::vector<EdgePick> sizePicks_;
+    std::optional<EdgePick> hover_;  // the line under the mouse, with the Size tool
+    QPointF mouseAt_{};
     enum class Drag { None, Pan, View, Size } drag_ = Drag::None;
     QPointF pressAt_{}, lastAt_{};
     kernel::Point2 dragBy_{};  // how far the dragged view has moved (mm)

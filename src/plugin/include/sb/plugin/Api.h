@@ -230,7 +230,8 @@ class PluginContext;
 /// pickedSize(), pickSize(), sizeAt() and openStep(). Version 82 adds the
 /// sizes the student picks: PickedSize, PickedKind, SizePick, Sheet::picked
 /// and DrawingSizeId, SizeKind::Aligned and Angle, and DrawnSize::gone.
-inline constexpr int kPluginApiVersion = 82;
+/// Version 83 adds DrawnSheet::bodies, and `out` and `bend` on drawing.add_size.
+inline constexpr int kPluginApiVersion = 83;
 
 /// The function every plugin provides. SketchBillet calls it once, at start, to let the
 /// plugin add its commands and start listening to events.

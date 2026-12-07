@@ -468,9 +468,15 @@ Each step is one or a few pull requests, with tests and guides as it goes:
          turns them off with the center marks. Left for later: vertices as
          picks (corners are picked through their edges for now), and an edge
          on one body with an edge on another.
-      2. In the app: a Size tool on the Drawing tab, clicking lines on a view
-         (`ViewLine::edge` says which model edge each is), then where the
-         number goes.
+      2. In the app (done): the **Size** tool on the Drawing tab. The student
+         clicks one or two lines on a view (`ViewLine::edge` and
+         `DrawnSheet::bodies` give the model edge, by name), then where the
+         number goes. The kind comes from the lines and that point
+         (`sizeKind()`): a circle a diameter, an arc a radius, two lines that
+         meet an angle, otherwise a horizontal, vertical or aligned length by
+         where the number is. `drawing.add_size` takes `out` or `bend`, so the
+         size and where it goes are one undo step. A size that can't be
+         measured on its view is taken back, and the reason shown.
 6. **Section views.**
 7. **Assembly drawings:** the parts list table, balloons, exploded views,
    sheets for parts.

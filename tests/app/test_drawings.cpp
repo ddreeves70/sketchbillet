@@ -593,3 +593,129 @@ TEST_CASE("a picked angle and slanted size can be picked and dragged on the shee
     app.trigger("sb.drawings.delete_view");
     CHECK(app.doc().drawings().sheets[0].picked.size() == 1);
 }
+
+TEST_CASE("the Size tool says what a size will measure from its lines and where it goes", "[app][drawing]") {
+    using model::PickedKind;
+    const auto line = [](double x0, double y0, double x1, double y1) {
+        return plugins::EdgePick{{}, 0, 1, kernel::Line2{{x0, y0}, {x1, y1}}};
+    };
+    const auto circle = [](double x, double y) {
+        return plugins::EdgePick{{}, 0, 2, kernel::Circle2{{x, y}, 3}};
+    };
+    const auto arc = plugins::EdgePick{{}, 0, 3, kernel::Arc2{{0, 0}, 3, 0, 1}};
+    CHECK(plugins::sizeKind({}, {0, 0}) == std::nullopt);
+    CHECK(plugins::sizeKind({circle(0, 0)}, {50, 50}) == PickedKind::Diameter);
+    CHECK(plugins::sizeKind({arc}, {50, 50}) == PickedKind::Radius);
+    // One slanted line, from 0, 0 to 40, 30: above it, a width; beside it, a height; off its corner, along
+    // it.
+    CHECK(plugins::sizeKind({line(0, 0, 40, 30)}, {20, 50}) == PickedKind::Horizontal);
+    CHECK(plugins::sizeKind({line(0, 0, 40, 30)}, {60, 15}) == PickedKind::Vertical);
+    CHECK(plugins::sizeKind({line(0, 0, 40, 30)}, {-10, 40}) == PickedKind::Aligned);
+    // A line across the paper only has a width, wherever its number goes.
+    CHECK(plugins::sizeKind({line(0, 10, 40, 10)}, {60, 15}) == PickedKind::Horizontal);
+    // Two lines up the paper: how far apart across it; two across it: how far up.
+    CHECK(plugins::sizeKind({line(0, 0, 0, 10), line(30, 0, 30, 10)}, {15, 50}) == PickedKind::Horizontal);
+    CHECK(plugins::sizeKind({line(0, 0, 10, 0), line(0, 30, 10, 30)}, {50, 15}) == PickedKind::Vertical);
+    // Two lines that meet at an angle.
+    CHECK(plugins::sizeKind({line(0, 0, 10, 0), line(0, 0, 10, 10)}, {50, 15}) == PickedKind::Angle);
+    // Two holes: between their centers.
+    CHECK(plugins::sizeKind({circle(0, 0), circle(40, 15)}, {20, 30}) == PickedKind::Horizontal);
+    CHECK(plugins::sizeKind({circle(0, 0), circle(40, 15)}, {-10, 7}) == PickedKind::Vertical);
+    CHECK(plugins::sizeKind({circle(0, 0), circle(40, 15)}, {-10, 30}) == PickedKind::Aligned);
+    CHECK(plugins::sizeKind({circle(0, 0), circle(40, 0)}, {-10, 30}) == PickedKind::Horizontal);
+}
+
+TEST_CASE("the Size tool adds a size from lines clicked on a view", "[app][drawing]") {
+    App app;
+    app.trigger("sb.drawings.new_sheet_model");
+    auto* tool = app.shell->action("sb.drawings.add_size");
+    REQUIRE(tool);
+    CHECK_FALSE(tool->isChecked());
+    app.trigger("sb.drawings.add_size");
+    CHECK(tool->isChecked());
+    auto* c = app.canvas();
+    REQUIRE(c->sizeTool());
+
+    auto click = [&](QPointF at) {
+        QMouseEvent press(QEvent::MouseButtonPress, at, c->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton,
+                          Qt::NoModifier);
+        QApplication::sendEvent(c, &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, at, c->mapToGlobal(at), Qt::LeftButton, Qt::NoButton,
+                            Qt::NoModifier);
+        QApplication::sendEvent(c, &release);
+        settle();
+    };
+    // The front view's left and right sides: lines up the paper, as far apart as the plate is wide.
+    const auto front = app.drawnView("Front");
+    const kernel::Line2* left = nullptr;
+    const kernel::Line2* right = nullptr;
+    for (const auto& l : front.visible)
+        if (const auto* s = std::get_if<kernel::Line2>(&l.curve);
+            s && std::abs(s->start.x - s->end.x) < 1e-9) {
+            if (!left || s->start.x < left->start.x) left = s;
+            if (!right || s->start.x > right->start.x) right = s;
+        }
+    REQUIRE(left);
+    REQUIRE(right);
+    const auto middle = [](const kernel::Line2& l) {
+        return kernel::Point2{(l.start.x + l.end.x) / 2, (l.start.y + l.end.y) / 2};
+    };
+    click(c->toScreen(middle(*left)));
+    REQUIRE(c->sizePicks().size() == 1);
+    click(c->toScreen(middle(*right)));
+    REQUIRE(c->sizePicks().size() == 2);
+    // Below the view: where its dimension line goes, 12 mm under it.
+    click(c->toScreen({front.at.x, front.at.y - front.size.y / 2 - 12}));
+    CHECK(c->sizePicks().empty());
+    CHECK(c->sizeTool());  // still on, for another
+    const auto& sheet = app.doc().drawings().sheets[0];
+    REQUIRE(sheet.picked.size() == 1);
+    CHECK(sheet.picked[0].kind == model::PickedKind::Horizontal);
+    CHECK(sheet.picked[0].picks.size() == 2);
+    CHECK(app.doc().undoLabel() == "Add Size1 to Front");
+    const auto* change = sheet.findSize(sheet.picked[0].key());
+    REQUIRE(change);
+    REQUIRE(change->out);
+    CHECK(std::abs(*change->out + 12) < 1e-6);
+    bool drawnThere = false;
+    for (const auto& s : app.drawnView("Front").sizes)
+        if (s.name == "Size1") drawnThere = std::abs(s.value - 60) < 1e-9 && !s.gone;
+    CHECK(drawnThere);
+
+    // One line, then a click on a line of another view starts again there.
+    click(c->toScreen(middle(*left)));
+    const auto top = app.drawnView("Top");
+    const auto* topLine = std::get_if<kernel::Line2>(&top.visible.front().curve);
+    REQUIRE(topLine);
+    click(c->toScreen(middle(*topLine)));
+    REQUIRE(c->sizePicks().size() == 1);
+    CHECK(c->sizePicks()[0].view == top.id);
+
+    // An Iso view's lines can't be picked: its lengths aren't true size.
+    run(app, "drawing.add_view", {{"side", std::string("iso")}});
+    const auto iso = app.drawnView("Iso");
+    for (const auto& l : iso.visible)
+        if (const auto* s = std::get_if<kernel::Line2>(&l.curve); s && l.edge >= 0) {
+            click(c->toScreen(middle(*s)));
+            break;
+        }
+    REQUIRE(c->sizePicks().size() == 1);
+    CHECK(c->sizePicks()[0].view == top.id);
+
+    // Esc lets go of the lines, then turns the tool off.
+    QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QApplication::sendEvent(c, &esc);
+    CHECK(c->sizePicks().empty());
+    CHECK(c->sizeTool());
+    QApplication::sendEvent(c, &esc);
+    settle();
+    CHECK_FALSE(c->sizeTool());
+    CHECK_FALSE(tool->isChecked());
+
+    // One undo takes the size back (after the Iso view's).
+    app.host.documents().undo(app.file());
+    CHECK(app.doc().undoLabel() == "Add Size1 to Front");
+    app.host.documents().undo(app.file());
+    settle();
+    CHECK(app.doc().drawings().sheets[0].picked.empty());
+}

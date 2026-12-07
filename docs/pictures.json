@@ -745,6 +745,20 @@
       "crop": [0, 0, 1280, 685]
     },
     {
+      "out": "docs/user-guide/images/app-size-tool.png",
+      "size": "1280x800",
+      "commands": [
+        "run --save Plate.sb feature.add_box name=Plate size=80,50,10",
+        "run --open Plate.sb --save Plate.sb feature.add_hole body=Plate edges=9,10 distances=15,20 size=M6 name=HoleA",
+        "run --open Plate.sb --save Plate.sb feature.add_hole body=HoleA edges=11,13 distances=30,60 size=M4 name=HoleB",
+        "run --open Plate.sb --save Plate.sb --projection third drawing.add_sheet paper=letter date=2026-12-07",
+        "run --open Plate.sb --save Plate.sb drawing.add_size view=Top kind=horizontal body=HoleB edges=14,17",
+        "run --open Plate.sb --save Plate.sb drawing.add_size view=Top kind=aligned body=HoleB edges=14,17 bend=-6,12"
+      ],
+      "app": {"open": "Plate.sb", "trigger": ["sb.drawings.show", "sb.drawings.add_size"]},
+      "crop": [0, 0, 1280, 685]
+    },
+    {
       "out": "docs/user-guide/images/app-joint-tool.png",
       "size": "1280x800",
       "commands": [
