@@ -1,6 +1,7 @@
 // The Drawing panel's paper: a sheet drawn as it prints (model::drawSheet()),
 // with its views to pick and drag.
 
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -13,6 +14,7 @@
 
 #include "SheetPainter.h"
 #include "sb/model/Document.h"
+#include "sb/model/Naming.h"
 #include "sb/plugin/Events.h"
 #include "sb/plugins/Drawings.h"
 #include "sb/ui/UiRegistry.h"
@@ -46,18 +48,59 @@ bool onText(const kernel::Point2& p, const model::SheetText& t) {
     return along >= x0 - 0.5 && along <= x0 + w + 0.5 && up >= -0.5 && up <= t.height + 0.5;
 }
 
-// A size's line as straight pieces: an angle's arc as short chords.
+// A line as straight pieces: an arc or a circle as short chords.
 std::vector<kernel::Line2> piecesOf(const kernel::Curve2& curve) {
     if (const auto* l = std::get_if<kernel::Line2>(&curve)) return {*l};
     std::vector<kernel::Line2> out;
-    if (const auto* a = std::get_if<kernel::Arc2>(&curve))
-        for (int i = 0; i < 16; ++i) {
-            const double t0 = a->startAngle + (a->endAngle - a->startAngle) * i / 16;
-            const double t1 = a->startAngle + (a->endAngle - a->startAngle) * (i + 1) / 16;
-            out.push_back({{a->center.x + a->radius * std::cos(t0), a->center.y + a->radius * std::sin(t0)},
-                           {a->center.x + a->radius * std::cos(t1), a->center.y + a->radius * std::sin(t1)}});
+    const auto round = [&](const kernel::Point2& c, double r, double from, double to, int n) {
+        for (int i = 0; i < n; ++i) {
+            const double t0 = from + (to - from) * i / n, t1 = from + (to - from) * (i + 1) / n;
+            out.push_back({{c.x + r * std::cos(t0), c.y + r * std::sin(t0)},
+                           {c.x + r * std::cos(t1), c.y + r * std::sin(t1)}});
         }
+    };
+    if (const auto* a = std::get_if<kernel::Arc2>(&curve))
+        round(a->center, a->radius, a->startAngle, a->endAngle, 16);
+    if (const auto* c = std::get_if<kernel::Circle2>(&curve))
+        round(c->center, c->radius, 0, 2 * 3.14159265358979323846, 32);
+    if (const auto* pl = std::get_if<kernel::Polyline2>(&curve))
+        for (std::size_t i = 1; i < pl->points.size(); ++i) out.push_back({pl->points[i - 1], pl->points[i]});
     return out;
+}
+
+// How far a point is from a line of a view (both on the paper).
+double distance(const kernel::Point2& p, const kernel::Curve2& curve) {
+    if (const auto* c = std::get_if<kernel::Circle2>(&curve))
+        return std::abs(std::hypot(p.x - c->center.x, p.y - c->center.y) - c->radius);
+    double best = 1e300;
+    for (const auto& piece : piecesOf(curve)) best = std::min(best, distance(p, piece));
+    return best;
+}
+
+// A round line's center, or none for a straight one.
+std::optional<kernel::Point2> centerOf(const kernel::Curve2& curve) {
+    if (const auto* c = std::get_if<kernel::Circle2>(&curve)) return c->center;
+    if (const auto* a = std::get_if<kernel::Arc2>(&curve)) return a->center;
+    return std::nullopt;
+}
+
+// What a kind of size is called on the screen, next to the mouse.
+QString kindText(model::PickedKind kind) {
+    switch (kind) {
+        case model::PickedKind::Horizontal:
+            return QObject::tr("Horizontal");
+        case model::PickedKind::Vertical:
+            return QObject::tr("Vertical");
+        case model::PickedKind::Aligned:
+            return QObject::tr("Aligned");
+        case model::PickedKind::Diameter:
+            return QObject::tr("Diameter");
+        case model::PickedKind::Radius:
+            return QObject::tr("Radius");
+        case model::PickedKind::Angle:
+            return QObject::tr("Angle");
+    }
+    return {};
 }
 
 // Whether a size's dimension line runs across the paper (a length's), or up it.
@@ -75,9 +118,56 @@ kernel::Point2 sizeMove(const model::DrawnSize& size, kernel::Point2 by) {
 
 }  // namespace
 
+std::optional<model::PickedKind> sizeKind(const std::vector<EdgePick>& picks, const kernel::Point2& at) {
+    using model::PickedKind;
+    if (picks.empty() || picks.size() > 2) return std::nullopt;
+    for (const auto& p : picks)
+        if (std::holds_alternative<kernel::Polyline2>(p.curve)) return std::nullopt;
+    if (picks.size() == 1) {
+        if (std::holds_alternative<kernel::Circle2>(picks[0].curve)) return PickedKind::Diameter;
+        if (std::holds_alternative<kernel::Arc2>(picks[0].curve)) return PickedKind::Radius;
+    }
+    const auto* a = std::get_if<kernel::Line2>(&picks[0].curve);
+    const auto* b = picks.size() > 1 ? std::get_if<kernel::Line2>(&picks[1].curve) : nullptr;
+    if (a && b) {
+        const double ax = a->end.x - a->start.x, ay = a->end.y - a->start.y;
+        const double bx = b->end.x - b->start.x, by = b->end.y - b->start.y;
+        const double la = std::hypot(ax, ay), lb = std::hypot(bx, by);
+        if (std::abs(ax * by - ay * bx) > 1e-6 * la * lb) return PickedKind::Angle;
+        // Parallel: straight across from each other.
+        if (std::abs(ax) < 1e-6 * la) return PickedKind::Horizontal;  // both up the paper
+        if (std::abs(ay) < 1e-6 * la) return PickedKind::Vertical;    // both across it
+        return PickedKind::Aligned;
+    }
+    // What it measures between: a straight edge's ends, a round one's center.
+    std::vector<kernel::Point2> points;
+    for (const auto& p : picks) {
+        if (const auto c = centerOf(p.curve)) {
+            points.push_back(*c);
+        } else if (const auto* l = std::get_if<kernel::Line2>(&p.curve)) {
+            points.push_back(l->start);
+            points.push_back(l->end);
+        }
+    }
+    double minX = 1e300, maxX = -1e300, minY = 1e300, maxY = -1e300;
+    for (const auto& q : points) {
+        minX = std::min(minX, q.x);
+        maxX = std::max(maxX, q.x);
+        minY = std::min(minY, q.y);
+        maxY = std::max(maxY, q.y);
+    }
+    if (maxY - minY < 1e-6) return PickedKind::Horizontal;
+    if (maxX - minX < 1e-6) return PickedKind::Vertical;
+    const bool insideX = at.x >= minX && at.x <= maxX, insideY = at.y >= minY && at.y <= maxY;
+    if (insideX && !insideY) return PickedKind::Horizontal;
+    if (insideY && !insideX) return PickedKind::Vertical;
+    return PickedKind::Aligned;
+}
+
 SheetCanvas::SheetCanvas(plugin::PluginContext& ctx, QWidget* parent) : QWidget(parent), ctx_(ctx) {
     setObjectName(QStringLiteral("sb.drawings.canvas"));
     setMouseTracking(false);
+    setFocusPolicy(Qt::ClickFocus);  // for Esc, with the Size tool
     setMinimumSize(200, 150);
     setAutoFillBackground(false);
 }
@@ -95,6 +185,8 @@ void SheetCanvas::showSheet(const SheetId& id) {
     if (!(show == sheet_)) {
         picked_ = {};
         pickedSize_.clear();
+        sizePicks_.clear();
+        hover_.reset();
     }
     sheet_ = show;
     drawn_.reset();
@@ -107,6 +199,10 @@ void SheetCanvas::redraw() {
     drawn_.reset();
     if (picked_ != DrawingViewId{} && sheetData() && !sheetData()->findView(picked_)) picked_ = {};
     if (!pickedSize_.empty() && !viewOfSize(pickedSize_)) pickedSize_.clear();
+    // Picked lines are of the sheet as it was: let go of them if their view is gone.
+    if (!sizePicks_.empty() && (!sheetData() || !sheetData()->findView(sizePicks_[0].view)))
+        sizePicks_.clear();
+    hover_.reset();
     update();
 }
 
@@ -188,6 +284,172 @@ void SheetCanvas::openStep(const model::DrawnSize& size) {
             tr("%1 is picked: click Edit sketch to change its sizes. The drawing follows.").arg(name));
     else
         ui->showMessage(tr("%1 is picked: change its numbers in Properties. The drawing follows.").arg(name));
+}
+
+void SheetCanvas::setSizeTool(bool on) {
+    sizeTool_ = on;
+    sizePicks_.clear();
+    hover_.reset();
+    setMouseTracking(on);
+    if (on) {
+        setFocus();
+        pickSize({});
+        pickView({});
+        if (auto* ui = ctx_.service<ui::UiRegistry>())
+            ui->showMessage(
+                tr("Size: click one or two lines on a view, then click where the size goes. "
+                   "Esc stops."));
+    }
+    ctx_.publish(plugin::ActionsChanged{});
+    update();
+}
+
+std::optional<EdgePick> SheetCanvas::lineAt(const QPointF& screen) {
+    const auto* d = drawn();
+    if (!d) return std::nullopt;
+    const auto at = toSheet(screen);
+    const double near = std::max(kNear, 4 / zoom_);
+    for (auto v = d->views.rbegin(); v != d->views.rend(); ++v) {
+        const kernel::ViewLine* hit = nullptr;
+        double best = near;
+        for (const auto* list : {&v->visible, &v->hidden})
+            for (const auto& l : *list) {
+                if (l.edge < 0) continue;  // a round side's outline: not an edge
+                const double gap = distance(at, l.curve);
+                if (gap <= best) {
+                    best = gap;
+                    hit = &l;
+                }
+            }
+        if (!hit) continue;
+        // The whole edge: its visible and hidden parts together.
+        EdgePick pick{v->id, hit->shape, hit->edge, hit->curve};
+        if (std::holds_alternative<kernel::Line2>(hit->curve)) {
+            std::vector<kernel::Point2> ends;
+            for (const auto* list : {&v->visible, &v->hidden})
+                for (const auto& l : *list)
+                    if (l.shape == hit->shape && l.edge == hit->edge)
+                        if (const auto* line = std::get_if<kernel::Line2>(&l.curve)) {
+                            ends.push_back(line->start);
+                            ends.push_back(line->end);
+                        }
+            kernel::Line2 whole = std::get<kernel::Line2>(hit->curve);
+            double far = -1;
+            for (const auto& p : ends)
+                for (const auto& q : ends)
+                    if (const double gap = std::hypot(q.x - p.x, q.y - p.y); gap > far) {
+                        far = gap;
+                        whole = {p, q};
+                    }
+            pick.curve = whole;
+        }
+        return pick;
+    }
+    return std::nullopt;
+}
+
+void SheetCanvas::sizeClick(const QPointF& screen) {
+    const auto line = lineAt(screen);
+    // An Iso view's lengths aren't their true size: sizes don't go there.
+    if (const auto* view = line && sheetData() ? sheetData()->findView(line->view) : nullptr;
+        view && view->side == model::ViewSide::Iso) {
+        if (auto* ui = ctx_.service<ui::UiRegistry>())
+            ui->showMessage(
+                tr("Sizes go on views that look straight at the part, like Front: an Iso view's "
+                   "lengths aren't their true size."));
+        return;
+    }
+    const auto same = [&](const EdgePick& p) {
+        return line && p.shape == line->shape && p.edge == line->edge;
+    };
+    if (line && (sizePicks_.size() < 2 || !(line->view == sizePicks_[0].view))) {
+        if (!sizePicks_.empty() && !(line->view == sizePicks_[0].view)) sizePicks_.clear();
+        // Clicking a picked line again lets go of it.
+        if (const auto it = std::find_if(sizePicks_.begin(), sizePicks_.end(), same); it != sizePicks_.end())
+            sizePicks_.erase(it);
+        else
+            sizePicks_.push_back(*line);
+        update();
+        return;
+    }
+    if (!sizePicks_.empty()) placeSize(screen);
+}
+
+void SheetCanvas::placeSize(const QPointF& screen) {
+    const auto at = toSheet(screen);
+    const auto kind = sizeKind(sizePicks_, at);
+    const auto* d = drawn();
+    const auto* sheet = sheetData();
+    auto& docs = ctx_.documents();
+    const DocId file = docs.activeDesign();
+    const auto* report = docs.lastRebuild(file);
+    auto* ui = ctx_.service<ui::UiRegistry>();
+    const auto say = [&](const QString& text) {
+        if (ui) ui->showMessage(text);
+    };
+    if (!kind || !d || !sheet || !report) return;
+    const model::DrawnView* v = nullptr;
+    for (const auto& view : d->views)
+        if (view.id == sizePicks_[0].view) v = &view;
+    if (!v) return;
+    // The edges, by name, on their body.
+    const int shape = sizePicks_[0].shape;
+    for (const auto& p : sizePicks_)
+        if (p.shape != shape) {
+            sizePicks_.clear();
+            say(tr("Those lines are on two different bodies. Pick lines of one body for a size."));
+            update();
+            return;
+        }
+    if (shape < 0 || static_cast<std::size_t>(shape) >= d->bodies.size()) return;
+    const FeatureId body = d->bodies[static_cast<std::size_t>(shape)];
+    const auto* built = report->result(body);
+    if (!built || !built->names) return;
+    std::vector<model::GeometryRef> edges;
+    for (const auto& p : sizePicks_)
+        edges.push_back(model::referTo(*built->names, kernel::TopoKind::Edge, p.edge));
+    model::Args args{{"sheet", sheet->name},
+                     {"view", v->name},
+                     {"kind", std::string(model::pickedKindName(*kind))},
+                     {"body", body},
+                     {"edges", edges}};
+    // Where it goes: a length's dimension line past the view's lines (as
+    // moveSize() works it out), or the others' number where the click was.
+    if (*kind == model::PickedKind::Horizontal || *kind == model::PickedKind::Vertical) {
+        const bool flat = *kind == model::PickedKind::Horizontal;
+        const double now = flat ? at.y : at.x;
+        const double middle = flat ? v->at.y : v->at.x, half = (flat ? v->size.y : v->size.x) / 2;
+        double out = now >= middle ? now - (middle + half) : now - (middle - half);
+        if (std::abs(out) < 3) out = now >= middle ? 3 : -3;
+        args["out"] = out;
+    } else {
+        args["bend"] = sketch::Point2{at.x - v->at.x, at.y - v->at.y};
+    }
+    sizePicks_.clear();
+    const auto problems = docs.run(file, "drawing.add_size", args);
+    if (!problems.empty()) {
+        if (ui) ui->showProblems(problems);
+        update();
+        return;
+    }
+    // If it can't measure those lines on this view, take it back and say why.
+    const auto* doc = docs.find(file);
+    const auto* now = doc ? doc->drawings().findSheet(sheet_) : nullptr;
+    const std::string name = now && !now->picked.empty() ? now->picked.back().name : std::string();
+    redraw();
+    Diagnostics why;
+    if (const auto* again = drawn())
+        for (const auto& issue : again->issues)
+            if (issue.code == "drawing.size_picked" && issue.message.rfind(name + " on ", 0) == 0)
+                why.push_back(issue);
+    if (!why.empty()) {
+        docs.undo(file);
+        redraw();
+        if (ui) ui->showProblems(why);
+        return;
+    }
+    say(tr("Added %1. Pick lines for another size, or press Esc to stop.").arg(QString::fromStdString(name)));
+    update();
 }
 
 QPointF SheetCanvas::toScreen(const kernel::Point2& p) const {
@@ -277,6 +539,36 @@ void SheetCanvas::paintEvent(QPaintEvent*) {
         }
     }
 
+    // The Size tool: the picked lines, the line under the mouse, and what the
+    // size will be next to the mouse.
+    if (sizeTool_) {
+        const auto stroke = [&](const kernel::Curve2& curve, const QColor& color, double mm) {
+            p.setPen(QPen(color, std::max(2.0, mm * zoom_), Qt::SolidLine, Qt::RoundCap));
+            for (const auto& line : piecesOf(curve)) p.drawLine(toScreen(line.start), toScreen(line.end));
+        };
+        if (hover_) stroke(hover_->curve, QColor(0xf2, 0x99, 0x4a), 0.6);
+        for (const auto& pick : sizePicks_) {
+            stroke(pick.curve, QColor(0x2f, 0x80, 0xed), 0.6);
+            if (const auto c = centerOf(pick.curve)) {
+                const QPointF at = toScreen(*c);
+                p.setBrush(QColor(0x2f, 0x80, 0xed));
+                p.drawEllipse(at, 3, 3);
+                p.setBrush(Qt::NoBrush);
+            }
+        }
+        if (const auto kind = sizeKind(sizePicks_, toSheet(mouseAt_)); kind && !hover_) {
+            const QString text = kindText(*kind);
+            QFont font = p.font();
+            const QRectF box = QFontMetricsF(font).boundingRect(text).adjusted(-4, -2, 4, 2);
+            const QRectF where = box.translated(mouseAt_ + QPointF(14, 18) - box.topLeft());
+            p.setPen(QColor(0x2f, 0x80, 0xed));
+            p.setBrush(QColor(255, 255, 255, 230));
+            p.drawRoundedRect(where, 3, 3);
+            p.drawText(where, Qt::AlignCenter, text);
+            p.setBrush(Qt::NoBrush);
+        }
+    }
+
     // The picked view: a light blue box round it.
     for (const auto& v : d->views) {
         if (!(v.id == picked_)) continue;
@@ -308,7 +600,13 @@ void SheetCanvas::mousePressEvent(QMouseEvent* event) {
     pressAt_ = lastAt_ = event->position();
     moved_ = false;
     dragBy_ = {};
-    if (event->button() == Qt::LeftButton) {
+    if (event->button() == Qt::LeftButton && sizeTool_ &&
+        (!sizePicks_.empty() || lineAt(event->position()))) {
+        drag_ = Drag::None;
+        sizeClick(event->position());
+        return;
+    }
+    if (event->button() == Qt::LeftButton && !sizeTool_) {
         if (const auto* size = sizeAt(event->position())) {
             pickSize(size->key);
             drag_ = Drag::Size;
@@ -327,6 +625,12 @@ void SheetCanvas::mousePressEvent(QMouseEvent* event) {
 }
 
 void SheetCanvas::mouseMoveEvent(QMouseEvent* event) {
+    mouseAt_ = event->position();
+    if (sizeTool_ && drag_ == Drag::None) {
+        hover_ = lineAt(mouseAt_);
+        update();
+        return;
+    }
     const QPointF delta = event->position() - lastAt_;
     lastAt_ = event->position();
     if ((event->position() - pressAt_).manhattanLength() > 3) moved_ = true;
@@ -426,7 +730,24 @@ void SheetCanvas::moveSize() {
     update();
 }
 
+void SheetCanvas::keyPressEvent(QKeyEvent* event) {
+    if (event->key() == Qt::Key_Escape && sizeTool_) {
+        if (!sizePicks_.empty()) {
+            sizePicks_.clear();
+            update();
+        } else {
+            setSizeTool(false);
+        }
+        return;
+    }
+    QWidget::keyPressEvent(event);
+}
+
 void SheetCanvas::mouseDoubleClickEvent(QMouseEvent* event) {
+    if (sizeTool_) {
+        mousePressEvent(event);  // a second click, quickly: picks or places as a click does
+        return;
+    }
     if (const auto* size = sizeAt(event->position())) {
         openStep(*size);
         return;

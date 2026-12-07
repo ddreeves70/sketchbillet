@@ -126,10 +126,33 @@ it again on the edges that are there now. A size can only be measured where it
 shows its true size, so an aligned size or an angle must lie flat to its view;
 if it doesn't, the drawing says so and leaves it off.
 
-They move, like the others, by dragging them, and Delete deletes them. For
-now, you add them with `sketchbillet_cli`, using
-[`drawing.add_size`](../cli/commands.md#drawingadd_size); picking them with
-the mouse on the sheet comes next.
+To add one:
+
+1. Click **Size** on the Drawing tab.
+2. Click one or two lines on a view: they turn blue. Click a line again to
+   let go of it; a line on another view starts again there.
+3. Move the mouse to where the size goes: a label next to it says what it
+   will measure. Then click.
+
+![The Size tool on, with a size across and one along the slant between two holes](images/app-size-tool.png)
+
+What it measures comes from the lines you clicked, and where you put it:
+
+- one **circle** gives its diameter, one **arc** its radius;
+- two straight lines that meet at a corner give the **angle** between them;
+- anything else is a **length**: put it above or below what it measures for
+  a horizontal size, to the left or right for a vertical one, or off to a
+  corner for one along the slant.
+
+The tool stays on for the next size. **Esc** lets go of the lines you
+clicked; press it again to stop. Each size you add is one step, so
+**Ctrl+Z** takes it back. If the lines can't make that size on the view (a
+slanted edge seen at a slant, say), it isn't added, and a message says why.
+Sizes go on views that look straight at the part, not on an Iso view.
+
+They move, like the others, by dragging them, and Delete deletes them. With
+`sketchbillet_cli`, add them with
+[`drawing.add_size`](../cli/commands.md#drawingadd_size).
 
 Each change can be undone with **Ctrl+Z**. With `sketchbillet_cli`, list the
 sizes by name with [`open --sheets`](../cli/open.md#drawing-sheets), and
@@ -191,5 +214,5 @@ Every change can be undone with **Ctrl+Z**.
 - A size you need isn't there, like how far apart two holes are? Give it a
   dimension in the hole's sketch, and it's on the drawing too; or
   [add a size of your own](#add-sizes-of-your-own).
-- **Coming soon:** picking your own sizes with the mouse, section views that
-  cut a part open, and drawings of assemblies with a parts list.
+- **Coming soon:** section views that cut a part open, and drawings of
+  assemblies with a parts list.

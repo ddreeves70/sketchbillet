@@ -506,61 +506,98 @@ void addDrawingCommands(CommandRegistry& r) {
         std::erase_if(sheet.sizes, [](const SizeChange& c) { return !c.removed && !c.out && !c.bend; });
     };
 
-    r.add({"drawing.add_size",
-           "Add size to drawing",
-           "Adds a size you pick to a view: a length across or up the paper, or along a slanted line; a "
-           "diameter or radius; or an angle. It measures the edges each time the sheet is drawn, so it "
-           "shows the new number when the part changes.",
-           {sheetArg,
-            {"view", ArgType::Text, "Which view it goes on, like Front.", true, {}},
-            {"kind", ArgType::Choice,
-             "What it measures: horizontal or vertical (a length across or up the paper), aligned (along a "
-             "slanted line), diameter, radius, or angle.",
-             true, kPickedKinds},
-            {"body", ArgType::FeatureRef, "The step whose body the edges are on, like Extrude1.", true, {}},
-            {"edges",
-             ArgType::GeometryList,
-             "The edges, picked in the app. On the command line, their numbers as `sketchbillet_cli open "
-             "--edges` lists them: one or two for a length (a round edge counts from its center), one round "
-             "edge for a diameter or radius, two straight edges for an angle, like 5,9.",
-             true,
-             {}},
-            {"name", ArgType::Text, "Its name. Default Size1, Size2, ...", false, {}}}},
-          [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
-              if (doc.kind() != DocKind::Part)
-                  return problem(
-                      "drawing.size_part",
-                      "Sizes are picked on a part's drawing. Open the part, or make a sheet for it "
-                      "there.");
-              auto [i, bad] = sheetOf(doc, a);
-              if (bad) return std::move(bad);
-              Drawings d = doc.drawings();
-              auto& sheet = d.sheets[i];
-              auto [j, noView] = viewOf(sheet, a);
-              if (noView) return std::move(noView);
-              if (sheet.views[j].side == ViewSide::Iso)
-                  return problem(
-                      "drawing.size_view",
-                      sheet.views[j].name +
-                          " is an Iso view, where lengths aren't their true size. Pick the size on a "
-                          "view that looks straight at the part, like Front.");
-              PickedSize p;
-              p.view = sheet.views[j].id;
-              p.kind = *parsePickedKind(argText(a, "kind"));
-              for (const auto& ref : argGeometry(a, "edges")) p.picks.push_back({argFeature(a, "body"), ref});
-              if (a.count("name")) {
-                  p.name = argText(a, "name");
-              } else {
-                  std::set<std::string> taken;
-                  for (const auto& s : d.sheets)
-                      for (const auto& q : s.picked) taken.insert(q.name);
-                  for (int n = 1;; ++n)
-                      if (!taken.count(p.name = "Size" + std::to_string(n))) break;
-              }
-              const std::string label = "Add " + p.name + " to " + sheet.views[j].name;
-              sheet.picked.push_back(std::move(p));
-              return change(std::move(d), label);
-          });
+    r.add(
+        {"drawing.add_size",
+         "Add size to drawing",
+         "Adds a size you pick to a view: a length across or up the paper, or along a slanted line; a "
+         "diameter or radius; or an angle. It measures the edges each time the sheet is drawn, so it "
+         "shows the new number when the part changes.",
+         {sheetArg,
+          {"view", ArgType::Text, "Which view it goes on, like Front.", true, {}},
+          {"kind", ArgType::Choice,
+           "What it measures: horizontal or vertical (a length across or up the paper), aligned (along a "
+           "slanted line), diameter, radius, or angle.",
+           true, kPickedKinds},
+          {"body", ArgType::FeatureRef, "The step whose body the edges are on, like Extrude1.", true, {}},
+          {"edges",
+           ArgType::GeometryList,
+           "The edges, picked in the app. On the command line, their numbers as `sketchbillet_cli open "
+           "--edges` lists them: one or two for a length (a round edge counts from its center), one round "
+           "edge for a diameter or radius, two straight edges for an angle, like 5,9.",
+           true,
+           {}},
+          {"name", ArgType::Text, "Its name. Default Size1, Size2, ...", false, {}},
+          {"out",
+           ArgType::Number,
+           "Where it goes, as drawing.move_size says: for a horizontal or vertical length, how far its "
+           "dimension line is past the view's lines (mm on the paper). Leave out to lay it out by itself.",
+           false,
+           {}},
+          {"bend",
+           ArgType::Vec2,
+           "For the others: where it goes, as drawing.move_size says, in mm on the paper from the view's "
+           "middle, like 30,25.",
+           false,
+           {}}}},
+        [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
+            if (doc.kind() != DocKind::Part)
+                return problem("drawing.size_part",
+                               "Sizes are picked on a part's drawing. Open the part, or make a sheet for it "
+                               "there.");
+            auto [i, bad] = sheetOf(doc, a);
+            if (bad) return std::move(bad);
+            Drawings d = doc.drawings();
+            auto& sheet = d.sheets[i];
+            auto [j, noView] = viewOf(sheet, a);
+            if (noView) return std::move(noView);
+            if (sheet.views[j].side == ViewSide::Iso)
+                return problem(
+                    "drawing.size_view",
+                    sheet.views[j].name +
+                        " is an Iso view, where lengths aren't their true size. Pick the size on a "
+                        "view that looks straight at the part, like Front.");
+            PickedSize p;
+            p.view = sheet.views[j].id;
+            p.kind = *parsePickedKind(argText(a, "kind"));
+            for (const auto& ref : argGeometry(a, "edges")) p.picks.push_back({argFeature(a, "body"), ref});
+            if (a.count("name")) {
+                p.name = argText(a, "name");
+            } else {
+                std::set<std::string> taken;
+                for (const auto& s : d.sheets)
+                    for (const auto& q : s.picked) taken.insert(q.name);
+                for (int n = 1;; ++n)
+                    if (!taken.count(p.name = "Size" + std::to_string(n))) break;
+            }
+            const std::string label = "Add " + p.name + " to " + sheet.views[j].name;
+            // Where it goes, in the same step, so one undo takes it all back.
+            if (a.count("out") || a.count("bend")) {
+                const bool lengthKind = p.kind == PickedKind::Horizontal || p.kind == PickedKind::Vertical;
+                if (a.count("out") && a.count("bend"))
+                    return problem("drawing.move_size",
+                                   "Give out for a horizontal or vertical length, or bend for the others, "
+                                   "not both.");
+                if ((a.count("out") > 0) != lengthKind)
+                    return problem("drawing.move_size",
+                                   lengthKind ? "A horizontal or vertical size goes where out says, not bend."
+                                              : "Only a horizontal or vertical size takes out: give bend.");
+                if (p.id.isNil()) p.id = DrawingSizeId::generate();
+                SizeChange c{p.key(), false, std::nullopt, std::nullopt};
+                if (a.count("out")) {
+                    const double out = argNumber(a, "out");
+                    if (std::abs(out) < 3)
+                        return problem("drawing.move_size",
+                                       "A size's line needs to be at least 3 mm past its view, so it doesn't "
+                                       "touch it, like out=-15 for 15 mm below it.");
+                    c.out = out;
+                } else {
+                    c.bend = point(argVec2(a, "bend"));
+                }
+                sheet.sizes.push_back(c);
+            }
+            sheet.picked.push_back(std::move(p));
+            return change(std::move(d), label);
+        });
 
     r.add({"drawing.remove_size",
            "Remove size from drawing",

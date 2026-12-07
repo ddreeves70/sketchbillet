@@ -417,6 +417,7 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
     std::vector<kernel::ShapeHandle> shapes;
     std::vector<FeatureId> bodies;
     shapesOf(doc, report, kernel, shapes, out.shapes, &bodies);
+    if (doc.kind() == DocKind::Part) out.bodies = bodies;
 
     // Each view's lines at 1:1, and where it sits around its base view.
     std::vector<Unplaced> views(sheet.views.size());

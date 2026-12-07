@@ -4269,7 +4269,9 @@ the step you name. A picked size is called by its own name (`Size1`,
 [`drawing.move_size`](#drawingmove_size): `out` for a horizontal or vertical
 one, `bend` for the others (a point the dimension line goes through, or as far
 from an angle's corner as its arc). [`drawing.remove_size`](#drawingremove_size)
-deletes it. In the desktop app, picking sizes on a view comes next.
+deletes it. In the desktop app, the **Size** tool on the Drawing tab adds them
+by clicking lines on a view (see
+[the user's guide](../user-guide/drawings.md#add-sizes-of-your-own)).
 
 | Setting | Kind | Needed | Meaning |
 | --- | --- | --- | --- |
@@ -4279,6 +4281,8 @@ deletes it. In the desktop app, picking sizes on a view comes next.
 | `body` | step name | yes | The step whose body the edges are on, like `Box1` |
 | `edges` | edge numbers | yes | One or two edges, like `9,1` |
 | `name` | text | no | Its name, without a dot. Default `Size1`, `Size2`, ... |
+| `out` | number (mm) | no | Where a horizontal or vertical one goes, as in [`drawing.move_size`](#drawingmove_size): how far its dimension line is past the view's lines. At least 3 mm. Left out, it's laid out by itself |
+| `bend` | two numbers (mm) | no | Where the others go, as in `drawing.move_size`, like `-6,12` |
 
 The bracket's height was removed above. Seen from the right, its top front
 edge (9) and bottom front edge (1) are points one above the other, so a

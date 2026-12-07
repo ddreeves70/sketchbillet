@@ -737,3 +737,58 @@ TEST_CASE("A hole seen side-on gets a center line along it", "[model][drawing][o
     s = d.draw();
     for (const auto& v : s.views) CHECK(v.centerLines.empty());
 }
+
+TEST_CASE("A picked size can be put where it goes as it's added", "[model][drawing][occt]") {
+    TwoHoles d;
+    d.run("drawing.add_size", {{"view", std::string("Top")},
+                               {"kind", std::string("horizontal")},
+                               {"body", d.holeB},
+                               {"edges", std::vector<GeometryRef>{d.circleA(), d.circleB()}},
+                               {"out", 25.0}});
+    d.run("drawing.add_size", {{"view", std::string("Top")},
+                               {"kind", std::string("diameter")},
+                               {"body", d.holeB},
+                               {"edges", std::vector<GeometryRef>{d.circleB()}},
+                               {"bend", sketch::Point2{60, 30}}});
+    const auto& sheet = d.doc.drawings().sheets[0];
+    REQUIRE(sheet.picked.size() == 2);
+    const auto* out = sheet.findSize(sheet.picked[0].key());
+    REQUIRE(out);
+    CHECK(out->out == 25.0);
+    const auto* bend = sheet.findSize(sheet.picked[1].key());
+    REQUIRE(bend);
+    REQUIRE(bend->bend);
+    CHECK(bend->bend->x == 60);
+    // One step each: undo takes the size and where it went together.
+    d.doc.undo();
+    CHECK(d.doc.drawings().sheets[0].picked.size() == 1);
+    CHECK(d.doc.drawings().sheets[0].sizes.size() == 1);
+    // Drawn there: its dimension line 25 mm above the view's lines (at 1:1).
+    const auto s = d.draw();
+    const auto& top = view(s, "Top");
+    const auto& dim = line(size(s, "Size1").lines.back());
+    CHECK(dim.start.y == Approx(top.at.y + top.size.y / 2 + 25));
+
+    // A length goes where out says; the others where bend says; not under 3 mm.
+    const auto refused = [&](Args args, const char* code) {
+        auto made = CommandRegistry::builtin().create("drawing.add_size", args, d.doc);
+        REQUIRE(made.ok());
+        const auto issues = d.doc.execute(std::move(made.command));
+        REQUIRE_FALSE(issues.empty());
+        CHECK(issues.front().code == code);
+    };
+    const Args base{
+        {"view", std::string("Top")}, {"body", d.holeB}, {"edges", std::vector<GeometryRef>{d.circleA()}}};
+    auto a = base;
+    a["kind"] = std::string("diameter");
+    a["out"] = 20.0;
+    refused(a, "drawing.move_size");
+    a = base;
+    a["kind"] = std::string("horizontal");
+    a["edges"] = std::vector<GeometryRef>{d.circleA(), d.circleB()};
+    a["bend"] = sketch::Point2{1, 2};
+    refused(a, "drawing.move_size");
+    a.erase("bend");
+    a["out"] = 1.0;
+    refused(a, "drawing.move_size");
+}

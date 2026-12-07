@@ -168,6 +168,10 @@ struct DrawnSheet {
     /// What ViewLine::shape counts: for a part, its finished bodies' names, in
     /// order; for an assembly, each body of each component, as "Component 1".
     std::vector<std::string> shapes;
+    /// For a part, the step of each of DrawnSheet::shapes: the finished body a
+    /// line is on, to pick its edges (by ViewLine::edge, an index into that
+    /// body's RebuildReport names) for drawing.add_size. Empty for an assembly.
+    std::vector<FeatureId> bodies;
     std::vector<DrawnView> views;  ///< Its views, in the sheet's order.
     int number = 1;                ///< Which sheet it is: 1 for the first.
     int count = 1;                 ///< How many sheets the design has.

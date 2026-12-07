@@ -389,6 +389,29 @@ void registerDrawings(plugin::PluginContext& ctx) {
                  if (s && v) run(ctx, "drawing.delete_view", {{"sheet", s->name}, {"view", v->name}});
              },
          .enabled = [&ctx, pickedSize] { return pickedView(ctx) != nullptr || !pickedSize().empty(); }});
+    ctx.addAction(
+        {.id = "sb.drawings.add_size",
+         .text = "Size",
+         .menu = "Drawing/Sizes",
+         .toolbar = true,
+         .toolbarMode = kDrawingMode,
+         .icon = std::string(icons::drawings::add_size_svg),
+         .tip = "Add a size of your own: click one or two lines on a view, then where the size goes. "
+                "Esc stops.",
+         .run =
+             [] {
+                 if (panel()) panel()->canvas()->setSizeTool(!panel()->canvas()->sizeTool());
+             },
+         .checked = [] { return panel() && panel()->canvas()->sizeTool(); },
+         .enabled =
+             [&ctx] {
+                 const auto* doc = ctx.documents().find(ctx.documents().activeDesign());
+                 const auto* s = shownSheet(ctx);
+                 return doc && doc->kind() == model::DocKind::Part && s &&
+                        std::any_of(s->views.begin(), s->views.end(), [](const model::DrawingView& v) {
+                            return v.side != model::ViewSide::Iso;
+                        });
+             }});
     ctx.addAction({.id = "sb.drawings.arrange_sizes",
                    .text = "Arrange Sizes",
                    .menu = "Drawing/Sizes",
