@@ -116,6 +116,18 @@ std::unique_ptr<model::Document> drawnPart() {
          {"bend", sketch::Point2{12.5, -4}}});
     run(*doc, "drawing.set_sheet",
         {{"sheet", std::string("Details")}, {"names", true}, {"center_marks", false}});
+    // A size the student picked, on two edges by name, moved.
+    model::GeometryRef left{kernel::TopoKind::Edge, "left|top", {}},
+        front{kernel::TopoKind::Edge, "front|top", {}};
+    left.signature = {kernel::GeomKind::Line, {0, 10, 10}, {0, 1, 0}, 20, 0};
+    front.signature = {kernel::GeomKind::Line, {20, 0, 10}, {1, 0, 0}, 40, 0};
+    run(*doc, "drawing.add_size",
+        {{"view", std::string("Top")},
+         {"kind", std::string("angle")},
+         {"body", doc->featureAt(0).id()},
+         {"edges", std::vector<model::GeometryRef>{front, left}},
+         {"name", std::string("Corner")}});
+    run(*doc, "drawing.move_size", {{"size", std::string("Corner")}, {"bend", sketch::Point2{-10, -5}}});
     return doc;
 }
 
@@ -134,6 +146,10 @@ TEST_CASE("a design's drawings are saved in drawings.json, as schema 3, and open
     CHECK(json.find(R"("out": -22.5)") != std::string::npos);
     CHECK(json.find(R"("names": true)") != std::string::npos);
     CHECK(json.find(R"("centerMarks": false)") != std::string::npos);
+    CHECK(json.find(R"("kind": "angle")") != std::string::npos);
+    CHECK(json.find(R"("name": "Corner")") != std::string::npos);
+    REQUIRE(doc->drawings().sheets[0].picked.size() == 1);
+    CHECK(doc->drawings().sheets[0].picked[0].picks.size() == 2);
 
     auto opened = io::readBytes(bytes, "Bracket.sb");
     REQUIRE(opened.ok());
@@ -199,7 +215,21 @@ TEST_CASE("damaged drawings say what's wrong", "[io][drawing]") {
          R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
               "paper": "letter", "views": [], "sizes": [{"key": "overall/x", "out": "far"}]}]})",
          R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
-              "paper": "letter", "views": [], "sizes": [{"key": "overall/x", "bend": [1]}]}]})"}) {
+              "paper": "letter", "views": [], "sizes": [{"key": "overall/x", "bend": [1]}]}]})",
+         // A picked size without its kind, with an edge that can't be read, and on a view that isn't there.
+         R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
+              "paper": "letter", "views": [], "picked": [{"id": "00000000-0000-4000-8000-000000000003",
+              "name": "Size1", "view": "00000000-0000-4000-8000-000000000002", "picks": []}]}]})",
+         R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
+              "paper": "letter", "views": [{"id": "00000000-0000-4000-8000-000000000002", "name": "Top",
+              "side": "top"}], "picked": [{"id": "00000000-0000-4000-8000-000000000003", "name": "Size1",
+              "view": "00000000-0000-4000-8000-000000000002", "kind": "radius",
+              "picks": [{"body": "00000000-0000-4000-8000-000000000004", "edge": 7}]}]}]})",
+         R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
+              "paper": "letter", "views": [], "picked": [{"id": "00000000-0000-4000-8000-000000000003",
+              "name": "Size1", "view": "00000000-0000-4000-8000-000000000002", "kind": "radius",
+              "picks": [{"body": "00000000-0000-4000-8000-000000000004",
+              "edge": {"kind": "edge", "name": "x"}}]}]}]})"}) {
         INFO(broken);
         auto r = open(broken);
         REQUIRE_FALSE(r.ok());

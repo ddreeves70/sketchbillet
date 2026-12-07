@@ -19,6 +19,12 @@ void useComputersCountry();
 // The one line `open` and `run` print about a design's drawings, if it has any.
 void printDrawingsLine(const model::Document& doc);
 
+// After `run`: a warning for each size the student picked that can't be drawn,
+// or whose edges are gone (drawn red), so they hear about it when they add it
+// or change the part. Prints nothing if no sheet has picked sizes.
+void printPickedSizeIssues(const model::Document& doc, const model::RebuildReport& report,
+                           kernel::IKernel& kernel);
+
 // Every sheet as it's drawn: its paper, scale, title block, and where each
 // view is, how big, and how many lines it has (open --sheets).
 void printSheets(const model::Document& doc, const model::RebuildReport& report, kernel::IKernel& kernel);

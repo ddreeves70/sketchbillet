@@ -1346,6 +1346,21 @@ json drawingsJson(const model::Drawings& drawings) {
         }
         if (sheet.names) one["names"] = true;
         if (!sheet.centerMarks) one["centerMarks"] = false;
+        // The sizes the student picked: what each measures, by the edges' names.
+        if (!sheet.picked.empty()) {
+            json picked = json::array();
+            for (const auto& p : sheet.picked) {
+                json picks = json::array();
+                for (const auto& pick : p.picks)
+                    picks.push_back({{"body", pick.body.toString()}, {"edge", refToJson(pick.ref)}});
+                picked.push_back({{"id", p.id.toString()},
+                                  {"name", p.name},
+                                  {"view", p.view.toString()},
+                                  {"kind", model::pickedKindName(p.kind)},
+                                  {"picks", std::move(picks)}});
+            }
+            one["picked"] = std::move(picked);
+        }
         sheets.push_back(std::move(one));
     }
     json out{{"sheets", sheets}};
@@ -1469,6 +1484,38 @@ std::optional<model::Drawings> drawingsFromJson(const json& j, std::string& why)
         }
         sheet.names = sj.value("names", false);
         sheet.centerMarks = sj.value("centerMarks", true);
+        const json picked = sj.value("picked", json::array());
+        if (!picked.is_array()) {
+            why = "sheet " + *name + " has picked sizes that aren't a list";
+            return std::nullopt;
+        }
+        for (const auto& pj : picked) {
+            model::PickedSize p;
+            const auto pid = text(pj, "id") ? DrawingSizeId::parse(*text(pj, "id")) : std::nullopt;
+            const auto pname = text(pj, "name");
+            const auto view = text(pj, "view") ? DrawingViewId::parse(*text(pj, "view")) : std::nullopt;
+            const auto kind = text(pj, "kind") ? model::parsePickedKind(*text(pj, "kind")) : std::nullopt;
+            const json picks = pj.is_object() ? pj.value("picks", json()) : json();
+            if (!pid || !pname || !view || !kind || !picks.is_array()) {
+                why = "a picked size on sheet " + *name + " is missing its id, name, view, kind or edges";
+                return std::nullopt;
+            }
+            p.id = *pid;
+            p.name = *pname;
+            p.view = *view;
+            p.kind = *kind;
+            for (const auto& ej : picks) {
+                const auto body = text(ej, "body") ? FeatureId::parse(*text(ej, "body")) : std::nullopt;
+                const auto ref =
+                    ej.is_object() && ej.contains("edge") ? refFromJson(ej["edge"]) : std::nullopt;
+                if (!body || !ref) {
+                    why = "size " + *pname + " on sheet " + *name + " has an edge that can't be read";
+                    return std::nullopt;
+                }
+                p.picks.push_back({*body, *ref});
+            }
+            sheet.picked.push_back(std::move(p));
+        }
         out.sheets.push_back(std::move(sheet));
     }
     return out;

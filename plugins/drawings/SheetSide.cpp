@@ -257,7 +257,7 @@ void SheetSide::buildForm() {
         });
         layout->addRow(tr("Sizes"), names);
         auto* marks =
-            static_cast<QCheckBox*>(field(new QCheckBox(tr("On holes seen end-on"), form_), "marks"));
+            static_cast<QCheckBox*>(field(new QCheckBox(tr("Crosses and lines on holes"), form_), "marks"));
         marks->setChecked(sheet->centerMarks);
         connect(marks, &QCheckBox::toggled, form_, [this, sheetName](bool on) {
             run("drawing.set_sheet", {{"sheet", sheetName}, {"center_marks", on}});

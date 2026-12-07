@@ -630,7 +630,19 @@ sheets the next time it saves.
         { "key": "3e1f.../size_x", "out": -20.0 },
         { "key": "77ab.../diameter", "bend": [45.0, 30.0] }
       ],
-      "names": true
+      "names": true,
+      "picked": [
+        {
+          "id": "b41d...",
+          "name": "Size1",
+          "view": "9a3c...",
+          "kind": "horizontal",
+          "picks": [
+            { "body": "77ab...", "edge": { "kind": "edge", "name": "...", "geom": "circle", "center": [20, 15, 10], "direction": [0, 0, 1], "size": 10.68, "radius": 1.7 } },
+            { "body": "77ab...", "edge": { "kind": "edge", "name": "...", "geom": "circle", "center": [60, 30, 10], "direction": [0, 0, 1], "size": 10.68, "radius": 1.7 } }
+          ]
+        }
+      ]
     }
   ]
 }
@@ -653,17 +665,25 @@ sheets the next time it saves.
 | `views[].at` | Where its middle is on the sheet, `[x, y]` in mm from the sheet's bottom left corner. Left out, it's placed by itself. |
 | `views[].hidden`, `smooth` | Whether it shows hidden lines (dashed) and smooth edges. |
 | `sizes` | The sizes the student moved or removed (sizes are added by themselves each time the sheet is drawn, so only changes are saved). Left out when there are none. |
-| `sizes[].key` | Which size: `"<step id>/<number>"` (like a Box's `size_x`), `"<sketch id>/<dimension id>"`, or `"overall/x"` (`y`, `z`). A key whose step is gone is kept, and does nothing. |
+| `sizes[].key` | Which size: `"<step id>/<number>"` (like a Box's `size_x`), `"<sketch id>/<dimension id>"`, `"overall/x"` (`y`, `z`), or `"picked/<id>"` for a size in `picked`. A key whose step is gone is kept, and does nothing. |
 | `sizes[].removed` | `true` if it's taken off the sheet. |
 | `sizes[].out` | A length moved by hand: how far its dimension line is past its view's lines, in mm on the paper; plus above or right of the view, minus below or left. |
-| `sizes[].bend` | A diameter or radius moved by hand: where its leader bends, `[x, y]` in mm on the paper from its view's middle. |
+| `sizes[].bend` | A diameter or radius moved by hand: where its leader bends; a picked `aligned` size or `angle`: a point its dimension line goes through, or as far from its corner as its arc. `[x, y]` in mm on the paper from its view's middle. |
 | `names` | `true` to show a parameter's name on a size that comes from it. Left out: `false`. |
-| `centerMarks` | `false` to leave out center marks. Left out: `true`. |
+| `centerMarks` | `false` to leave out center marks and center lines. Left out: `true`. |
+| `picked` | The sizes the student picked on the views (`drawing.add_size`), in the order they were added. Left out when there are none. |
+| `picked[].id`, `name` | Its UUID and name, like `"Size1"`. No two sizes in the design share a name, and a name has no dot. |
+| `picked[].view` | The id of the view on this sheet it's on. |
+| `picked[].kind` | `"horizontal"`, `"vertical"`, `"aligned"`, `"diameter"`, `"radius"` or `"angle"`. |
+| `picked[].picks` | The edges it measures, in order: one or two for a length, one for a diameter or radius, two for an angle. Each has the `body` step it was picked on and the `edge`, a reference by name, like a fillet's edges (see [Edge references](#edge-references)). The edge is found again on the finished body that step makes; if it's gone, the size is drawn red, where the reference's `center` says it was. |
 
 A design is `file.damaged` if `drawings.json` isn't a list of sheets, a sheet or
 view is missing its id, name, paper or side, a size has no key or an `out` or
 `bend` that isn't a number (or two), a scale or projection can't be read, two sheets (or two views on a sheet) share a name, or a view is made from
 a view that isn't before it on its sheet, or of a side that isn't next to it.
+It's damaged too if a picked size is missing its id, name, view, kind or edges,
+has an edge that can't be read, is on a view that isn't on its sheet, shares a
+name with another size, or has the wrong number of edges for its kind.
 
 ## Changing the format
 

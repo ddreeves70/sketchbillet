@@ -444,7 +444,33 @@ Each step is one or a few pull requests, with tests and guides as it goes:
       a diameter). Double-clicking a size picks its step and shows the 3D view
       and Properties; a plugin can't open another's sketch editor, so for a
       sketch it says to click Edit sketch.
-   3. Picked sizes, and center lines along holes seen side-on.
+   3. Picked sizes, and center lines along holes seen side-on, in two pull
+      requests:
+      1. From the command line (done): `drawing.add_size` adds a size the
+         student picks (`Sheet::picked`, saved in `drawings.json`): a
+         horizontal, vertical or aligned length (along one straight edge, or
+         between two edges, a round edge counting from its center), a
+         diameter, a radius, or an angle between two straight edges. Each
+         edge is kept by name (`SizePick`: the step it was picked on and a
+         `GeometryRef`) and found again on the finished body that step makes,
+         or, if the step is deleted, on a body with an edge of exactly its
+         name. A size is measured each time the sheet is drawn; one whose
+         edge is gone is drawn red where the reference's signature says it
+         was (`DrawnSize::gone`, `drawing.size_gone`), and one that can't
+         measure what it was picked for on its view (a slanted length seen
+         at a slant, a hole seen side-on) isn't drawn, with a warning
+         (`drawing.size_picked`) that `run` and `open --sheets` print. Picked
+         sizes are called by their own names (`Size1`), and move, are removed
+         (deleted) and arranged like the others. Each round face that goes
+         all the way round (a hole or a cylinder, not a fillet) gets a center
+         line along it on the views that see it side-on, one line for
+         coaxial ones that touch, like a counterbore's; `center_marks=false`
+         turns them off with the center marks. Left for later: vertices as
+         picks (corners are picked through their edges for now), and an edge
+         on one body with an edge on another.
+      2. In the app: a Size tool on the Drawing tab, clicking lines on a view
+         (`ViewLine::edge` says which model edge each is), then where the
+         number goes.
 6. **Section views.**
 7. **Assembly drawings:** the parts list table, balloons, exploded views,
    sheets for parts.

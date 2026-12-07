@@ -32,6 +32,8 @@ std::unique_ptr<Command> change(Drawings drawings, std::string label) {
 const std::vector<std::string> kPapers = {"letter", "a4", "tabloid", "a3"};
 const std::vector<std::string> kSidesWords = {"front", "back", "left", "right", "top", "bottom", "iso"};
 const std::vector<std::string> kProjections = {"third", "first"};
+const std::vector<std::string> kPickedKinds = {"horizontal", "vertical", "aligned",
+                                               "diameter",   "radius",   "angle"};
 
 // Today's date, as the title block writes it.
 std::string today() {
@@ -438,14 +440,20 @@ void addDrawingCommands(CommandRegistry& r) {
               const auto alsoGone = madeFrom(sheet, gone);
               std::erase_if(sheet.views,
                             [&](const DrawingView& v) { return v.id == gone || alsoGone.count(v.id) > 0; });
+              // The sizes picked on them go with them.
+              std::erase_if(sheet.picked, [&](const PickedSize& p) {
+                  if (p.view != gone && !alsoGone.count(p.view)) return false;
+                  std::erase_if(sheet.sizes, [&](const SizeChange& c) { return c.key == p.key(); });
+                  return true;
+              });
               return change(std::move(d), label);
           });
 
     const ArgSpec sizeArg{
         "size",
         ArgType::Text,
-        "Which size, by its step and number, like Box1.size_x, Sketch1.Length1 or overall.x "
-        "(open --sheets lists them).",
+        "Which size, by its step and number, like Box1.size_x, Sketch1.Length1 or overall.x, or by its "
+        "own name if you picked it, like Size1 (open --sheets lists them).",
         true,
         {}};
     // The sheet and size a command is about, and that size's change in the
@@ -473,7 +481,17 @@ void addDrawingCommands(CommandRegistry& r) {
         }
         f.d = doc.drawings();
         f.sheet = i;
-        auto& sizes = f.d.sheets[i].sizes;
+        // A size the student picked is on one sheet: that one, unless another was asked for.
+        for (std::size_t k = 0; k < f.d.sheets.size(); ++k) {
+            if (!f.d.sheets[k].findPicked(*key)) continue;
+            if (a.count("sheet") && k != i) {
+                f.bad = problem("drawing.no_size", f.name + " is on " + f.d.sheets[k].name + ", not on " +
+                                                       f.d.sheets[i].name + ".");
+                return f;
+            }
+            f.sheet = k;
+        }
+        auto& sizes = f.d.sheets[f.sheet].sizes;
         auto it =
             std::find_if(sizes.begin(), sizes.end(), [&](const SizeChange& c) { return c.key == *key; });
         if (it == sizes.end()) {
@@ -488,25 +506,88 @@ void addDrawingCommands(CommandRegistry& r) {
         std::erase_if(sheet.sizes, [](const SizeChange& c) { return !c.removed && !c.out && !c.bend; });
     };
 
+    r.add({"drawing.add_size",
+           "Add size to drawing",
+           "Adds a size you pick to a view: a length across or up the paper, or along a slanted line; a "
+           "diameter or radius; or an angle. It measures the edges each time the sheet is drawn, so it "
+           "shows the new number when the part changes.",
+           {sheetArg,
+            {"view", ArgType::Text, "Which view it goes on, like Front.", true, {}},
+            {"kind", ArgType::Choice,
+             "What it measures: horizontal or vertical (a length across or up the paper), aligned (along a "
+             "slanted line), diameter, radius, or angle.",
+             true, kPickedKinds},
+            {"body", ArgType::FeatureRef, "The step whose body the edges are on, like Extrude1.", true, {}},
+            {"edges",
+             ArgType::GeometryList,
+             "The edges, picked in the app. On the command line, their numbers as `sketchbillet_cli open "
+             "--edges` lists them: one or two for a length (a round edge counts from its center), one round "
+             "edge for a diameter or radius, two straight edges for an angle, like 5,9.",
+             true,
+             {}},
+            {"name", ArgType::Text, "Its name. Default Size1, Size2, ...", false, {}}}},
+          [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
+              if (doc.kind() != DocKind::Part)
+                  return problem(
+                      "drawing.size_part",
+                      "Sizes are picked on a part's drawing. Open the part, or make a sheet for it "
+                      "there.");
+              auto [i, bad] = sheetOf(doc, a);
+              if (bad) return std::move(bad);
+              Drawings d = doc.drawings();
+              auto& sheet = d.sheets[i];
+              auto [j, noView] = viewOf(sheet, a);
+              if (noView) return std::move(noView);
+              if (sheet.views[j].side == ViewSide::Iso)
+                  return problem(
+                      "drawing.size_view",
+                      sheet.views[j].name +
+                          " is an Iso view, where lengths aren't their true size. Pick the size on a "
+                          "view that looks straight at the part, like Front.");
+              PickedSize p;
+              p.view = sheet.views[j].id;
+              p.kind = *parsePickedKind(argText(a, "kind"));
+              for (const auto& ref : argGeometry(a, "edges")) p.picks.push_back({argFeature(a, "body"), ref});
+              if (a.count("name")) {
+                  p.name = argText(a, "name");
+              } else {
+                  std::set<std::string> taken;
+                  for (const auto& s : d.sheets)
+                      for (const auto& q : s.picked) taken.insert(q.name);
+                  for (int n = 1;; ++n)
+                      if (!taken.count(p.name = "Size" + std::to_string(n))) break;
+              }
+              const std::string label = "Add " + p.name + " to " + sheet.views[j].name;
+              sheet.picked.push_back(std::move(p));
+              return change(std::move(d), label);
+          });
+
     r.add({"drawing.remove_size",
            "Remove size from drawing",
            "Takes a size off a drawing sheet. The model doesn't change. drawing.arrange_sizes with "
-           "removed=true "
-           "brings it back.",
+           "removed=true brings it back, unless it's one you picked: that one is deleted.",
            {sheetArg, sizeArg}},
           [findSize](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
               auto f = findSize(doc, a);
               if (f.bad) return std::move(f.bad);
+              auto& sheet = f.d.sheets[f.sheet];
+              const std::string label = "Remove " + f.name + " from " + sheet.name;
+              // A picked size is deleted: there's nothing to bring back by itself.
+              const std::string key = f.size->key;
+              if (sheet.findPicked(key)) {
+                  std::erase_if(sheet.picked, [&](const PickedSize& p) { return p.key() == key; });
+                  std::erase_if(sheet.sizes, [&](const SizeChange& c) { return c.key == key; });
+                  return change(std::move(f.d), label);
+              }
               f.size->removed = true;
-              const std::string label = "Remove " + f.name + " from " + f.d.sheets[f.sheet].name;
               return change(std::move(f.d), label);
           });
 
     r.add({"drawing.move_size",
            "Move size on drawing",
            "Moves a size on a drawing sheet: a length's dimension line nearer to or further from its view, "
-           "or where a diameter's or radius's leader bends. Leave both out to put it back where it goes by "
-           "itself.",
+           "where a diameter's or radius's leader bends, or where an aligned size's line or an angle's arc "
+           "goes. Leave both out to put it back where it goes by itself.",
            {sheetArg,
             sizeArg,
             {"out",
@@ -517,9 +598,9 @@ void addDrawingCommands(CommandRegistry& r) {
              {}},
             {"bend",
              ArgType::Vec2,
-             "For a diameter or radius: where its leader bends, in mm on the paper from the view's middle, "
-             "like "
-             "30,25.",
+             "For a diameter or radius: where its leader bends; for an aligned size or an angle: a point its "
+             "dimension line goes through, or as far from its corner as its arc. In mm on the paper from the "
+             "view's middle, like 30,25.",
              false,
              {}}}},
           [findSize, tidy](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
@@ -527,7 +608,8 @@ void addDrawingCommands(CommandRegistry& r) {
               if (f.bad) return std::move(f.bad);
               if (a.count("out") && a.count("bend"))
                   return problem("drawing.move_size",
-                                 "Give out for a length or bend for a diameter or radius, not both.");
+                                 "Give out for a horizontal or vertical length, or bend for the others, not "
+                                 "both.");
               f.size->removed = false;
               f.size->out.reset();
               f.size->bend.reset();
