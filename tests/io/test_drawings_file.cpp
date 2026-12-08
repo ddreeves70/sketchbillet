@@ -201,6 +201,23 @@ TEST_CASE("an assembly whose part has drawings is schema 3 all through", "[io][d
     CHECK(opened.document->parts().front()->drawings() == part->drawings());
 }
 
+TEST_CASE("an assembly's parts its sections never cut are saved", "[io][drawing]") {
+    auto doc = std::make_unique<model::Document>(model::DocKind::Part, "Shelf");
+    REQUIRE(doc->execute(std::make_unique<model::MakeAssemblyCommand>()).empty());
+    REQUIRE(doc->execute(std::make_unique<model::InsertPartCommand>(drawnPart(), 1)).empty());
+    run(*doc, "drawing.add_sheet", {{"projection", std::string("third")}});
+    run(*doc, "drawing.set_part_cut", {{"part", std::string("Bracket")}, {"cut", std::string("never")}});
+    io::Bytes bytes;
+    REQUIRE(io::writeBytes(*doc, bytes).empty());
+    const auto json = readZip(bytes).at("drawings.json");
+    CHECK(json.find(R"("partCuts")") != std::string::npos);
+    CHECK(json.find(R"("cut": false)") != std::string::npos);
+    auto opened = io::readBytes(bytes, "Shelf.sb");
+    REQUIRE(opened.ok());
+    REQUIRE(opened.document->drawings().partCuts.size() == 1);
+    CHECK(opened.document->drawings() == doc->drawings());
+}
+
 TEST_CASE("damaged drawings say what's wrong", "[io][drawing]") {
     const auto doc = drawnPart();
     io::Bytes bytes;
@@ -224,6 +241,9 @@ TEST_CASE("damaged drawings say what's wrong", "[io][drawing]") {
               "paper": "letter", "views": [], "sizes": [{"key": "overall/x", "out": "far"}]}]})",
          R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
               "paper": "letter", "views": [], "sizes": [{"key": "overall/x", "bend": [1]}]}]})",
+         // Part cuts that aren't a list, and one without whether it's cut.
+         R"({"projection": "third", "sheets": [], "partCuts": {"part": "x"}})",
+         R"({"projection": "third", "sheets": [], "partCuts": [{"part": "00000000-0000-4000-8000-000000000009"}]})",
          // A section without its letter, with a cut that isn't a number, and on a base view.
          R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
               "paper": "letter", "views": [{"id": "00000000-0000-4000-8000-000000000002", "name": "Front",

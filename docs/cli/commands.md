@@ -95,6 +95,7 @@ volumes and sketch lengths in the design's unit. Positions and sizes are written
 | [`drawing.arrange_sizes`](#drawingarrange_sizes) | Lays a sheet's sizes out again by themselves |
 | [`drawing.add_size`](#drawingadd_size) | Adds a size you pick, between edges of the part |
 | [`drawing.add_section`](#drawingadd_section) | Adds a section view: the part cut through, with the cut hatched |
+| [`drawing.set_part_cut`](#drawingset_part_cut) | Says whether an assembly's sections cut a part: always, never, or by its shape |
 
 Plugins can add more commands. [`sketchbillet_cli help`](help.md) lists every command
 SketchBillet has right now.
@@ -4363,6 +4364,12 @@ Drawings, third-angle projection: Bracket views (5 views)
 wrote Bracket.sb
 ```
 
+A section of an **assembly** cuts every component, and hatches each one its
+own way: 45°, then 135°, then both again closer together, so parts that touch
+can be told apart. A long round part, like an axle, a pin or a round screw,
+isn't cut when the cut runs along it, as drawings usually show them; set that
+with [`drawing.set_part_cut`](#drawingset_part_cut).
+
 A cut that misses the part (it's 10 mm tall) gives a warning, and the section
 is drawn uncut:
 
@@ -4373,6 +4380,118 @@ Bracket: 1 step
   Box1         ok  volume 8000.00 mm^3  mass 9.92 g (PLA)
 Drawings, third-angle projection: Bracket views (5 views)
 warning [drawing.section_missed]: Section A-A on Bracket views cuts at z = 12.00 mm, which misses the part (it's from 0.00 to 10.00 mm), so it's drawn uncut. Move the cut into the part with drawing.set_view cut_at, or use cut_at=middle to cut through its middle.
+```
+
+## drawing.set_part_cut
+
+Says whether an assembly's section views cut one of its parts. By its shape
+(`auto`, what every part starts as), a **long round part** isn't cut when a
+cut runs along its middle: one whose round faces all go round one line, whose
+flat faces are square to it, and that's at least as long along it as it's
+wide, like an axle, a pin or a round screw. Every other part is cut, wheels
+and washers too. Set a part to `always` to cut it anyway, or `never` to leave
+it whole, like a hex-head bolt. It applies to every section of the assembly.
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `part` | text | yes | Which part, by its name, like `Axle` |
+| `cut` | `always`, `never` or `auto` | yes | Always cut it, never cut it, or cut it by its shape |
+
+The toy car from [`assembly.new`](#assemblynew) above (a body and two wheels),
+with a drawing sheet and a section through its middle, seen from the top. The
+body and the wheels are cut, each hatched its own way; the wheels are round,
+but short, so they're cut by their shape:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Car.sb --save Car.sb drawing.add_sheet projection=third
+Car: assembly, 3 components, 2 parts
+  Body 1       Body       grounded at 0, 0, 0 mm
+  Wheel 1      Wheel      free     at 10, -6, 0 mm
+  Wheel 2      Wheel      free     at 70, -6, 0 mm
+Exploded views:
+  Wheels off: 1 step
+    1. Wheel 1, Wheel 2: 30 mm along 0, -1, 0
+Parts:
+  Body         1 step   ok        mass 39.68 g (PLA), 1 in the assembly
+    linked to Body.sb
+  Wheel        1 step   ok        mass 3.37 g (PLA), 2 in the assembly
+    linked to Wheel.sb
+Mass in all: 46.41 g (weighs 0.455 N)
+Balance point: 40, 16.23, 4.71 mm
+Drawings, third-angle projection: Sheet 1 (3 views)
+wrote Car.sb
+$ sketchbillet_cli run --open Car.sb --save Car.sb drawing.add_section from=Front side=top
+Car: assembly, 3 components, 2 parts
+  Body 1       Body       grounded at 0, 0, 0 mm
+  Wheel 1      Wheel      free     at 10, -6, 0 mm
+  Wheel 2      Wheel      free     at 70, -6, 0 mm
+Exploded views:
+  Wheels off: 1 step
+    1. Wheel 1, Wheel 2: 30 mm along 0, -1, 0
+Parts:
+  Body         1 step   ok        mass 39.68 g (PLA), 1 in the assembly
+    linked to Body.sb
+  Wheel        1 step   ok        mass 3.37 g (PLA), 2 in the assembly
+    linked to Wheel.sb
+Mass in all: 46.41 g (weighs 0.455 N)
+Balance point: 40, 16.23, 4.71 mm
+Drawings, third-angle projection: Sheet 1 (4 views)
+wrote Car.sb
+```
+
+To show the wheels whole too:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Car.sb --save Car.sb drawing.set_part_cut part=Wheel cut=never
+Car: assembly, 3 components, 2 parts
+  Body 1       Body       grounded at 0, 0, 0 mm
+  Wheel 1      Wheel      free     at 10, -6, 0 mm
+  Wheel 2      Wheel      free     at 70, -6, 0 mm
+Exploded views:
+  Wheels off: 1 step
+    1. Wheel 1, Wheel 2: 30 mm along 0, -1, 0
+Parts:
+  Body         1 step   ok        mass 39.68 g (PLA), 1 in the assembly
+    linked to Body.sb
+  Wheel        1 step   ok        mass 3.37 g (PLA), 2 in the assembly
+    linked to Wheel.sb
+Mass in all: 46.41 g (weighs 0.455 N)
+Balance point: 40, 16.23, 4.71 mm
+Drawings, third-angle projection: Sheet 1 (4 views)
+wrote Car.sb
+$ sketchbillet_cli open Car.sb --sheets
+Car: assembly, 3 components, 2 parts
+  Body 1       Body       grounded at 0, 0, 0 mm
+  Wheel 1      Wheel      free     at 10, -6, 0 mm
+  Wheel 2      Wheel      free     at 70, -6, 0 mm
+Exploded views:
+  Wheels off: 1 step
+    1. Wheel 1, Wheel 2: 30 mm along 0, -1, 0
+Parts:
+  Body         1 step   ok        mass 39.68 g (PLA), 1 in the assembly
+    linked to Body.sb
+  Wheel        1 step   ok        mass 3.37 g (PLA), 2 in the assembly
+    linked to Wheel.sb
+Mass in all: 46.41 g (weighs 0.455 N)
+Balance point: 40, 16.23, 4.71 mm
+Drawings, third-angle projection:
+  sections never cut: Wheel
+  Sheet 1: a4 landscape, 297 x 210 mm, scale 1:2 (picked by itself)
+    title block: Car, -, drawn by -, class -, teacher -, date 2026-12-08
+    Front      front, at 124, 71.5 mm (placed by itself), 42 x 5 mm, 12 lines, 2 hidden
+    Top        top, from Front, at 124, 108.5 mm (placed by itself), 42 x 29 mm, 6 lines, 2 hidden
+    Right      right, from Front, at 179.5, 71.5 mm (placed by itself), 29 x 5 mm, 7 lines, 2 hidden
+    Section A-A top, from Front, cut through the middle, 11 hatch lines, at 124, 158.5 mm (placed by itself), 42 x 29 mm, 6 lines
+```
+
+A part the assembly doesn't have is refused, with the ones it has:
+
+<!-- cli-example exit=1 -->
+```console
+$ sketchbillet_cli run --open Car.sb drawing.set_part_cut part=Bolt cut=never
+error [drawing.part_cut]: Car has no part called Bolt. Its parts are: Body, Wheel.
 ```
 
 The bracket's drawing after all the examples above, listed with

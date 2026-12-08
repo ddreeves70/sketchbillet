@@ -99,6 +99,13 @@ void printSheets(const model::Document& doc, const model::RebuildReport& report,
         return;
     }
     std::printf("Drawings, %s-angle projection:\n", model::projectionName(*d.projection));
+    // The parts an assembly's sections always cut, or never do.
+    std::string always, never;
+    for (const auto& c : d.partCuts)
+        if (const auto* part = doc.findPart(c.part))
+            (c.cut ? always : never) += ((c.cut ? always : never).empty() ? "" : ", ") + part->name();
+    if (!never.empty()) std::printf("  sections never cut: %s\n", never.c_str());
+    if (!always.empty()) std::printf("  sections always cut: %s\n", always.c_str());
     for (const auto& s : d.sheets) {
         const auto drawn = model::drawSheet(doc, report, kernel, s);
         std::printf("  %s: %s %s, %s x %s mm, scale %s%s\n", s.name.c_str(), model::paperName(s.paper),

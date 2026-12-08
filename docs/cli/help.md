@@ -39,6 +39,7 @@ Commands for sketchbillet_cli run:
   drawing.move_size        Move size on drawing
   drawing.move_view        Move drawing view
   drawing.remove_size      Remove size from drawing
+  drawing.set_part_cut     Set whether sections cut a part
   drawing.set_projection   Set drawing projection
   drawing.set_scale        Set drawing scale
   drawing.set_sheet        Change drawing sheet

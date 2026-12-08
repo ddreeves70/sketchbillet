@@ -1370,6 +1370,12 @@ json drawingsJson(const model::Drawings& drawings) {
     }
     json out{{"sheets", sheets}};
     if (drawings.projection) out["projection"] = model::projectionName(*drawings.projection);
+    // An assembly's parts its sections always cut, or never do.
+    if (!drawings.partCuts.empty()) {
+        json cuts = json::array();
+        for (const auto& c : drawings.partCuts) cuts.push_back({{"part", c.part.toString()}, {"cut", c.cut}});
+        out["partCuts"] = std::move(cuts);
+    }
     return out;
 }
 
@@ -1391,6 +1397,19 @@ std::optional<model::Drawings> drawingsFromJson(const json& j, std::string& why)
     if (!sheets.is_array()) {
         why = "drawings.json has no sheet list";
         return std::nullopt;
+    }
+    const json cuts = j.value("partCuts", json::array());
+    if (!cuts.is_array()) {
+        why = "drawings.json has part cuts that aren't a list";
+        return std::nullopt;
+    }
+    for (const auto& cj : cuts) {
+        const auto part = text(cj, "part") ? DocId::parse(*text(cj, "part")) : std::nullopt;
+        if (!part || !cj.contains("cut") || !cj["cut"].is_boolean()) {
+            why = "drawings.json has a part cut without its part or whether it's cut";
+            return std::nullopt;
+        }
+        out.partCuts.push_back({*part, cj["cut"].get<bool>()});
     }
     for (const auto& sj : sheets) {
         model::Sheet sheet;

@@ -77,11 +77,14 @@ std::vector<std::pair<kernel::Point2, kernel::Point2>> chords(const kernel::Curv
 // apart, from one crossing of the outlines to the next, in and out in turn.
 // The lines line up with the sheet's corner, so they don't move as it redraws.
 std::vector<SheetLine> hatching(const std::vector<std::pair<kernel::Point2, kernel::Point2>>& outline,
-                                double gap) {
+                                double gap, bool turned = false) {
     std::vector<SheetLine> out;
     if (outline.empty()) return out;
     const double h = std::sqrt(0.5);
-    const kernel::Point2 u{h, h}, n{-h, h};  // along the hatching, and across it
+    // Along the hatching, and across it: `turned` slants them the other way
+    // (135 degrees), for the next part of an assembly.
+    const kernel::Point2 u = turned ? kernel::Point2{-h, h} : kernel::Point2{h, h};
+    const kernel::Point2 n = turned ? kernel::Point2{h, h} : kernel::Point2{-h, h};
     const auto dotOf = [](const kernel::Point2& p, const kernel::Point2& d) { return p.x * d.x + p.y * d.y; };
     double lo = 1e300, hi = -1e300;
     for (const auto& [a, b] : outline) {
@@ -167,12 +170,56 @@ kernel::ViewLine placed(kernel::ViewLine l, double s, const kernel::Point2& from
     return l;
 }
 
+// The axis of a long round shape, like a pin, an axle or a round screw: every
+// curved face a cylinder or cone about one line, every flat face square to it,
+// and at least as long along it as it's wide (a wheel or a washer isn't).
+std::optional<kernel::Vec3> roundAxis(const kernel::Elements& el) {
+    const auto cross = [](const kernel::Vec3& a, const kernel::Vec3& b) {
+        return kernel::Vec3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+    };
+    const auto size = [](const kernel::Vec3& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); };
+    std::optional<kernel::Vec3> axis;
+    kernel::Point3 on{};
+    for (const auto& f : el.faces)
+        if (f.geom == kernel::GeomKind::Cylinder || f.geom == kernel::GeomKind::Cone) {
+            if (!axis) {
+                axis = f.direction;
+                on = f.center;
+                continue;
+            }
+            const kernel::Vec3 off{f.center.x - on.x, f.center.y - on.y, f.center.z - on.z};
+            if (size(cross(*axis, f.direction)) > 1e-6 || size(cross(*axis, off)) > 1e-6) return std::nullopt;
+        }
+    if (!axis) return std::nullopt;
+    for (const auto& f : el.faces) {
+        if (f.geom == kernel::GeomKind::Cylinder || f.geom == kernel::GeomKind::Cone) continue;
+        if (f.geom != kernel::GeomKind::Plane || size(cross(*axis, f.direction)) > 1e-6) return std::nullopt;
+    }
+    // How long it is along its axis, and how wide: from its round edges.
+    double lo = 1e300, hi = -1e300, wide = 0;
+    const double n = size(*axis);
+    for (const auto& e : el.edges) {
+        if (e.geom != kernel::GeomKind::Circle) continue;
+        const double at = (e.center.x * axis->x + e.center.y * axis->y + e.center.z * axis->z) / n;
+        lo = std::min(lo, at);
+        hi = std::max(hi, at);
+        wide = std::max(wide, 2 * e.radius);
+    }
+    if (wide <= 0 || hi - lo < wide - 1e-6) return std::nullopt;
+    return axis;
+}
+
 // Works out a section view's lines: the shapes cut where its SectionCut says,
 // with the part between the cut and the viewer taken away, and the edges of
 // the faces the cut made, for hatching. Its lines don't say which edges of
 // the bodies they are (ViewLine::edge is -1): they're edges of the cut shapes.
+//
+// `whole` gives, for each shape, the line it's left whole along (a pin's,
+// axle's or screw's axis), or none if it's always cut. A shape left whole is
+// drawn as it is, without hatching, when the cut runs along its line.
 void section(Unplaced& u, const DrawingView& v, const Sheet& sheet,
-             const std::vector<kernel::ShapeHandle>& shapes, kernel::IKernel& kernel,
+             const std::vector<kernel::ShapeHandle>& shapes,
+             const std::vector<std::optional<kernel::Vec3>>& whole, kernel::IKernel& kernel,
              const kernel::ProjectOptions& options, Diagnostics& issues) {
     const auto look = viewDirection(v.side).look;
     const int k = axisOf(look);
@@ -223,12 +270,21 @@ void section(Unplaced& u, const DrawingView& v, const Sheet& sheet,
     const auto away = kernel.makeBox(corner, size.x, size.y, size.z);
     std::vector<kernel::ShapeHandle> cut;
     std::vector<int> which;  // each cut shape's place in `shapes`
+    std::vector<bool> kept;  // whether it's left whole
     for (std::size_t i = 0; i < shapes.size(); ++i) {
         if (!away.ok()) break;
+        // A pin, axle or screw the cut runs along is drawn whole.
+        if (i < whole.size() && whole[i] && std::abs(along(*whole[i], k)) < 1e-6) {
+            cut.push_back(shapes[i]);
+            which.push_back(static_cast<int>(i));
+            kept.push_back(true);
+            continue;
+        }
         auto left = kernel.boolean(kernel::BoolOp::Cut, shapes[i], away.shape);
         if (!left.ok() || kernel.massProps(left.shape).volume < 1e-9) continue;  // all of it was taken away
         cut.push_back(left.shape);
         which.push_back(static_cast<int>(i));
+        kept.push_back(false);
     }
     if (cut.empty()) {
         u.lines = kernel.project(shapes, viewDirection(v.side), options);
@@ -243,7 +299,7 @@ void section(Unplaced& u, const DrawingView& v, const Sheet& sheet,
     for (auto* list : {&u.lines.visible, &u.lines.hidden})
         for (auto& l : *list) {
             const auto shape = static_cast<std::size_t>(l.shape);
-            if (shape < cut.size() && l.edge >= 0 && list == &u.lines.visible) {
+            if (shape < cut.size() && !kept[shape] && l.edge >= 0 && list == &u.lines.visible) {
                 const auto& el = elements[shape];
                 if (static_cast<std::size_t>(l.edge) < el.edges.size()) {
                     const auto& e = el.edges[static_cast<std::size_t>(l.edge)];
@@ -266,8 +322,10 @@ void section(Unplaced& u, const DrawingView& v, const Sheet& sheet,
 // body of each component of an assembly, where it's placed.
 void shapesOf(const Document& doc, const RebuildReport& report, kernel::IKernel& kernel,
               std::vector<kernel::ShapeHandle>& shapes, std::vector<std::string>& names,
-              std::vector<FeatureId>* bodies = nullptr) {
+              std::vector<FeatureId>* bodies = nullptr, std::vector<int>* groups = nullptr,
+              std::vector<DocId>* parts = nullptr) {
     if (doc.kind() == DocKind::Assembly) {
+        int group = 0;
         for (const auto& c : doc.components()) {
             const auto* built = report.part(c.part);
             if (!built) continue;
@@ -280,7 +338,10 @@ void shapesOf(const Document& doc, const RebuildReport& report, kernel::IKernel&
                 if (!moved.ok()) continue;
                 shapes.push_back(moved.shape);
                 names.push_back(c.name);
+                if (groups) groups->push_back(group);
+                if (parts) parts->push_back(c.part);
             }
+            ++group;
         }
         return;
     }
@@ -289,6 +350,8 @@ void shapesOf(const Document& doc, const RebuildReport& report, kernel::IKernel&
         if (!r || !r->shape.valid()) continue;
         shapes.push_back(r->shape);
         if (bodies) bodies->push_back(body);
+        if (groups) groups->push_back(static_cast<int>(shapes.size()) - 1);
+        if (parts) parts->push_back({});
         const auto* f = doc.find(body);
         names.push_back(f ? f->name() : std::string());
     }
@@ -588,7 +651,26 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
 
     std::vector<kernel::ShapeHandle> shapes;
     std::vector<FeatureId> bodies;
-    shapesOf(doc, report, kernel, shapes, out.shapes, &bodies);
+    std::vector<int> shapeGroups;  // each shape's component (a part's body: its own)
+    std::vector<DocId> parts;
+    shapesOf(doc, report, kernel, shapes, out.shapes, &bodies, &shapeGroups, &parts);
+    // For sections: the line each shape is left whole along. In an assembly, a
+    // long round part (a pin, an axle, a round screw), unless the student said
+    // to cut it; or any part they said never to cut.
+    std::vector<std::optional<kernel::Vec3>> whole(shapes.size());
+    const bool sections = std::any_of(sheet.views.begin(), sheet.views.end(),
+                                      [](const DrawingView& v) { return v.section.has_value(); });
+    if (sections && doc.kind() == DocKind::Assembly)
+        for (std::size_t i = 0; i < shapes.size(); ++i) {
+            const auto* said = doc.drawings().findPartCut(parts[i]);
+            if (said && said->cut) continue;
+            if (said && !said->cut) {
+                // Never cut: a line of no length runs along every cut, so it's always whole.
+                whole[i] = kernel::Vec3{};
+                continue;
+            }
+            whole[i] = roundAxis(kernel.elements(shapes[i]));
+        }
     if (doc.kind() == DocKind::Part) out.bodies = bodies;
 
     // Each view's lines at 1:1, and where it sits around its base view.
@@ -628,7 +710,7 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
         options.hidden = v.hidden;
         options.smooth = v.smooth;
         if (v.section && !v.from.isNil()) {
-            section(u, v, sheet, shapes, kernel, options, out.issues);
+            section(u, v, sheet, shapes, whole, kernel, options, out.issues);
             if (!u.lines.ok()) {
                 out.issues.push_back(
                     {"drawing.view_failed",
@@ -718,7 +800,14 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
             views[i].sizes = std::move(mine);
         }
     } else {
-        for (auto& u : views) u.sized.lines = &u.lines;
+        // An assembly's views get no sizes, but their center marks go where
+        // their circles are: round the middle of their lines.
+        for (auto& u : views) {
+            u.sized.direction = viewDirection(u.view->side);
+            u.sized.lines = &u.lines;
+            u.sized.lo = u.lo;
+            u.sized.hi = u.hi;
+        }
     }
 
     // The base views placed by themselves, each with its group, side by side.
@@ -840,8 +929,15 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
         d.sizes = std::move(laid.sizes);
         d.centerLines = std::move(laid.centerLines);
         // A section's hatching, on each shape's cut faces: closer on a small view.
-        for (const auto& edges : u.cutEdges) {
+        // Each part (an assembly's component) its own way: 45 degrees, then
+        // 135, then 45 and 135 closer together, in turn, so parts that touch
+        // can be told apart. A component's bodies all go the same way.
+        std::map<int, int> rank;
+        for (std::size_t e = 0; e < u.cutEdges.size(); ++e) {
+            const auto& edges = u.cutEdges[e];
             if (edges.empty()) continue;
+            const int group = e < shapeGroups.size() ? shapeGroups[e] : static_cast<int>(e);
+            const int r = rank.emplace(group, static_cast<int>(rank.size())).first->second;
             std::vector<std::pair<kernel::Point2, kernel::Point2>> onSheet;
             double x0 = 1e300, x1 = -1e300, y0 = 1e300, y1 = -1e300;
             for (const auto& [a, b] : edges) {
@@ -853,8 +949,8 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
                 y0 = std::min({y0, pa.y, pb.y});
                 y1 = std::max({y1, pa.y, pb.y});
             }
-            const double gap = std::min(x1 - x0, y1 - y0) < 20 ? 1.5 : 2.5;
-            for (auto& l : hatching(onSheet, gap)) d.hatch.push_back(std::move(l));
+            const double gap = (std::min(x1 - x0, y1 - y0) < 20 ? 1.5 : 2.5) * (r / 2 % 2 == 1 ? 0.6 : 1.0);
+            for (auto& l : hatching(onSheet, gap, r % 2 == 1)) d.hatch.push_back(std::move(l));
         }
         // The cutting line of each section made from this view, across it where
         // the cut is, with an arrow at each end the way the section looks.

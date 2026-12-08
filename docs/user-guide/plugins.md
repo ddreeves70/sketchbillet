@@ -32,6 +32,7 @@ loaded   sb.modeling 0.1.0  Modeling (built in)
            command drawing.move_size
            command drawing.move_view
            command drawing.remove_size
+           command drawing.set_part_cut
            command drawing.set_projection
            command drawing.set_scale
            command drawing.set_sheet

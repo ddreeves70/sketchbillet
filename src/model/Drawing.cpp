@@ -101,7 +101,13 @@ const Sheet* Drawings::findSheet(std::string_view name) const {
 }
 
 bool Drawings::operator==(const Drawings& o) const {
-    return projection == o.projection && sheets == o.sheets;
+    return projection == o.projection && sheets == o.sheets && partCuts == o.partCuts;
+}
+
+const PartCut* Drawings::findPartCut(const DocId& part) const {
+    for (const auto& p : partCuts)
+        if (p.part == part) return &p;
+    return nullptr;
 }
 
 // ---- Words and numbers ----------------------------------------------------------

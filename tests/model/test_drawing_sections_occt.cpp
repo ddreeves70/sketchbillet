@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "sb/kernel_occt/OcctKernel.h"
+#include "sb/model/AssemblyCommands.h"
 #include "sb/model/CommandRegistry.h"
 #include "sb/model/Commands.h"
 #include "sb/model/Document.h"
@@ -270,4 +271,158 @@ TEST_CASE("Sections are added, changed and checked by commands", "[model][drawin
                      {"body", d.doc.featureAt(2).id()},
                      {"edges", std::vector<GeometryRef>{d.edgeAt(d.doc.featureAt(2).id(), {40, 0, 10})}}}) ==
           "drawing.size_view");
+}
+
+namespace {
+
+// A part with one step: a box, or a cylinder standing up from 0, 0, 0.
+std::unique_ptr<Document> partOf(const std::string& name, const std::string& step, Args args) {
+    auto doc = std::make_unique<Document>(DocKind::Part, name);
+    auto made = CommandRegistry::builtin().create(step, args, *doc);
+    REQUIRE(made.ok());
+    REQUIRE(doc->execute(std::move(made.command)).empty());
+    return doc;
+}
+
+// An assembly: a block 40 x 20 x 10 mm, a pin 4 mm across and 30 mm long
+// standing through its middle (from z = -10 to 20), and a disc 16 mm across and
+// 3 mm thick on the pin's top (z = 20 to 23), with a sheet.
+struct PinnedBlock {
+    std::unique_ptr<kernel::IKernel> k = kernel::makeOcctKernel();
+    Document doc{DocKind::Part, "Pinned"};
+    PinnedBlock() {
+        REQUIRE(doc.execute(std::make_unique<MakeAssemblyCommand>()).empty());
+        REQUIRE(doc.execute(std::make_unique<InsertPartCommand>(
+                                partOf("Block", "feature.add_box", {{"size", kernel::Vec3{40, 20, 10}}}), 1))
+                    .empty());
+        REQUIRE(
+            doc.execute(std::make_unique<InsertPartCommand>(
+                            partOf("Pin", "feature.add_cylinder", {{"radius", 2.0}, {"height", 30.0}}), 1))
+                .empty());
+        REQUIRE(
+            doc.execute(std::make_unique<InsertPartCommand>(
+                            partOf("Disc", "feature.add_cylinder", {{"radius", 8.0}, {"height", 3.0}}), 1))
+                .empty());
+        run("component.place", {{"component", std::string("Pin 1")}, {"origin", kernel::Vec3{20, 10, -10}}});
+        run("component.place", {{"component", std::string("Disc 1")}, {"origin", kernel::Vec3{20, 10, 20}}});
+        run("drawing.add_sheet", {{"projection", std::string("third")}, {"paper", std::string("a3")}});
+    }
+    void run(std::string_view name, Args args) {
+        auto made = CommandRegistry::builtin().create(name, args, doc);
+        REQUIRE(made.ok());
+        REQUIRE(doc.execute(std::move(made.command)).empty());
+    }
+    DrawnSheet draw() {
+        const auto report = doc.regenerate(*k);
+        return drawSheet(doc, report, *k, doc.drawings().sheets.at(0));
+    }
+};
+
+// The hatching's lines whose middles are between two heights on a view (mm on the model, z).
+int hatchBetween(const DrawnView& v, double z0, double z1) {
+    const double f = v.scale.factor();
+    int n = 0;
+    for (const auto& l : v.hatch) {
+        const auto& h = line(l);
+        const double z = ((h.start.y + h.end.y) / 2 - v.origin.y) / f;
+        n += z > z0 && z < z1;
+    }
+    return n;
+}
+
+}  // namespace
+
+TEST_CASE("An assembly's section hatches each part its own way, and leaves pins whole",
+          "[model][drawing][occt]") {
+    PinnedBlock d;
+    // Across the front, seen from the right (x = 20): along the pin, so the pin
+    // is left whole; the block and the disc are cut, slanting opposite ways.
+    d.run("drawing.add_section",
+          {{"from", std::string("Front")}, {"side", std::string("right")}, {"cut_at", std::string("20")}});
+    auto s = d.draw();
+    CHECK(s.issues.empty());
+    const auto* cut = &view(s, "Section A-A");
+    CHECK(hatchBetween(*cut, 0.5, 9.5) > 0);     // the block
+    CHECK(hatchBetween(*cut, 10.5, 19.5) == 0);  // only the pin is there: whole
+    CHECK(hatchBetween(*cut, 20.2, 22.8) > 0);   // the disc: round, but short, so it's cut
+    int up = 0, down = 0;
+    for (const auto& l : cut->hatch) {
+        const auto& h = line(l);
+        ((h.end.x - h.start.x) * (h.end.y - h.start.y) > 0 ? up : down)++;
+    }
+    CHECK(up > 0);    // the block, at 45 degrees
+    CHECK(down > 0);  // the disc, the other way
+
+    // Set to be cut always, the pin is hatched too; set back to auto, it's whole again.
+    d.run("drawing.set_part_cut", {{"part", std::string("Pin")}, {"cut", std::string("always")}});
+    s = d.draw();
+    CHECK(hatchBetween(view(s, "Section A-A"), 10.5, 19.5) > 0);
+    d.run("drawing.set_part_cut", {{"part", std::string("Pin")}, {"cut", std::string("auto")}});
+    CHECK(d.doc.drawings().partCuts.empty());
+    // Set never to be cut, the block is left whole: no hatching on it.
+    d.run("drawing.set_part_cut", {{"part", std::string("Block")}, {"cut", std::string("never")}});
+    CHECK(d.doc.undoLabel() == "Never cut Block in sections");
+    s = d.draw();
+    CHECK(hatchBetween(view(s, "Section A-A"), 0.5, 9.5) == 0);
+}
+
+TEST_CASE("A pin cut across is hatched", "[model][drawing][occt]") {
+    PinnedBlock d;
+    // Across the front at z = 5, seen from the top: square across the pin, so it's cut.
+    d.run("drawing.add_section",
+          {{"from", std::string("Front")}, {"side", std::string("top")}, {"cut_at", std::string("5")}});
+    const auto s = d.draw();
+    const auto& cut = view(s, "Section A-A");
+    const double f = cut.scale.factor();
+    // Hatching inside the pin's circle (4 mm across, at 20, 10), slanting the other way from the block's.
+    int inPin = 0;
+    for (const auto& l : cut.hatch) {
+        const auto& h = line(l);
+        const double x = ((h.start.x + h.end.x) / 2 - cut.origin.x) / f;
+        const bool turned = (h.end.x - h.start.x) * (h.end.y - h.start.y) < 0;
+        if (std::abs(x - 20) < 1.5 && turned) ++inPin;
+    }
+    CHECK(inPin > 0);
+}
+
+TEST_CASE("Whether sections cut a part is set only in an assembly with a sheet", "[model][drawing][occt]") {
+    PinnedBlock d;
+    const auto refused = [&](Document& doc, Args args) {
+        auto made = CommandRegistry::builtin().create("drawing.set_part_cut", args, doc);
+        REQUIRE(made.ok());
+        const auto issues = doc.execute(std::move(made.command));
+        REQUIRE_FALSE(issues.empty());
+        return issues.front().code;
+    };
+    CHECK(refused(d.doc, {{"part", std::string("Bolt")}, {"cut", std::string("never")}}) ==
+          "drawing.part_cut");
+    Plate plate;
+    CHECK(refused(plate.doc, {{"part", std::string("Plate")}, {"cut", std::string("never")}}) ==
+          "drawing.part_cut");
+    PinnedBlock fresh;
+    fresh.doc.undo();  // the sheet
+    CHECK(refused(fresh.doc, {{"part", std::string("Pin")}, {"cut", std::string("never")}}) ==
+          "drawing.no_sheet");
+}
+
+TEST_CASE("An assembly's center marks are on its circles", "[model][drawing][occt]") {
+    // A bug: an assembly's views didn't say where their lines were, so center
+    // marks were placed round the wrong middle, off their circles.
+    PinnedBlock d;
+    const auto s = d.draw();
+    const auto& top = view(s, "Top");
+    std::vector<kernel::Point2> centers;
+    for (const auto* list : {&top.visible, &top.hidden})
+        for (const auto& l : *list)
+            if (const auto* c = std::get_if<kernel::Circle2>(&l.curve)) centers.push_back(c->center);
+    REQUIRE_FALSE(centers.empty());
+    REQUIRE_FALSE(top.centerLines.empty());
+    for (const auto& l : top.centerLines) {
+        const auto& m = line(l);
+        const kernel::Point2 mid{(m.start.x + m.end.x) / 2, (m.start.y + m.end.y) / 2};
+        const bool onOne = std::any_of(centers.begin(), centers.end(), [&](const kernel::Point2& c) {
+            return std::abs(c.x - mid.x) < 1e-6 && std::abs(c.y - mid.y) < 1e-6;
+        });
+        CHECK(onOne);
+    }
 }

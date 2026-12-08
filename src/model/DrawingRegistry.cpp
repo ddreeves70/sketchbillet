@@ -259,6 +259,42 @@ void addDrawingCommands(CommandRegistry& r) {
           });
 
     r.add(
+        {"drawing.set_part_cut",
+         "Set whether sections cut a part",
+         "Says whether an assembly's section views cut a part: always, never, or auto. With auto, a long "
+         "round part (a pin, an axle, a round screw: round about one axis, and at least as long along it as "
+         "it's wide) isn't cut along that axis, as drawings usually show them, and every other part is.",
+         {{"part", ArgType::Text, "Which part, by its name, like Axle.", true, {}},
+          {"cut", ArgType::Choice, "always, never or auto.", true, {"always", "never", "auto"}}}},
+        [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
+            if (doc.kind() != DocKind::Assembly)
+                return problem(
+                    "drawing.part_cut",
+                    "Only an assembly's sections leave parts uncut. In a part, every body is cut.");
+            if (doc.drawings().sheets.empty())
+                return problem(
+                    "drawing.no_sheet",
+                    doc.name() + " has no drawing sheets yet. Add one with drawing.add_sheet first.");
+            const auto name = argText(a, "part");
+            const auto* part = doc.findPart(name);
+            if (!part) {
+                std::string names;
+                for (const auto* p : doc.parts()) names += (names.empty() ? "" : ", ") + p->name();
+                return problem("drawing.part_cut", doc.name() + " has no part called " + name +
+                                                       ". Its parts are: " + names + ".");
+            }
+            Drawings d = doc.drawings();
+            const auto id = part->id();
+            std::erase_if(d.partCuts, [&](const PartCut& c) { return c.part == id; });
+            const auto how = argText(a, "cut");
+            if (how != "auto") d.partCuts.push_back({id, how == "always"});
+            const std::string label = how == "auto"     ? "Cut " + name + " by its shape in sections"
+                                      : how == "always" ? "Always cut " + name + " in sections"
+                                                        : "Never cut " + name + " in sections";
+            return change(std::move(d), label);
+        });
+
+    r.add(
         {"drawing.set_title",
          "Change title block",
          "Changes the lines of a sheet's title block. A line left empty (\"\") is filled in from the design: "

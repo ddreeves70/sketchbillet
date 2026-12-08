@@ -241,6 +241,21 @@ the hole), seen from the right:
 sketchbillet_cli run --open Bracket.sb --save Bracket.sb drawing.add_section from=Front side=right cut_at=30
 ```
 
+### Sections of an assembly
+
+A section of an assembly cuts every part, and **hatches each one a different
+way**: slanted one way, then the other, then both again with the lines closer
+together. That's how you tell two parts apart where they touch.
+
+Long round parts, like **axles, pins and round screws**, aren't cut when the
+cut runs along their middle: a cut axle would look like a solid block, so
+drawings show it whole. Wheels and washers are cut, because they're short. To
+change it for a part, pick the section and set the part in **Cut these parts**
+in the side column: **By its shape**, **Always** or **Never**. A hex-head
+bolt, say, needs **Never**.
+
+![The toy car's drawing: Section A-A through its axles, the body and wheels hatched different ways, the axles whole](images/app-drawing-assembly-section.png)
+
 Tips:
 
 - Cut through what you want to show: a hole's middle, a wall, a pocket.
@@ -262,5 +277,4 @@ Tips:
 - A size you need isn't there, like how far apart two holes are? Give it a
   dimension in the hole's sketch, and it's on the drawing too; or
   [add a size of your own](#add-sizes-of-your-own).
-- **Coming soon:** sections of assemblies, and drawings of assemblies with a
-  parts list.
+- **Coming soon:** drawings of assemblies with a parts list and balloons.

@@ -108,6 +108,7 @@ TEST_CASE("sb.modeling loads and its commands work", "[plugin][host]") {
                                                         "drawing.move_size",
                                                         "drawing.move_view",
                                                         "drawing.remove_size",
+                                                        "drawing.set_part_cut",
                                                         "drawing.set_projection",
                                                         "drawing.set_scale",
                                                         "drawing.set_sheet",

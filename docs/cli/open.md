@@ -458,7 +458,10 @@ in from the design, `-` if there's nothing to fill it with), and each view:
   and says what it measures, like `(picked, horizontal)`; `(red: its edges are
   gone)` means the part no longer has the edges it measured.
 
-After the views, a sheet lists the sizes you removed, and says if its sizes
+For an assembly, the list starts with the parts its sections never cut, or
+always cut, where you've said so with
+[`drawing.set_part_cut`](commands.md#drawingset_part_cut). After the views, a
+sheet lists the sizes you removed, and says if its sizes
 show parameter names or it has no center marks. Last come its warnings, like a
 picked size that can't be drawn on its view (`drawing.size_picked`) or whose
 edges are gone (`drawing.size_gone`).

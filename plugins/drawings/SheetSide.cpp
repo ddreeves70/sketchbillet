@@ -357,6 +357,29 @@ void SheetSide::buildForm() {
                                             run("drawing.set_view",
                                                 {{"sheet", sheetName}, {"view", viewName}, {"label", now}});
                                         }));
+                // An assembly's parts: cut by their shape (a pin isn't), always, or never.
+                if (doc->kind() == model::DocKind::Assembly) {
+                    auto* parts = new QLabel(tr("Cut these parts:"), form_);
+                    parts->setToolTip(
+                        tr("By its shape: a long round part (a pin, an axle, a round screw) "
+                           "isn't cut along its middle, as drawings show them; the others are."));
+                    layout->addRow(parts);
+                    for (const auto* part : doc->parts()) {
+                        const std::string name = "part_cut." + part->name();
+                        auto* box = static_cast<QComboBox*>(field(new QComboBox(form_), name.c_str()));
+                        box->addItem(tr("By its shape"), QStringLiteral("auto"));
+                        box->addItem(tr("Always"), QStringLiteral("always"));
+                        box->addItem(tr("Never"), QStringLiteral("never"));
+                        if (const auto* said = doc->drawings().findPartCut(part->id()))
+                            box->setCurrentIndex(said->cut ? 1 : 2);
+                        const std::string partName = part->name();
+                        connect(box, &QComboBox::activated, form_, [this, box, partName](int i) {
+                            run("drawing.set_part_cut",
+                                {{"part", partName}, {"cut", box->itemData(i).toString().toStdString()}});
+                        });
+                        layout->addRow(qs(part->name()), box);
+                    }
+                }
             }
             layout->addRow(tr("Scale"),
                            field(new QLabel(tr("%1's (%2)").arg(qs(base->name), atScale), form_), "scale"));

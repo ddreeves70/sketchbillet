@@ -52,6 +52,7 @@ TEST_CASE("The built-in registry lists its commands sorted by name", "[model][re
                                               "drawing.move_size",
                                               "drawing.move_view",
                                               "drawing.remove_size",
+                                              "drawing.set_part_cut",
                                               "drawing.set_projection",
                                               "drawing.set_scale",
                                               "drawing.set_sheet",
