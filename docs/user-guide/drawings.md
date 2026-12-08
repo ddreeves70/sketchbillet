@@ -265,6 +265,49 @@ Tips:
   drawn uncut, and you're told.
 - On a small drawing, a thin wall may get only a few hatch lines, or none.
 
+## Assembly drawings
+
+An assembly's sheet shows every part where it sits, and adds two things that
+say what the parts are:
+
+- The **parts list**, a table on top of the title block: each part's **item
+  number**, name, how many the assembly has, its material, and the mass of one.
+  It's the same list as the **Parts list** panel.
+- A **balloon** for each part: a circle with its item number, on a line ending
+  in a dot on one of that part's components. They go round the iso view,
+  placed by themselves so they don't sit on each other.
+
+A new assembly sheet has an **iso view** besides the front, top and side. If
+the assembly has an [exploded view](assemblies.md#exploded-views), the iso
+view shows the first one, **pulled apart**, so every part can be seen and
+pointed at.
+
+![The toy car's drawing: the front, top and right views, the car pulled apart in the iso view with balloons 1 to 3, and the parts list over the title block](images/app-drawing-assembly.png)
+
+To change them:
+
+- Pick a view and choose an exploded view in **Pulled apart** in the side
+  column, or **No, put together**. Any view can show one; the balloons go
+  round the first view that's pulled apart, else the iso view, else the first
+  view.
+- Pick the sheet and untick **Parts list** or **Balloons** to leave them out.
+
+With `sketchbillet_cli`, use
+[`drawing.set_view`](../cli/commands.md#drawingset_view) with `exploded`, and
+[`drawing.set_sheet`](../cli/commands.md#drawingset_sheet) with `parts_list`
+and `balloons`:
+
+```
+sketchbillet_cli run --open Car.sb --save Car.sb drawing.set_view view=Iso exploded=Apart
+```
+
+Tips:
+
+- The parts list takes room from the views. Views too tall to go above it go
+  down beside it, at the left.
+- A part that can't be built shows `-` for its mass. Fix it in its own tab,
+  and the table fills in.
+
 ## Tips
 
 - **Hidden lines** are dashed: edges you couldn't see from that side, like a

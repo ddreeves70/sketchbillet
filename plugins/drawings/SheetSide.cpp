@@ -263,6 +263,28 @@ void SheetSide::buildForm() {
             run("drawing.set_sheet", {{"sheet", sheetName}, {"center_marks", on}});
         });
         layout->addRow(tr("Center marks"), marks);
+        // An assembly's parts list and balloons.
+        if (doc->kind() == model::DocKind::Assembly) {
+            auto* list = static_cast<QCheckBox*>(
+                field(new QCheckBox(tr("A table of the parts"), form_), "parts_list"));
+            list->setChecked(sheet->partsList);
+            list->setToolTip(
+                tr("A table above the title block: each part's item number, name, count, "
+                   "material and mass."));
+            connect(list, &QCheckBox::toggled, form_, [this, sheetName](bool on) {
+                run("drawing.set_sheet", {{"sheet", sheetName}, {"parts_list", on}});
+            });
+            layout->addRow(tr("Parts list"), list);
+            auto* balloons =
+                static_cast<QCheckBox*>(field(new QCheckBox(tr("Numbers on the parts"), form_), "balloons"));
+            balloons->setChecked(sheet->balloons);
+            balloons->setToolTip(
+                tr("Circles round one view, each with a part's item number from the parts list."));
+            connect(balloons, &QCheckBox::toggled, form_, [this, sheetName](bool on) {
+                run("drawing.set_sheet", {{"sheet", sheetName}, {"balloons", on}});
+            });
+            layout->addRow(tr("Balloons"), balloons);
+        }
         const auto removed = std::count_if(sheet->sizes.begin(), sheet->sizes.end(),
                                            [](const model::SizeChange& c) { return c.removed; });
         if (removed > 0) {
@@ -392,6 +414,22 @@ void SheetSide::buildForm() {
                                         run("drawing.set_scale",
                                             {{"sheet", sheetName}, {"view", viewName}, {"scale", s}});
                                     }));
+        }
+        // An assembly's view can show it pulled apart, as one of its exploded views.
+        if (doc->kind() == model::DocKind::Assembly && !doc->explodedViews().empty() && !view->section) {
+            auto* box = static_cast<QComboBox*>(field(new QComboBox(form_), "exploded"));
+            box->addItem(tr("No, put together"), QStringLiteral("none"));
+            for (const auto& e : doc->explodedViews()) {
+                box->addItem(qs(e.name), qs(e.name));
+                if (view->exploded == e.id) box->setCurrentIndex(box->count() - 1);
+            }
+            box->setToolTip(tr("Show the parts pulled apart, as an exploded view shows them."));
+            connect(box, &QComboBox::activated, form_, [this, box, sheetName, viewName](int i) {
+                run("drawing.set_view", {{"sheet", sheetName},
+                                         {"view", viewName},
+                                         {"exploded", box->itemData(i).toString().toStdString()}});
+            });
+            layout->addRow(tr("Pulled apart"), box);
         }
         auto* hidden =
             static_cast<QCheckBox*>(field(new QCheckBox(tr("Dashed, behind things"), form_), "hidden"));

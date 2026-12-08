@@ -1325,6 +1325,7 @@ json drawingsJson(const model::Drawings& drawings) {
                 if (v.section->at) cut["at"] = *v.section->at;
                 view["section"] = std::move(cut);
             }
+            if (v.exploded) view["exploded"] = v.exploded->toString();
             views.push_back(std::move(view));
         }
         const auto& t = sheet.title;
@@ -1351,6 +1352,8 @@ json drawingsJson(const model::Drawings& drawings) {
         }
         if (sheet.names) one["names"] = true;
         if (!sheet.centerMarks) one["centerMarks"] = false;
+        if (!sheet.partsList) one["partsList"] = false;
+        if (!sheet.balloons) one["balloons"] = false;
         // The sizes the student picked: what each measures, by the edges' names.
         if (!sheet.picked.empty()) {
             json picked = json::array();
@@ -1486,6 +1489,15 @@ std::optional<model::Drawings> drawingsFromJson(const json& j, std::string& why)
                 if (cj.contains("at")) cut.at = cj["at"].get<double>();
                 v.section = cut;
             }
+            if (vj.contains("exploded")) {
+                const auto e =
+                    text(vj, "exploded") ? ExplodedViewId::parse(*text(vj, "exploded")) : std::nullopt;
+                if (!e) {
+                    why = "view " + *vname + " shows an exploded view that can't be read";
+                    return std::nullopt;
+                }
+                v.exploded = *e;
+            }
             sheet.views.push_back(std::move(v));
         }
         const json sizes = sj.value("sizes", json::array());
@@ -1521,6 +1533,8 @@ std::optional<model::Drawings> drawingsFromJson(const json& j, std::string& why)
         }
         sheet.names = sj.value("names", false);
         sheet.centerMarks = sj.value("centerMarks", true);
+        sheet.partsList = sj.value("partsList", true);
+        sheet.balloons = sj.value("balloons", true);
         const json picked = sj.value("picked", json::array());
         if (!picked.is_array()) {
             why = "sheet " + *name + " has picked sizes that aren't a list";

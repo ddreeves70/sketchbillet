@@ -1,0 +1,256 @@
+// An assembly's drawing sheet (drawSheet()): the parts list table above the
+// title block, a balloon for each part, and views of an exploded view.
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "sb/kernel_occt/OcctKernel.h"
+#include "sb/model/AssemblyCommands.h"
+#include "sb/model/CommandRegistry.h"
+#include "sb/model/Document.h"
+#include "sb/model/DrawingLayout.h"
+
+using namespace sb;
+using namespace sb::model;
+using Catch::Approx;
+
+namespace {
+
+std::unique_ptr<Document> partOf(const std::string& name, const std::string& step, Args args) {
+    auto doc = std::make_unique<Document>(DocKind::Part, name);
+    auto made = CommandRegistry::builtin().create(step, args, *doc);
+    REQUIRE(made.ok());
+    REQUIRE(doc->execute(std::move(made.command)).empty());
+    return doc;
+}
+
+// A block 40 x 20 x 10 mm with two pins 4 mm across and 30 mm long standing up
+// through it, 10 mm from each end; a sheet on A3 at 1:1.
+struct Pinned {
+    std::unique_ptr<kernel::IKernel> k = kernel::makeOcctKernel();
+    Document doc{DocKind::Part, "Pinned"};
+    Pinned() {
+        REQUIRE(doc.execute(std::make_unique<MakeAssemblyCommand>()).empty());
+        REQUIRE(doc.execute(std::make_unique<InsertPartCommand>(
+                                partOf("Block", "feature.add_box", {{"size", kernel::Vec3{40, 20, 10}}}), 1))
+                    .empty());
+        REQUIRE(
+            doc.execute(std::make_unique<InsertPartCommand>(
+                            partOf("Pin", "feature.add_cylinder", {{"radius", 2.0}, {"height", 30.0}}), 2))
+                .empty());
+        run("component.place", {{"component", std::string("Pin 1")}, {"origin", kernel::Vec3{10, 10, -10}}});
+        run("component.place", {{"component", std::string("Pin 2")}, {"origin", kernel::Vec3{30, 10, -10}}});
+        run("drawing.add_sheet", {{"projection", std::string("third")},
+                                  {"paper", std::string("a3")},
+                                  {"scale", std::string("1:1")}});
+    }
+    void run(std::string_view name, Args args) {
+        auto made = CommandRegistry::builtin().create(name, args, doc);
+        REQUIRE(made.ok());
+        REQUIRE(doc.execute(std::move(made.command)).empty());
+    }
+    std::string refused(std::string_view name, Args args) {
+        auto made = CommandRegistry::builtin().create(name, args, doc);
+        REQUIRE(made.ok());
+        const auto issues = doc.execute(std::move(made.command));
+        REQUIRE_FALSE(issues.empty());
+        return issues.front().code;
+    }
+    DrawnSheet draw() {
+        const auto report = doc.regenerate(*k);
+        return drawSheet(doc, report, *k, doc.drawings().sheets.at(0));
+    }
+};
+
+const DrawnView& view(const DrawnSheet& s, std::string_view name) {
+    for (const auto& v : s.views)
+        if (v.name == name) return v;
+    FAIL("no view " << name);
+    return s.views.front();
+}
+
+bool hasText(const DrawnSheet& s, std::string_view text) {
+    return std::any_of(s.texts.begin(), s.texts.end(), [&](const SheetText& t) { return t.text == text; });
+}
+
+}  // namespace
+
+TEST_CASE("An assembly's sheet has its parts list above the title block", "[model][drawing][occt]") {
+    Pinned d;
+    const auto s = d.draw();
+    CHECK(s.issues.empty());
+    REQUIRE(s.partsList);
+    const auto& t = *s.partsList;
+    REQUIRE(t.rows.size() == 2);
+    CHECK(t.rows[0].name == "Block");
+    CHECK(t.rows[0].count == 1);
+    CHECK(t.rows[1].name == "Pin");
+    CHECK(t.rows[1].count == 2);
+    // As wide as the title block, on top of it, a row 7 mm tall for each part and the headings.
+    CHECK(t.box.min.x == Approx(s.titleBlock.min.x));
+    CHECK(t.box.max.x == Approx(s.titleBlock.max.x));
+    CHECK(t.box.min.y == Approx(s.titleBlock.max.y));
+    CHECK(t.box.max.y == Approx(s.titleBlock.max.y + 3 * kPartsListRow));
+    // The views go above it.
+    CHECK(s.area.min.y == Approx(t.box.max.y));
+    for (const auto& v : s.views) CHECK(v.at.y - v.size.y / 2 > t.box.max.y);
+    for (const char* text : {"Item", "Part", "Count", "Material", "Mass each", "Block", "Pin", "2"})
+        CHECK(hasText(s, text));
+    // The heading row at the bottom, the items going up from it.
+    const auto rowOf = [&](std::string_view text) {
+        for (const auto& x : s.texts)
+            if (x.text == text) return static_cast<int>((x.at.y - t.box.min.y) / kPartsListRow);
+        return -1;
+    };
+    CHECK(rowOf("Item") == 0);
+    CHECK(rowOf("Block") == 1);
+    CHECK(rowOf("Pin") == 2);
+
+    // Turned off, there's no table, and the views have the room.
+    d.run("drawing.set_sheet", {{"parts_list", false}});
+    const auto off = d.draw();
+    CHECK_FALSE(off.partsList);
+    CHECK(off.area.min.y == Approx(off.titleBlock.max.y));
+    CHECK_FALSE(hasText(off, "Mass each"));
+}
+
+TEST_CASE("Each part gets a balloon, round one view, pointing at one of its components",
+          "[model][drawing][occt]") {
+    Pinned d;
+    // A new assembly sheet has an iso view, without hidden lines, for its balloons.
+    REQUIRE(d.doc.drawings().sheets[0].views.size() == 4);
+    CHECK(d.doc.drawings().sheets[0].views[3].side == ViewSide::Iso);
+    CHECK_FALSE(d.doc.drawings().sheets[0].views[3].hidden);
+    CHECK_FALSE(d.doc.drawings().sheets[0].views[3].exploded);
+    d.run("drawing.delete_view", {{"view", std::string("Iso")}});
+    auto s = d.draw();
+    // No exploded or Iso view: the first view, Front.
+    const auto* front = &view(s, "Front");
+    REQUIRE(front->balloons.size() == 2);
+    for (const auto& v : s.views)
+        if (v.name != "Front") CHECK(v.balloons.empty());
+    const auto checkBalloons = [](const DrawnView& v) {
+        const auto& names = std::vector<std::string>{"Block 1", "Pin 1"};
+        for (std::size_t i = 0; i < v.balloons.size(); ++i) {
+            const auto& b = v.balloons[i];
+            CHECK(b.item == static_cast<int>(i) + 1);
+            CHECK(b.component == names[i]);
+            CHECK(b.text.text == std::to_string(b.item));
+            // Its circle on the ring 12 mm past the view's lines.
+            const double dx = std::abs(b.at.x - v.at.x) - (v.size.x / 2 + 12);
+            const double dy = std::abs(b.at.y - v.at.y) - (v.size.y / 2 + 12);
+            CHECK(std::max(dx, dy) == Approx(0).margin(1e-6));
+            // Its leader from a point on one of the view's lines to the circle's edge.
+            REQUIRE(b.lines.size() == 2);
+            const auto& leader = std::get<kernel::Line2>(b.lines[1].curve);
+            CHECK(leader.start.x == Approx(b.on.x));
+            CHECK(std::hypot(leader.end.x - b.at.x, leader.end.y - b.at.y) == Approx(b.radius));
+            CHECK(b.on.x >= v.at.x - v.size.x / 2 - 1e-6);
+            CHECK(b.on.x <= v.at.x + v.size.x / 2 + 1e-6);
+        }
+        // Never on top of each other.
+        for (std::size_t i = 0; i < v.balloons.size(); ++i)
+            for (std::size_t j = i + 1; j < v.balloons.size(); ++j)
+                CHECK(std::hypot(v.balloons[i].at.x - v.balloons[j].at.x,
+                                 v.balloons[i].at.y - v.balloons[j].at.y) >= 2 * v.balloons[i].radius);
+    };
+    checkBalloons(*front);
+
+    // With an Iso view, they go there.
+    d.run("drawing.add_view", {{"side", std::string("iso")}});
+    s = d.draw();
+    CHECK(view(s, "Front").balloons.empty());
+    REQUIRE(view(s, "Iso").balloons.size() == 2);
+    checkBalloons(view(s, "Iso"));
+
+    // Turned off, there are none.
+    d.run("drawing.set_sheet", {{"balloons", false}});
+    s = d.draw();
+    for (const auto& v : s.views) CHECK(v.balloons.empty());
+}
+
+TEST_CASE("A view can show an assembly pulled apart, and has the balloons", "[model][drawing][occt]") {
+    Pinned d;
+    d.run("explode.add", {{"name", std::string("Apart")}});
+    d.run("explode.add_step", {{"view", std::string("Apart")},
+                               {"components", std::string("Pin 1, Pin 2")},
+                               {"direction", kernel::Vec3{0, 0, 1}},
+                               {"distance", 25.0}});
+    auto s = d.draw();
+    const double before = view(s, "Front").size.y;
+    CHECK(before == Approx(30));  // the pins, from z = -10 to 20
+    d.run("drawing.set_view", {{"view", std::string("Front")}, {"exploded", std::string("Apart")}});
+    CHECK(d.doc.drawings().sheets[0].views[0].exploded == d.doc.explodedViews()[0].id);
+    s = d.draw();
+    // Pulled 25 mm up: from the block's bottom (z = 0) to the pins' tops (z = 45).
+    CHECK(view(s, "Front").size.y == Approx(45));
+    CHECK(view(s, "Top").size.y == Approx(20));  // the others aren't pulled apart
+    CHECK(view(s, "Front").balloons.size() == 2);
+    // Back to where they're placed.
+    d.run("drawing.set_view", {{"view", std::string("Front")}, {"exploded", std::string("none")}});
+    CHECK_FALSE(d.doc.drawings().sheets[0].views[0].exploded);
+    CHECK(d.refused("drawing.set_view", {{"view", std::string("Front")},
+                                         {"exploded", std::string("Nope")}}) == "drawing.exploded");
+    // A new sheet's iso view shows the first exploded view.
+    d.run("drawing.add_sheet", {});
+    const auto& sheet = d.doc.drawings().sheets.at(1);
+    REQUIRE(sheet.views.size() == 4);
+    CHECK(sheet.views[3].exploded == d.doc.explodedViews()[0].id);
+}
+
+TEST_CASE("A part's sheet has no parts list or balloons", "[model][drawing][occt]") {
+    auto k = kernel::makeOcctKernel();
+    auto doc = partOf("Block", "feature.add_box", {{"size", kernel::Vec3{40, 20, 10}}});
+    auto made = CommandRegistry::builtin().create("drawing.add_sheet", {}, *doc);
+    REQUIRE(made.ok());
+    REQUIRE(doc->execute(std::move(made.command)).empty());
+    const auto report = doc->regenerate(*k);
+    const auto s = drawSheet(*doc, report, *k, doc->drawings().sheets.at(0));
+    CHECK_FALSE(s.partsList);
+    for (const auto& v : s.views) CHECK(v.balloons.empty());
+    made = CommandRegistry::builtin().create(
+        "drawing.set_view", {{"view", std::string("Front")}, {"exploded", std::string("Apart")}}, *doc);
+    REQUIRE(made.ok());
+    const auto issues = doc->execute(std::move(made.command));
+    REQUIRE_FALSE(issues.empty());
+    CHECK(issues.front().code == "drawing.exploded");
+}
+
+TEST_CASE("Views too tall to go above the parts list go beside it", "[model][drawing][occt]") {
+    Pinned d;
+    // On A4 at 1:1, the front, top and a section are too tall to go above the
+    // table, but fit beside it, with the iso view above it.
+    d.run("drawing.set_sheet", {{"paper", std::string("a4")}});
+    d.run("drawing.set_scale", {{"scale", std::string("auto")}});
+    d.run("drawing.add_section", {{"from", std::string("Front")}, {"side", std::string("top")}});
+    const auto s = d.draw();
+    CHECK(s.issues.empty());
+    REQUIRE(s.partsList);
+    CHECK(s.scale.factor() == Approx(1));
+    CHECK(s.area.min.y == Approx(s.border.min.y));
+    const auto& table = s.partsList->box;
+    for (const auto& v : s.views) {
+        INFO(v.name);
+        const double right = v.at.x + v.size.x / 2, bottom = v.at.y - v.size.y / 2;
+        // Never over the table or the title block, and inside the border.
+        CHECK((right < table.min.x || bottom > table.max.y));
+        CHECK(v.at.x - v.size.x / 2 > s.border.min.x);
+        CHECK(right < s.border.max.x);
+        CHECK(bottom > s.border.min.y);
+        CHECK(v.at.y + v.size.y / 2 < s.border.max.y);
+    }
+    // Some go down beside the table.
+    CHECK(std::any_of(s.views.begin(), s.views.end(),
+                      [&](const DrawnView& v) { return v.at.y - v.size.y / 2 < table.max.y; }));
+    // Without the table, they'd all go above the title block, in one row.
+    d.run("drawing.set_sheet", {{"parts_list", false}});
+    const auto off = d.draw();
+    CHECK(off.area.min.y == Approx(off.titleBlock.max.y));
+}

@@ -75,6 +75,13 @@ void paintSheet(QPainter& p, const model::DrawnSheet& sheet, const SheetPlacemen
             head.closeSubpath();
             p.fillPath(head, Qt::black);
         }
+        // An assembly's balloons: a circle and a leader, ending in a dot.
+        for (const auto& b : v.balloons) {
+            for (const auto& l : b.lines) p.strokePath(pathOf(l.curve, shift), penFor(model::Pen::Size));
+            QPainterPath dot;
+            dot.addEllipse(at({b.on.x + shift.x, b.on.y + shift.y}, tall), 0.75 * zoom, 0.75 * zoom);
+            p.fillPath(dot, Qt::black);
+        }
         for (const auto& size : v.sizes) {
             // Red when what it measured is gone from the part.
             const QColor color = size.gone ? QColor(Qt::red) : QColor(Qt::black);
@@ -113,6 +120,9 @@ void paintSheet(QPainter& p, const model::DrawnSheet& sheet, const SheetPlacemen
     for (const auto& v : sheet.views)
         for (const auto& size : v.sizes)
             texts.push_back({&size.text, v.id == moving ? movedBy : kernel::Point2{}, size.gone});
+    for (const auto& v : sheet.views)
+        for (const auto& b : v.balloons)
+            texts.push_back({&b.text, v.id == moving ? movedBy : kernel::Point2{}, false});
     for (const auto& [tp, shift, red] : texts) {
         const auto& t = *tp;
         const QString text = QString::fromStdString(t.text);

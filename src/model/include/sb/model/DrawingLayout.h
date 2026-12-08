@@ -15,6 +15,7 @@
 #include "sb/core/Id.h"
 #include "sb/kernel/IKernel.h"
 #include "sb/model/Drawing.h"
+#include "sb/model/PartsList.h"
 
 namespace sb::model {
 
@@ -136,6 +137,33 @@ struct DrawnSize {
     SheetText text;                  ///< Its number, like "80.00", "Ø6.00" or "4× R2.00".
 };
 
+/// A balloon on an assembly's view: a circle with a part's item number in the
+/// parts list, and a thin leader to one of its components, ending in a dot.
+struct DrawnBalloon {
+    int item = 0;           ///< The part's item number in the parts list.
+    DocId part{};           ///< The part.
+    std::string component;  ///< The component it points to, like "Wheel 1".
+    kernel::Point2 at{};    ///< Its circle's middle on the sheet (mm).
+    double radius = 5;      ///< Its circle's radius (mm).
+    /// Where its leader ends, on one of the component's lines (mm), with a dot
+    /// 1.5 mm across.
+    kernel::Point2 on{};
+    std::vector<SheetLine> lines;  ///< Its circle and its leader (Pen::Size).
+    SheetText text;                ///< Its item number, in the middle of its circle.
+};
+
+/// An assembly sheet's parts list table, as it's drawn: above the title block,
+/// as wide as it, with a heading row at the bottom and the items going up from
+/// it (ASME Y14.34). Its lines are in DrawnSheet::frame, its texts in
+/// DrawnSheet::texts.
+struct DrawnPartsList {
+    SheetBox box;                    ///< Where it is.
+    std::vector<PartsListRow> rows;  ///< Its rows, from model::partsList().
+};
+
+/// How tall a row of the parts list table is (mm).
+inline constexpr double kPartsListRow = 7;
+
 /// One view as it's drawn: where it is on the sheet, and its lines there.
 struct DrawnView {
     DrawingViewId id{};               ///< The view.
@@ -168,6 +196,8 @@ struct DrawnView {
     /// section looks (Pen::Cut). Their letters are in DrawnSheet::texts.
     std::vector<SheetLine> cutLines;
     std::vector<SheetArrow> cutArrows;  ///< The cutting lines' arrows: 4 mm long.
+    /// An assembly's balloons, if they're on this view (see drawSheet()).
+    std::vector<DrawnBalloon> balloons;
 };
 
 /// A sheet as it's drawn.
@@ -185,6 +215,9 @@ struct DrawnSheet {
     /// What ViewLine::shape counts: for a part, its finished bodies' names, in
     /// order; for an assembly, each body of each component, as "Component 1".
     std::vector<std::string> shapes;
+    /// For an assembly's sheet with Sheet::partsList: the table. Views placed
+    /// by themselves go above it.
+    std::optional<DrawnPartsList> partsList;
     /// For a part, the step of each of DrawnSheet::shapes: the finished body a
     /// line is on, to pick its edges (by ViewLine::edge, an index into that
     /// body's RebuildReport names) for drawing.add_size. Empty for an assembly.
@@ -255,6 +288,14 @@ inline constexpr double kSizeTextHeight = 3.5;
 /// The sizes the student picked (Sheet::picked) are measured on the model and
 /// laid out with the others, on their own views. One whose edges are gone is
 /// drawn red where they last were (DrawnSize::gone).
+///
+/// An **assembly's** sheet draws every component where it's placed, or, on a
+/// view with DrawingView::exploded, moved along that exploded view's steps. It
+/// gets the parts list table above its title block (with Sheet::partsList),
+/// and a balloon for each part (with Sheet::balloons) on one view: the first
+/// exploded view, or else the first Iso view, or else the first view. Each
+/// balloon's leader ends on a line of the first of the part's components that
+/// view shows, and the balloons go round the view, outside its lines.
 ///
 /// A **section view** (DrawingView::section) shows the part cut where its
 /// SectionCut says, with the part between the cut and the viewer taken away,

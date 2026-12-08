@@ -18,7 +18,8 @@ class Document;
 /// Makes a new sheet with three views, as Insert > Drawing Sheet does: the front,
 /// the top, and the side to the right of the front (the right side in
 /// third-angle, the left side in first-angle), placed by themselves, at a scale
-/// picked by itself.
+/// picked by itself. An assembly's sheet also gets an iso view without hidden
+/// lines, for its balloons, showing its first exploded view if it has one.
 /// @param doc The design.
 /// @param projection The projection the views are laid out by.
 /// @param paper The paper size.

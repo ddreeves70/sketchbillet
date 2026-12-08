@@ -28,7 +28,7 @@ This page covers what the student gets, in the order it gets built:
 | 4. In the app | Sheets as page tabs in the design's tab: placing and dragging views, printing | Done |
 | 5. Dimensions | Sizes added by themselves from the model's own numbers, more picked on the views, all following the model when it changes; center marks | Done |
 | 6. Section views | A view cut through the part, with the cut faces hatched | Done |
-| 7. Assembly drawings | Assembly and exploded views, a parts list table and balloons | Planned |
+| 7. Assembly drawings | Assembly and exploded views, a parts list table and balloons | In progress |
 | 8. Guides | The user's guide, a tutorial, and reference drawings | Planned |
 
 ## Words
@@ -514,8 +514,25 @@ Each step is one or a few pull requests, with tests and guides as it goes:
       with `drawing.set_part_cut` or a section's side column, and saved as
       `partCuts`. Fixed on the way: an assembly view's center marks were
       placed round the wrong middle, off their circles.
-7. **Assembly drawings:** the parts list table, balloons, exploded views,
-   sheets for parts.
+7. **Assembly drawings**, in two pull requests:
+   1. On the sheet (done): a view can show one of the assembly's exploded
+      views (`views[].exploded`, set with `drawing.set_view exploded` or
+      **Pulled apart** in the side column); a new assembly sheet gets an iso
+      view too, without hidden lines, showing its first exploded view. The
+      parts list table (from `partsList()`; Item, Part, Count, Material, Mass
+      each; 7 mm rows, the headings at the bottom) sits on the title block, as
+      wide as it. Views too tall for the space above it go down beside it, at
+      the left: the groups at the left of the row may use the sheet's full
+      height. The balloons (5 mm circles, text 3.5 mm) go round one view: the
+      first exploded one, else the first iso, else the first. Each part's
+      leader ends in a dot at the middle of the longest line of its first
+      component in that view; the circles sit on a ring 12 mm past the view,
+      in the order the leaders meet it, at least 12 mm apart, and the view
+      gets 22 mm more room on every side. `partsList` and `balloons` on the
+      sheet turn them off (saved only when off). PDF and DXF draw both, on the
+      SIZES layer in a DXF; `open --sheets` lists them.
+   2. In the app: dragging balloons and the table, and **Add Sheets for
+      Parts**.
 8. **Guides:** the Drawings page, Tutorial 12, reference drawings.
 
 ## Tested by

@@ -443,6 +443,9 @@ in from the design, `-` if there's nothing to fill it with), and each view:
   [section](commands.md#drawingadd_section), where it's cut (like
   `cut at z = 5 mm`, or `cut through the middle`) and how many hatch lines it
   has;
+- for an assembly's view that shows an
+  [exploded view](commands.md#explodeadd), which one, like
+  `exploded (Wheels off)`;
 - where its middle is on the sheet, in mm from the bottom left corner, and
   whether it was placed by itself;
 - how wide and tall it is on the sheet (mm), and how many lines it has, and how
@@ -456,13 +459,16 @@ in from the design, `-` if there's nothing to fill it with), and each view:
   moved it. A size you picked with
   [`drawing.add_size`](commands.md#drawingadd_size) is called by its own name
   and says what it measures, like `(picked, horizontal)`; `(red: its edges are
-  gone)` means the part no longer has the edges it measured.
+  gone)` means the part no longer has the edges it measured;
+- under an assembly's view with the balloons, each balloon: its item number,
+  the part, and the component it points at, like `balloon 2: Wheel (Wheel 1)`.
 
 For an assembly, the list starts with the parts its sections never cut, or
 always cut, where you've said so with
 [`drawing.set_part_cut`](commands.md#drawingset_part_cut). After the views, a
 sheet lists the sizes you removed, and says if its sizes
-show parameter names or it has no center marks. Last come its warnings, like a
+show parameter names or it has no center marks. An assembly's sheet then lists
+its parts list: each part's item number, name and count, like `2 Wheel x2`. Last come its warnings, like a
 picked size that can't be drawn on its view (`drawing.size_picked`) or whose
 edges are gone (`drawing.size_gone`).
 
@@ -472,7 +478,9 @@ A scale picked by itself is the largest of 5:1, 2:1, 1:1, 1:2, 1:5, 1:10, 1:20,
 corner), at least 20 mm apart and 20 mm from the edges, with room for their
 sizes. Each view made from another goes beside it, above it or below it, as
 the projection says, lined up with it. If they don't fit even at 1:100, a
-warning says so.
+warning says so. On an assembly's sheet the parts list sits on the title block,
+7 mm a row; views too tall to go above it can go down beside it, at the left,
+and the view with the balloons has 22 mm more room round it for them.
 
 <!-- cli-example -->
 ```console

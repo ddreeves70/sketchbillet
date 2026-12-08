@@ -218,6 +218,36 @@ TEST_CASE("an assembly's parts its sections never cut are saved", "[io][drawing]
     CHECK(opened.document->drawings() == doc->drawings());
 }
 
+TEST_CASE("an assembly's sheet keeps its exploded views and its switches", "[io][drawing]") {
+    auto doc = std::make_unique<model::Document>(model::DocKind::Part, "Shelf");
+    REQUIRE(doc->execute(std::make_unique<model::MakeAssemblyCommand>()).empty());
+    REQUIRE(doc->execute(std::make_unique<model::InsertPartCommand>(drawnPart(), 2)).empty());
+    run(*doc, "explode.add", {{"name", std::string("Apart")}});
+    run(*doc, "drawing.add_sheet", {{"projection", std::string("third")}});
+    run(*doc, "drawing.set_view", {{"view", std::string("Front")}, {"exploded", std::string("Apart")}});
+    io::Bytes bytes;
+    REQUIRE(io::writeBytes(*doc, bytes).empty());
+    auto json = readZip(bytes).at("drawings.json");
+    CHECK(json.find(R"("exploded")") != std::string::npos);
+    // Both switches on, as they start: not written.
+    CHECK(json.find(R"("partsList")") == std::string::npos);
+    CHECK(json.find(R"("balloons")") == std::string::npos);
+    auto opened = io::readBytes(bytes, "Shelf.sb");
+    REQUIRE(opened.ok());
+    CHECK(opened.document->drawings() == doc->drawings());
+
+    run(*doc, "drawing.set_sheet", {{"parts_list", false}, {"balloons", false}});
+    REQUIRE(io::writeBytes(*doc, bytes).empty());
+    json = readZip(bytes).at("drawings.json");
+    CHECK(json.find(R"("partsList": false)") != std::string::npos);
+    CHECK(json.find(R"("balloons": false)") != std::string::npos);
+    opened = io::readBytes(bytes, "Shelf.sb");
+    REQUIRE(opened.ok());
+    CHECK_FALSE(opened.document->drawings().sheets[0].partsList);
+    CHECK_FALSE(opened.document->drawings().sheets[0].balloons);
+    CHECK(opened.document->drawings() == doc->drawings());
+}
+
 TEST_CASE("damaged drawings say what's wrong", "[io][drawing]") {
     const auto doc = drawnPart();
     io::Bytes bytes;
@@ -270,7 +300,11 @@ TEST_CASE("damaged drawings say what's wrong", "[io][drawing]") {
               "paper": "letter", "views": [], "picked": [{"id": "00000000-0000-4000-8000-000000000003",
               "name": "Size1", "view": "00000000-0000-4000-8000-000000000002", "kind": "radius",
               "picks": [{"body": "00000000-0000-4000-8000-000000000004",
-              "edge": {"kind": "edge", "name": "x"}}]}]}]})"}) {
+              "edge": {"kind": "edge", "name": "x"}}]}]}]})",
+         // A view of an exploded view that can't be read.
+         R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
+              "paper": "letter", "views": [{"id": "00000000-0000-4000-8000-000000000002", "name": "Front",
+              "side": "front", "exploded": "apart"}]}]})"}) {
         INFO(broken);
         auto r = open(broken);
         REQUIRE_FALSE(r.ok());

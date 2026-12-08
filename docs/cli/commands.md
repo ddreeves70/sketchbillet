@@ -3935,6 +3935,8 @@ it shows its [sizes](../user-guide/drawings.md#sizes).
 | `portrait` | true or false | no | `true` for taller than wide, `false` for wider than tall |
 | `names` | true or false | no | `true` to show a parameter's name on a size that comes from it, like `width = 80.00`. Starts `false` |
 | `center_marks` | true or false | no | `true` to show a cross on each hole seen end-on. Starts `true` |
+| `parts_list` | true or false | no | For an assembly: `true` to show the [parts list](../user-guide/drawings.md#assembly-drawings) table above the title block. Starts `true` |
+| `balloons` | true or false | no | For an assembly: `true` to show a balloon with each part's item number. Starts `true` |
 
 <!-- cli-example -->
 ```console
@@ -4111,6 +4113,7 @@ the cut or changes its letter.
 | `smooth` | true or false | no | `true` to show edges where faces meet smoothly |
 | `cut_at` | number (mm), or `middle` | no | A section's cut: where it is on the axis the section looks along (see [`drawing.add_section`](#drawingadd_section)), or `middle` for through the middle of the part |
 | `label` | text | no | A section's new letter, like `B`. A name like `Section A-A` becomes `Section B-B` |
+| `exploded` | text | no | For an assembly: the [exploded view](#explodeadd) it shows, pulled apart, like `Exploded 1`, or `none` to show it put together |
 
 An iso view usually leaves hidden lines out:
 
@@ -4419,7 +4422,7 @@ Parts:
     linked to Wheel.sb
 Mass in all: 46.41 g (weighs 0.455 N)
 Balance point: 40, 16.23, 4.71 mm
-Drawings, third-angle projection: Sheet 1 (3 views)
+Drawings, third-angle projection: Sheet 1 (4 views)
 wrote Car.sb
 $ sketchbillet_cli run --open Car.sb --save Car.sb drawing.add_section from=Front side=top
 Car: assembly, 3 components, 2 parts
@@ -4436,7 +4439,7 @@ Parts:
     linked to Wheel.sb
 Mass in all: 46.41 g (weighs 0.455 N)
 Balance point: 40, 16.23, 4.71 mm
-Drawings, third-angle projection: Sheet 1 (4 views)
+Drawings, third-angle projection: Sheet 1 (5 views)
 wrote Car.sb
 ```
 
@@ -4459,7 +4462,7 @@ Parts:
     linked to Wheel.sb
 Mass in all: 46.41 g (weighs 0.455 N)
 Balance point: 40, 16.23, 4.71 mm
-Drawings, third-angle projection: Sheet 1 (4 views)
+Drawings, third-angle projection: Sheet 1 (5 views)
 wrote Car.sb
 $ sketchbillet_cli open Car.sb --sheets
 Car: assembly, 3 components, 2 parts
@@ -4480,10 +4483,52 @@ Drawings, third-angle projection:
   sections never cut: Wheel
   Sheet 1: a4 landscape, 297 x 210 mm, scale 1:2 (picked by itself)
     title block: Car, -, drawn by -, class -, teacher -, date 2026-12-08
-    Front      front, at 124, 71.5 mm (placed by itself), 42 x 5 mm, 12 lines, 2 hidden
-    Top        top, from Front, at 124, 108.5 mm (placed by itself), 42 x 29 mm, 6 lines, 2 hidden
-    Right      right, from Front, at 179.5, 71.5 mm (placed by itself), 29 x 5 mm, 7 lines, 2 hidden
-    Section A-A top, from Front, cut through the middle, 11 hatch lines, at 124, 158.5 mm (placed by itself), 42 x 29 mm, 6 lines
+    Front      front, at 51, 55.5 mm (placed by itself), 42 x 5 mm, 12 lines, 2 hidden
+    Top        top, from Front, at 51, 92.5 mm (placed by itself), 42 x 29 mm, 6 lines, 2 hidden
+    Right      right, from Front, at 106.5, 55.5 mm (placed by itself), 29 x 5 mm, 7 lines, 2 hidden
+    Iso        iso, exploded (Wheels off), at 204, 134 mm (placed by itself), 57.62 x 37.35 mm, 17 lines
+      balloon 1: Body (Body 1)
+      balloon 2: Wheel (Wheel 1)
+    Section A-A top, from Front, cut through the middle, 11 hatch lines, at 51, 142.5 mm (placed by itself), 42 x 29 mm, 6 lines
+    parts list: 1 Body x1, 2 Wheel x2
+```
+
+An assembly's sheet also has a **parts list** above its title block, and a
+**balloon** for each part: a circle with the part's item number, on a line
+pointing at one of its components. A new assembly sheet has an iso view too,
+showing the assembly's first exploded view if it has one, and the balloons go
+round it. (Without an iso view, they go round the first view that's pulled
+apart, or else the first view.) The car's sheet above has both.
+
+To show the car put together in its iso view:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Car.sb --save Car.sb drawing.set_view view=Iso exploded=none
+Car: assembly, 3 components, 2 parts
+  Body 1       Body       grounded at 0, 0, 0 mm
+  Wheel 1      Wheel      free     at 10, -6, 0 mm
+  Wheel 2      Wheel      free     at 70, -6, 0 mm
+Exploded views:
+  Wheels off: 1 step
+    1. Wheel 1, Wheel 2: 30 mm along 0, -1, 0
+Parts:
+  Body         1 step   ok        mass 39.68 g (PLA), 1 in the assembly
+    linked to Body.sb
+  Wheel        1 step   ok        mass 3.37 g (PLA), 2 in the assembly
+    linked to Wheel.sb
+Mass in all: 46.41 g (weighs 0.455 N)
+Balance point: 40, 16.23, 4.71 mm
+Drawings, third-angle projection: Sheet 1 (5 views)
+wrote Car.sb
+```
+
+A view can't show an exploded view the assembly doesn't have:
+
+<!-- cli-example exit=1 -->
+```console
+$ sketchbillet_cli run --open Car.sb drawing.set_view view=Iso exploded=Apart
+error [drawing.exploded]: Car has no exploded view called Apart. Its exploded views are: Wheels off.
 ```
 
 A part the assembly doesn't have is refused, with the ones it has:
