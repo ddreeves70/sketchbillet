@@ -118,6 +118,23 @@ kernel::Point2 sizeMove(const model::DrawnSize& size, kernel::Point2 by) {
 
 }  // namespace
 
+double snapCut(const model::DrawnView& view, bool across, double at, bool& snapped) {
+    snapped = false;
+    double best = 2;  // mm on the paper
+    double out = at;
+    for (const auto* list : {&view.visible, &view.hidden})
+        for (const auto& l : *list)
+            if (const auto c = centerOf(l.curve)) {
+                const double there = across ? c->y : c->x;
+                if (std::abs(there - at) < best) {
+                    best = std::abs(there - at);
+                    out = there;
+                    snapped = true;
+                }
+            }
+    return out;
+}
+
 std::optional<model::PickedKind> sizeKind(const std::vector<EdgePick>& picks, const kernel::Point2& at) {
     using model::PickedKind;
     if (picks.empty() || picks.size() > 2) return std::nullopt;
@@ -286,8 +303,80 @@ void SheetCanvas::openStep(const model::DrawnSize& size) {
         ui->showMessage(tr("%1 is picked: change its numbers in Properties. The drawing follows.").arg(name));
 }
 
+void SheetCanvas::setSectionTool(bool on) {
+    sectionTool_ = on;
+    cutDraft_.reset();
+    if (on && sizeTool_) setSizeTool(false);
+    setMouseTracking(on);
+    if (on) {
+        setFocus();
+        pickSize({});
+        if (auto* ui = ctx_.service<ui::UiRegistry>())
+            ui->showMessage(tr("Section: drag across a view where you want to cut it. Esc stops."));
+    }
+    ctx_.publish(plugin::ActionsChanged{});
+    update();
+}
+
+void SheetCanvas::placeSection(const QPointF& screen) {
+    const auto* d = drawn();
+    const auto* sheet = sheetData();
+    auto* ui = ctx_.service<ui::UiRegistry>();
+    if (!cutDraft_ || !d || !sheet) return;
+    const model::DrawnView* v = nullptr;
+    for (const auto& view : d->views)
+        if (view.id == cutDraft_->view) v = &view;
+    if (!v) return;
+    // The way it looks, on the paper and on the model: toward the click.
+    const auto at = toSheet(screen);
+    const bool across = cutDraft_->across;
+    const double sign = (across ? at.y : at.x) >= cutDraft_->at ? 1 : -1;
+    const auto dir = model::viewDirection(v->side);
+    const kernel::Vec3 right{dir.look.y * dir.up.z - dir.look.z * dir.up.y,
+                             dir.look.z * dir.up.x - dir.look.x * dir.up.z,
+                             dir.look.x * dir.up.y - dir.look.y * dir.up.x};
+    const kernel::Vec3 axis = across ? dir.up : right;
+    const kernel::Vec3 sight{sign * axis.x, sign * axis.y, sign * axis.z};
+    std::optional<model::ViewSide> side;
+    for (const auto candidate : {model::ViewSide::Front, model::ViewSide::Back, model::ViewSide::Left,
+                                 model::ViewSide::Right, model::ViewSide::Top, model::ViewSide::Bottom}) {
+        const auto look = model::viewDirection(candidate).look;
+        if (std::abs(look.x - sight.x) < 1e-9 && std::abs(look.y - sight.y) < 1e-9 &&
+            std::abs(look.z - sight.z) < 1e-9)
+            side = candidate;
+    }
+    if (!side) return;
+    // Where it cuts, on the model's axis the section looks along.
+    const double s = v->scale.factor();
+    const double onPaper = across ? (cutDraft_->at - v->origin.y) / s : (cutDraft_->at - v->origin.x) / s;
+    const double k = std::abs(axis.x) > 0.5 ? axis.x : std::abs(axis.y) > 0.5 ? axis.y : axis.z;  // +1 or -1
+    const double cut = std::round(onPaper / k * 100) / 100;
+    auto& docs = ctx_.documents();
+    const DocId file = docs.activeDesign();
+    cutDraft_.reset();
+    const auto problems = docs.run(file, "drawing.add_section",
+                                   {{"sheet", sheet->name},
+                                    {"from", v->name},
+                                    {"side", std::string(model::sideName(*side))},
+                                    {"cut_at", QString::number(cut == 0 ? 0.0 : cut, 'f', 2).toStdString()}});
+    if (!problems.empty()) {
+        if (ui) ui->showProblems(problems);
+        update();
+        return;
+    }
+    setSectionTool(false);
+    redraw();
+    if (const auto* now = sheetData(); now && !now->views.empty()) {
+        pickView(now->views.back().id);
+        if (ui)
+            ui->showMessage(tr("Added %1. Change where it's cut in the side column.")
+                                .arg(QString::fromStdString(now->views.back().name)));
+    }
+}
+
 void SheetCanvas::setSizeTool(bool on) {
     sizeTool_ = on;
+    if (on && sectionTool_) setSectionTool(false);
     sizePicks_.clear();
     hover_.reset();
     setMouseTracking(on);
@@ -569,6 +658,48 @@ void SheetCanvas::paintEvent(QPaintEvent*) {
         }
     }
 
+    // The Section tool's cutting line: across its view, 3 mm past its lines,
+    // with thick ends, and once it's drawn, arrows toward the mouse's side.
+    if (sectionTool_ && cutDraft_)
+        for (const auto& v : d->views) {
+            if (v.id != cutDraft_->view) continue;
+            const bool across = cutDraft_->across;
+            const kernel::Point2 a = across ? kernel::Point2{v.at.x - v.size.x / 2 - 3, cutDraft_->at}
+                                            : kernel::Point2{cutDraft_->at, v.at.y - v.size.y / 2 - 3};
+            const kernel::Point2 b = across ? kernel::Point2{v.at.x + v.size.x / 2 + 3, cutDraft_->at}
+                                            : kernel::Point2{cutDraft_->at, v.at.y + v.size.y / 2 + 3};
+            const QColor blue(0x2f, 0x80, 0xed);
+            QPen chain(blue, std::max(1.0, 0.35 * zoom_), Qt::DashDotLine);
+            p.setPen(chain);
+            p.drawLine(toScreen(a), toScreen(b));
+            p.setPen(QPen(blue, std::max(2.5, 0.7 * zoom_), Qt::SolidLine, Qt::FlatCap));
+            const kernel::Point2 t{across ? 5.0 : 0.0, across ? 0.0 : 5.0};
+            p.drawLine(toScreen(a), toScreen({a.x + t.x, a.y + t.y}));
+            p.drawLine(toScreen(b), toScreen({b.x - t.x, b.y - t.y}));
+            if (cutDraft_->snapped) {
+                p.setBrush(blue);
+                const kernel::Point2 mid{(a.x + b.x) / 2, (a.y + b.y) / 2};
+                p.drawEllipse(toScreen(mid), 3, 3);
+                p.setBrush(Qt::NoBrush);
+            }
+            if (cutDraft_->drawn) {
+                const auto m = toSheet(mouseAt_);
+                const double sign = (across ? m.y : m.x) >= cutDraft_->at ? 1 : -1;
+                const kernel::Point2 w{across ? 0.0 : sign, across ? sign : 0.0};
+                for (const auto& e : {a, b}) {
+                    const kernel::Point2 tip{e.x + 8 * w.x, e.y + 8 * w.y};
+                    p.drawLine(toScreen(e), toScreen({e.x + 4 * w.x, e.y + 4 * w.y}));
+                    QPainterPath head;
+                    const kernel::Point2 back{e.x + 4 * w.x, e.y + 4 * w.y};
+                    head.moveTo(toScreen(tip));
+                    head.lineTo(toScreen({back.x - 0.7 * w.y, back.y + 0.7 * w.x}));
+                    head.lineTo(toScreen({back.x + 0.7 * w.y, back.y - 0.7 * w.x}));
+                    head.closeSubpath();
+                    p.fillPath(head, blue);
+                }
+            }
+        }
+
     // The picked view: a light blue box round it.
     for (const auto& v : d->views) {
         if (!(v.id == picked_)) continue;
@@ -600,13 +731,40 @@ void SheetCanvas::mousePressEvent(QMouseEvent* event) {
     pressAt_ = lastAt_ = event->position();
     moved_ = false;
     dragBy_ = {};
+    if (event->button() == Qt::LeftButton && sectionTool_) {
+        auto* ui = ctx_.service<ui::UiRegistry>();
+        // The line is drawn: this click picks the side to look toward.
+        if (cutDraft_ && cutDraft_->drawn) {
+            drag_ = Drag::None;
+            placeSection(event->position());
+            return;
+        }
+        const auto* v = viewAt(event->position());
+        const auto* view = v && sheetData() ? sheetData()->findView(v->id) : nullptr;
+        if (view && (view->side == model::ViewSide::Iso || view->section)) {
+            if (ui)
+                ui->showMessage(view->section ? tr("Cut across a view of the whole part, not a section.")
+                                              : tr("Cut across a view that looks straight at the part, like "
+                                                   "Front, not an Iso view."));
+            drag_ = Drag::None;
+            return;
+        }
+        if (view) {
+            const auto at = toSheet(event->position());
+            bool snapped = false;
+            cutDraft_ = CutDraft{v->id, true, snapCut(*v, true, at.y, snapped), snapped, false};
+            drag_ = Drag::Cut;
+            update();
+            return;
+        }
+    }
     if (event->button() == Qt::LeftButton && sizeTool_ &&
         (!sizePicks_.empty() || lineAt(event->position()))) {
         drag_ = Drag::None;
         sizeClick(event->position());
         return;
     }
-    if (event->button() == Qt::LeftButton && !sizeTool_) {
+    if (event->button() == Qt::LeftButton && !sizeTool_ && !sectionTool_) {
         if (const auto* size = sizeAt(event->position())) {
             pickSize(size->key);
             drag_ = Drag::Size;
@@ -628,6 +786,27 @@ void SheetCanvas::mouseMoveEvent(QMouseEvent* event) {
     mouseAt_ = event->position();
     if (sizeTool_ && drag_ == Drag::None) {
         hover_ = lineAt(mouseAt_);
+        update();
+        return;
+    }
+    if (sectionTool_ && drag_ == Drag::None) {
+        update();  // the arrows follow the mouse, once the line is drawn
+        return;
+    }
+    if (drag_ == Drag::Cut && cutDraft_) {
+        // Across or up the paper, whichever way the drag goes most, through where it started.
+        const QPointF by = event->position() - pressAt_;
+        if (by.manhattanLength() > 3) moved_ = true;
+        const bool across = std::abs(by.x()) >= std::abs(by.y());
+        const auto start = toSheet(pressAt_);
+        if (const auto* d = drawn())
+            for (const auto& v : d->views)
+                if (v.id == cutDraft_->view) {
+                    bool snapped = false;
+                    cutDraft_->across = across;
+                    cutDraft_->at = snapCut(v, across, across ? start.y : start.x, snapped);
+                    cutDraft_->snapped = snapped;
+                }
         update();
         return;
     }
@@ -665,6 +844,20 @@ void SheetCanvas::mouseReleaseEvent(QMouseEvent*) {
     unsetCursor();
     const Drag was = drag_;
     drag_ = Drag::None;
+    if (was == Drag::Cut && cutDraft_) {
+        auto* ui = ctx_.service<ui::UiRegistry>();
+        if (!moved_) {
+            cutDraft_.reset();
+            if (ui) ui->showMessage(tr("Drag across the view, along where you want to cut it."));
+        } else {
+            cutDraft_->drawn = true;
+            if (ui)
+                ui->showMessage(
+                    tr("Now click the side of the line you want to look toward. Esc starts again."));
+        }
+        update();
+        return;
+    }
     if (was == Drag::Size && moved_) {
         moveSize();
         return;
@@ -731,6 +924,15 @@ void SheetCanvas::moveSize() {
 }
 
 void SheetCanvas::keyPressEvent(QKeyEvent* event) {
+    if (event->key() == Qt::Key_Escape && sectionTool_) {
+        if (cutDraft_) {
+            cutDraft_.reset();
+            update();
+        } else {
+            setSectionTool(false);
+        }
+        return;
+    }
     if (event->key() == Qt::Key_Escape && sizeTool_) {
         if (!sizePicks_.empty()) {
             sizePicks_.clear();
@@ -744,7 +946,7 @@ void SheetCanvas::keyPressEvent(QKeyEvent* event) {
 }
 
 void SheetCanvas::mouseDoubleClickEvent(QMouseEvent* event) {
-    if (sizeTool_) {
+    if (sizeTool_ || sectionTool_) {
         mousePressEvent(event);  // a second click, quickly: picks or places as a click does
         return;
     }

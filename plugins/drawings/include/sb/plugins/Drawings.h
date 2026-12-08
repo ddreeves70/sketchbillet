@@ -33,6 +33,10 @@ namespace sb::plugins {
 /// - On the sheet, a size can be clicked to pick it, dragged to move it
 ///   (`drawing.move_size`), deleted (`drawing.remove_size`), and double-clicked
 ///   to open the step it comes from in the 3D view and Properties.
+/// - The **Section** tool (Drawing > Views): drag across a view to draw where
+///   it's cut, then click the side to look toward, and a section view is added
+///   (`drawing.add_section`). A selected section's side column moves its cut
+///   and changes its letter.
 /// - The **Size** tool (Drawing > Sizes): click one or two lines on a view,
 ///   then where the size goes, and it's added (`drawing.add_size`). What it
 ///   measures comes from the lines and where it goes (see SheetCanvas::sizeKind()).
@@ -75,6 +79,27 @@ struct EdgePick {
 /// @param at Where its number goes, on the sheet (mm).
 /// @return Its kind, or none if the picks can't make a size (none, or a polyline).
 std::optional<model::PickedKind> sizeKind(const std::vector<EdgePick>& picks, const kernel::Point2& at);
+
+/// A cutting line being drawn with the Section tool.
+struct CutDraft {
+    DrawingViewId view{};  ///< The view it's across.
+    bool across = true;    ///< True if it runs across the paper; false, up it.
+    /// Where it is on the sheet (mm): its height for one across the paper, how
+    /// far along for one up it.
+    double at = 0;
+    bool snapped = false;  ///< True if it snapped to a hole's or arc's center.
+    /// True once it's drawn (the mouse let go): the next click picks the side.
+    bool drawn = false;
+};
+
+/// Says where a cutting line goes across a view: where the mouse is, or a
+/// hole's or round edge's center within 2 mm (on the paper) of it.
+/// @param view The view, as drawn.
+/// @param across True for a line across the paper (it's at a height), false up it.
+/// @param at Where the mouse is on the sheet (mm): its y for across, its x for up.
+/// @param snapped Set to true if it snapped to a center.
+/// @return Where the line goes on the sheet (mm).
+double snapCut(const model::DrawnView& view, bool across, double at, bool& snapped);
 
 /// The paper of the Drawing panel: one sheet of the open design, drawn as it
 /// prints, with its views to pick and drag.
@@ -155,6 +180,30 @@ public:
     /// @return True if it is.
     bool sizeTool() const { return sizeTool_; }
 
+    /// Turns the Section tool on or off (and the Size tool off). While it's on,
+    /// dragging across a view (not an Iso view or a section) draws a cutting
+    /// line, across or up the paper, whichever way the drag goes most, snapped
+    /// to a hole's center near it; then a click on one side of it adds the
+    /// section, looking toward that side (placeSection()). Esc lets go of the
+    /// line, then turns the tool off.
+    /// @param on True to turn it on.
+    void setSectionTool(bool on);
+
+    /// Says whether the Section tool is on.
+    /// @return True if it is.
+    bool sectionTool() const { return sectionTool_; }
+
+    /// Gives the cutting line being drawn with the Section tool.
+    /// @return It, or none.
+    const std::optional<CutDraft>& cutDraft() const { return cutDraft_; }
+
+    /// Adds the section the drawn cutting line makes, looking toward the side
+    /// of it a point is on, as one step (`drawing.add_section`, with its
+    /// `cut_at` in mm on the model, to 0.01 mm), and picks it. The tool turns
+    /// off.
+    /// @param screen A point on the side to look toward (pixels).
+    void placeSection(const QPointF& screen);
+
     /// Gives the lines picked so far with the Size tool.
     /// @return One or two, or none.
     const std::vector<EdgePick>& sizePicks() const { return sizePicks_; }
@@ -223,10 +272,12 @@ private:
 
     std::string pickedSize_;
     bool sizeTool_ = false;
+    bool sectionTool_ = false;
+    std::optional<CutDraft> cutDraft_;
     std::vector<EdgePick> sizePicks_;
     std::optional<EdgePick> hover_;  // the line under the mouse, with the Size tool
     QPointF mouseAt_{};
-    enum class Drag { None, Pan, View, Size } drag_ = Drag::None;
+    enum class Drag { None, Pan, View, Size, Cut } drag_ = Drag::None;
     QPointF pressAt_{}, lastAt_{};
     kernel::Point2 dragBy_{};  // how far the dragged view has moved (mm)
     bool moved_ = false;

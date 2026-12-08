@@ -331,6 +331,33 @@ void SheetSide::buildForm() {
         const QString atScale = shownView ? qs(model::scaleText(shownView->scale)) : QString();
         if (base) {
             layout->addRow(tr("Made from"), field(new QLabel(qs(base->name), form_), "from"));
+            // A section: where it's cut, and its letter.
+            if (view->section) {
+                const char* axis =
+                    view->side == model::ViewSide::Top || view->side == model::ViewSide::Bottom   ? "z"
+                    : view->side == model::ViewSide::Front || view->side == model::ViewSide::Back ? "y"
+                                                                                                  : "x";
+                const std::string cutAt = view->section->at
+                                              ? QString::number(*view->section->at, 'f', 2).toStdString()
+                                              : std::string();
+                auto* cut = lineEdit(
+                    "cut_at", cutAt, tr("the middle"), [this, sheetName, viewName](const std::string& now) {
+                        run("drawing.set_view", {{"sheet", sheetName},
+                                                 {"view", viewName},
+                                                 {"cut_at", now.empty() ? std::string("middle") : now}});
+                    });
+                cut->setToolTip(
+                    tr("Where it's cut, in mm along %1 (up from the model's 0, 0, 0 for z). Leave it "
+                       "empty to cut through the middle.")
+                        .arg(QString::fromLatin1(axis)));
+                layout->addRow(tr("Cut at (%1, mm)").arg(QString::fromLatin1(axis)), cut);
+                layout->addRow(tr("Letter"),
+                               lineEdit("label", view->section->label, {},
+                                        [this, sheetName, viewName](const std::string& now) {
+                                            run("drawing.set_view",
+                                                {{"sheet", sheetName}, {"view", viewName}, {"label", now}});
+                                        }));
+            }
             layout->addRow(tr("Scale"),
                            field(new QLabel(tr("%1's (%2)").arg(qs(base->name), atScale), form_), "scale"));
         } else {

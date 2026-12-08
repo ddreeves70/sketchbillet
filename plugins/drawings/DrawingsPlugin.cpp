@@ -333,6 +333,27 @@ void registerDrawings(plugin::PluginContext& ctx) {
                      run(ctx, "drawing.add_view", {{"sheet", s->name}, {"side", std::string("iso")}});
              },
          .enabled = hasSheet});
+    ctx.addAction({.id = "sb.drawings.add_section",
+                   .text = "Section",
+                   .menu = "Drawing/Views",
+                   .toolbar = true,
+                   .toolbarMode = kDrawingMode,
+                   .icon = std::string(icons::drawings::add_section_svg),
+                   .tip = "Add a section view, to show the inside: drag across a view where you want to cut "
+                          "it, then click the side to look toward. Esc stops.",
+                   .run =
+                       [] {
+                           if (panel()) panel()->canvas()->setSectionTool(!panel()->canvas()->sectionTool());
+                       },
+                   .checked = [] { return panel() && panel()->canvas()->sectionTool(); },
+                   .enabled =
+                       [&ctx] {
+                           const auto* s = shownSheet(ctx);
+                           return s && std::any_of(s->views.begin(), s->views.end(),
+                                                   [](const model::DrawingView& v) {
+                                                       return v.side != model::ViewSide::Iso && !v.section;
+                                                   });
+                       }});
 
     // Projected views: from the picked view, one item for each side next to it.
     for (const auto side :

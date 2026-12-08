@@ -26,7 +26,7 @@ This page covers what the student gets, in the order it gets built:
 | 2. Drawings in the design | Sheets saved in the part's or assembly's own file: views, scale, title block | Done |
 | 3. PDF and DXF | A drawing exported to print or send, and one view to a laser cutter | Done |
 | 4. In the app | Sheets as page tabs in the design's tab: placing and dragging views, printing | Done |
-| 5. Dimensions | Sizes added by themselves from the model's own numbers, more picked on the views, all following the model when it changes; center marks | In progress |
+| 5. Dimensions | Sizes added by themselves from the model's own numbers, more picked on the views, all following the model when it changes; center marks | Done |
 | 6. Section views | A view cut through the part, with the cut faces hatched | In progress |
 | 7. Assembly drawings | Assembly and exploded views, a parts list table and balloons | Planned |
 | 8. Guides | The user's guide, a tutorial, and reference drawings | Planned |
@@ -494,7 +494,16 @@ Each step is one or a few pull requests, with tests and guides as it goes:
       misses the part warns `drawing.section_missed` and is drawn uncut.
       Files keep `views[].section`. Left for later: blacking in walls too
       thin to hatch, slanted and stepped cuts, and sizes on sections.
-   2. In the app: a Section tool, dragging the cutting line across a view.
+   2. In the app (done): the **Section** tool on the Drawing tab. The
+      student drags across a view (not Iso or a section): the cutting line
+      runs across or up the paper, whichever way the drag goes most, through
+      where it started, snapped to a hole's or arc's center within 2 mm
+      (`snapCut()`). A click on one side picks the way it looks: the side
+      whose look is that way, and `cut_at` from the view's new
+      `DrawnView::origin` (where the model's 0, 0, 0 is), to 0.01 mm. One
+      `drawing.add_section`, so one undo. A section's side column has **Cut
+      at** (empty for the middle) and **Letter**. The Size and Section tools
+      aren't on at once.
    3. Assemblies: parts hatched different ways; pins, axles and screws not cut.
 7. **Assembly drawings:** the parts list table, balloons, exploded views,
    sheets for parts.

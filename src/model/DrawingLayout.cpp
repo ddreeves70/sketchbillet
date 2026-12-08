@@ -811,6 +811,7 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
         const double s = u.scale.factor();
         d.size = {s * (u.hi.x - u.lo.x), s * (u.hi.y - u.lo.y)};
         const auto from = middle(u);
+        d.origin = {u.at.x - s * from.x, u.at.y - s * from.y};
         for (const auto& l : u.lines.visible) d.visible.push_back(placed(l, s, from, u.at));
         for (const auto& l : u.lines.hidden) d.hidden.push_back(placed(l, s, from, u.at));
         auto laid = sizes::layout(u.sizes, u.sized, s, sheet.centerMarks);
