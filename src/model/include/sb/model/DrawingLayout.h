@@ -144,7 +144,11 @@ struct DrawnView {
     DrawingScale scale{};             ///< The scale it's drawn at.
     kernel::Point2 at{};              ///< Where its middle is on the sheet (mm).
     kernel::Point2 size{};            ///< How wide and tall its lines are on the sheet (mm).
-    bool placedByItself = true;       ///< True if the student hasn't put it somewhere.
+    /// Where the model's 0, 0, 0 is on the sheet (mm), as this view sees it: a
+    /// point a mm along the view's right and b mm along its up is at origin +
+    /// scale x (a, b). For drawView(), 0, 0.
+    kernel::Point2 origin{};
+    bool placedByItself = true;  ///< True if the student hasn't put it somewhere.
     /// Its lines on the sheet (mm from the sheet's bottom left corner), as
     /// IKernel::project() gave them, scaled and moved. ViewLine::shape is the
     /// body (or component) the line is on, as DrawnSheet::shapes names it.

@@ -4339,7 +4339,9 @@ the section looks, and its letter, like A. The section is called
 `Section A-A`, and goes where a view of that side would go, or the next place
 out if a view is already there. It shows no hidden lines (turn them on with
 [`drawing.set_view`](#drawingset_view) `hidden=true`) and has no sizes of its
-own yet.
+own yet. In the desktop app, the **Section** tool on the Drawing tab adds one
+by dragging across a view (see
+[the user's guide](../user-guide/drawings.md#section-views)).
 
 | Setting | Kind | Needed | Meaning |
 | --- | --- | --- | --- |

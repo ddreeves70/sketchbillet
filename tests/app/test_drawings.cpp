@@ -735,3 +735,108 @@ TEST_CASE("a section view is drawn hatched, and its lines can't be picked for a 
             CHECK_FALSE(c->lineAt(c->toScreen({(s->start.x + s->end.x) / 2, (s->start.y + s->end.y) / 2})));
     c->grab();  // it paints
 }
+
+TEST_CASE("a cutting line snaps to a hole's center near it", "[app][drawing]") {
+    model::DrawnView v;
+    kernel::ViewLine hole, arc;
+    hole.curve = kernel::Circle2{{40, 30}, 3};
+    arc.curve = kernel::Arc2{{70, 52}, 5, 0, 1};
+    v.visible.push_back(hole);
+    v.hidden.push_back(arc);
+    bool snapped = false;
+    CHECK(plugins::snapCut(v, true, 31.5, snapped) == 30);
+    CHECK(snapped);
+    CHECK(plugins::snapCut(v, false, 69, snapped) == 70);  // the arc's center, hidden
+    CHECK(snapped);
+    CHECK(plugins::snapCut(v, true, 35, snapped) == 35);  // more than 2 mm from both
+    CHECK_FALSE(snapped);
+}
+
+TEST_CASE("the Section tool adds a section from a line dragged across a view", "[app][drawing]") {
+    App app;
+    app.trigger("sb.drawings.new_sheet_model");
+    auto* tool = app.shell->action("sb.drawings.add_section");
+    REQUIRE(tool);
+    app.trigger("sb.drawings.add_section");
+    CHECK(tool->isChecked());
+    auto* c = app.canvas();
+    REQUIRE(c->sectionTool());
+
+    // Across the front view (60 x 4 mm), through its middle: a line across the paper, 2 mm up the part.
+    const auto front = app.drawnView("Front");
+    const QPointF middle = c->toScreen(front.at);
+    app.drag(middle - QPointF(40, 0), {60, 0});
+    REQUIRE(c->cutDraft());
+    CHECK(c->cutDraft()->drawn);
+    CHECK(c->cutDraft()->across);
+    CHECK(std::abs(c->cutDraft()->at - front.at.y) < 1e-9);
+    // Clicking above it looks up the part (from the bottom).
+    app.drag(middle - QPointF(0, 30), {0, 0});
+    CHECK_FALSE(c->sectionTool());
+    CHECK_FALSE(tool->isChecked());
+    const auto& views = app.doc().drawings().sheets[0].views;
+    const auto& made = views.back();
+    REQUIRE(made.section);
+    CHECK(made.name == "Section A-A");
+    CHECK(made.side == model::ViewSide::Bottom);
+    CHECK(made.from == views[0].id);
+    REQUIRE(made.section->at);
+    CHECK(std::abs(*made.section->at - 2) < 1e-9);
+    CHECK(app.doc().undoLabel() == "Add Section A-A to Sheet 1");
+    CHECK(c->pickedView() == made.id);
+    CHECK_FALSE(app.drawnView("Section A-A").hatch.empty());
+
+    // Its side column moves the cut, and changes its letter.
+    auto* cut = field<QLineEdit>(app, "cut_at");
+    REQUIRE(cut);
+    CHECK(cut->text() == "2.00");
+    cut->setText("1");
+    emit cut->editingFinished();
+    settle();
+    CHECK(app.doc().drawings().sheets[0].views.back().section->at == 1.0);
+    cut = field<QLineEdit>(app, "cut_at");
+    REQUIRE(cut);
+    cut->setText("");
+    emit cut->editingFinished();
+    settle();
+    CHECK_FALSE(app.doc().drawings().sheets[0].views.back().section->at.has_value());
+    auto* letter = field<QLineEdit>(app, "label");
+    REQUIRE(letter);
+    letter->setText("B");
+    emit letter->editingFinished();
+    settle();
+    CHECK(app.doc().drawings().sheets[0].views.back().name == "Section B-B");
+
+    // Up the front view, through its middle (30 mm from its left), looking right (from the left).
+    app.trigger("sb.drawings.add_section");
+    const QPointF now = c->toScreen(app.drawnView("Front").at);  // the views moved to make room
+    app.drag(now + QPointF(0, -10), {0, 20});
+    REQUIRE(c->cutDraft());
+    CHECK_FALSE(c->cutDraft()->across);
+    app.drag(now + QPointF(40, 0), {0, 0});
+    const auto& second = app.doc().drawings().sheets[0].views.back();
+    REQUIRE(second.section);
+    CHECK(second.side == model::ViewSide::Left);
+    CHECK(second.section->label == "A");
+    REQUIRE(second.section->at);
+    CHECK(std::abs(*second.section->at - 30) < 1e-9);
+
+    // Esc lets go of a line, then turns the tool off; a section can't be cut across.
+    app.trigger("sb.drawings.add_section");
+    const QPointF moved = c->toScreen(app.drawnView("Front").at);  // the views moved to make room
+    app.drag(moved - QPointF(40, 0), {60, 0});
+    REQUIRE(c->cutDraft());
+    QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QApplication::sendEvent(c, &esc);
+    CHECK_FALSE(c->cutDraft());
+    CHECK(c->sectionTool());
+    app.drag(c->toScreen(app.drawnView("Section A-A").at), {30, 0});
+    CHECK_FALSE(c->cutDraft());
+    QApplication::sendEvent(c, &esc);
+    CHECK_FALSE(c->sectionTool());
+    // The Size tool and the Section tool aren't on at once.
+    app.trigger("sb.drawings.add_section");
+    app.trigger("sb.drawings.add_size");
+    CHECK(c->sizeTool());
+    CHECK_FALSE(c->sectionTool());
+}

@@ -216,20 +216,30 @@ match the two.
 
 ![A bracket's front view with cutting line A-A through its hole, and Section A-A, hatched, beside it](images/app-drawing-section.png)
 
-For now, add one with `sketchbillet_cli`, using
-[`drawing.add_section`](../cli/commands.md#drawingadd_section): say which
-view it's cut across, which side you look from, and where the cut is. For the
-bracket above, cut across the front view 30 mm from the left (through the
-hole), seen from the right:
+To add one:
+
+1. Click **Section** on the Drawing tab.
+2. **Drag across a view** where you want to cut it. Drag sideways for a cut
+   across the paper, up or down for one up it. The cutting line snaps to a
+   hole's center when you're near one, and shows a dot when it does.
+3. **Click the side of the line you want to look toward.** The arrows follow
+   the mouse to show which way you'll look.
+
+The section is added next to the view, and picked. To move the cut, type
+where it goes in **Cut at** in the side column, in mm along the axis it looks
+along, or leave it empty to cut through the middle. **Letter** changes its
+letter, and its name with it. **Esc** lets go of a line you've drawn; press it
+again to stop. **Ctrl+Z** takes a section back in one step.
+
+A section has no hidden lines and no sizes of its own; sizes go on the other
+views. With `sketchbillet_cli`, add one with
+[`drawing.add_section`](../cli/commands.md#drawingadd_section). For the
+bracket above, that's a cut across the front view 30 mm from the left (through
+the hole), seen from the right:
 
 ```
 sketchbillet_cli run --open Bracket.sb --save Bracket.sb drawing.add_section from=Front side=right cut_at=30
 ```
-
-Leave `cut_at` out to cut through the middle. Move the cut later with
-[`drawing.set_view`](../cli/commands.md#drawingset_view) `cut_at=`. A
-section has no hidden lines and no sizes of its own; sizes go on the other
-views.
 
 Tips:
 
@@ -252,5 +262,5 @@ Tips:
 - A size you need isn't there, like how far apart two holes are? Give it a
   dimension in the hole's sketch, and it's on the drawing too; or
   [add a size of your own](#add-sizes-of-your-own).
-- **Coming soon:** drawing a section's cutting line with the mouse, sections of
-  assemblies, and drawings of assemblies with a parts list.
+- **Coming soon:** sections of assemblies, and drawings of assemblies with a
+  parts list.
