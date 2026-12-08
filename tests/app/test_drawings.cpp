@@ -29,6 +29,7 @@
 #include "AppUi.h"
 #include "Shell.h"
 #include "sb/kernel_occt/OcctKernel.h"
+#include "sb/model/AssemblyCommands.h"
 #include "sb/model/Commands.h"
 #include "sb/model/Document.h"
 #include "sb/plugin/PluginHost.h"
@@ -839,4 +840,40 @@ TEST_CASE("the Section tool adds a section from a line dragged across a view", "
     app.trigger("sb.drawings.add_size");
     CHECK(c->sizeTool());
     CHECK_FALSE(c->sectionTool());
+}
+
+TEST_CASE("a section of an assembly says which parts it cuts, in its side column", "[app][drawing]") {
+    App app;
+    // An assembly of a plate and a pin, made the active design.
+    auto assembly = std::make_unique<model::Document>(model::DocKind::Part, "Pinned");
+    REQUIRE(assembly->execute(std::make_unique<model::MakeAssemblyCommand>()).empty());
+    for (const auto& [name, size] : {std::pair<std::string, kernel::Vec3>{"Plate", {40, 20, 4}},
+                                     std::pair<std::string, kernel::Vec3>{"Pin", {4, 4, 30}}}) {
+        auto part = std::make_unique<model::Document>(model::DocKind::Part, name);
+        REQUIRE(part->execute(std::make_unique<model::AddFeatureCommand>(
+                                  std::make_unique<model::BoxFeature>("Box1", kernel::Vec3{}, size)))
+                    .empty());
+        REQUIRE(assembly->execute(std::make_unique<model::InsertPartCommand>(std::move(part), 1)).empty());
+    }
+    const DocId id = app.host.documents().add(std::move(assembly));
+    REQUIRE(app.host.documents().setActive(id));
+    settle();
+    app.trigger("sb.drawings.new_sheet_model");
+    run(app, "drawing.add_section", {{"from", std::string("Front")}, {"side", std::string("top")}});
+    app.canvas()->pickView(app.doc().drawings().sheets[0].views.back().id);
+    settle();
+    // A choice for each part: by its shape, always, never.
+    auto* pin = field<QComboBox>(app, "part_cut.Pin");
+    REQUIRE(pin);
+    CHECK(pin->currentData().toString() == "auto");
+    REQUIRE(field<QComboBox>(app, "part_cut.Plate"));
+    pin->setCurrentIndex(2);
+    emit pin->activated(2);
+    settle();
+    REQUIRE(app.doc().drawings().partCuts.size() == 1);
+    CHECK_FALSE(app.doc().drawings().partCuts[0].cut);
+    CHECK(app.doc().undoLabel() == "Never cut Pin in sections");
+    pin = field<QComboBox>(app, "part_cut.Pin");
+    REQUIRE(pin);
+    CHECK(pin->currentData().toString() == "never");
 }

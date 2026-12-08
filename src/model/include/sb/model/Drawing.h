@@ -247,6 +247,20 @@ struct Sheet {
     bool operator==(const Sheet& other) const;
 };
 
+/// Whether an assembly's sections cut one of its parts, set by the student.
+/// Without one, a long round part (a pin, an axle, a round screw: round about
+/// one axis, and at least as long along it as it's wide) isn't cut along that
+/// axis, as drawings usually show them, and every other part is.
+struct PartCut {
+    DocId part{};     ///< The part (Document::findPart()).
+    bool cut = true;  ///< True to always cut it, false never to.
+
+    /// Compares two settings.
+    /// @param other The other.
+    /// @return True if both fields are the same.
+    bool operator==(const PartCut& other) const = default;
+};
+
 /// A design's drawings: its sheets, and the projection they all use.
 struct Drawings {
     /// Third-angle or first-angle, chosen with the first sheet (from the
@@ -254,6 +268,14 @@ struct Drawings {
     /// comes out the same on any computer. None while there are no sheets.
     std::optional<Projection> projection;
     std::vector<Sheet> sheets;  ///< The sheets, in page-tab order.
+    /// For an assembly: the parts its sections always cut, or never do, where
+    /// the student said so (see PartCut). The others go by their shape.
+    std::vector<PartCut> partCuts;
+
+    /// Finds what the student said about cutting a part.
+    /// @param part The part.
+    /// @return Their setting, or nullptr if they haven't said.
+    const PartCut* findPartCut(const DocId& part) const;
 
     /// Finds a sheet by id.
     /// @param id The sheet.
@@ -271,7 +293,7 @@ struct Drawings {
 
     /// Compares two designs' drawings, for tests and undo.
     /// @param other The other drawings.
-    /// @return True if the projection and every sheet are the same.
+    /// @return True if the projection, every sheet and every part's cut are the same.
     bool operator==(const Drawings& other) const;
 };
 

@@ -666,6 +666,7 @@ sheets the next time it saves.
 | `views[].scale` | A base view's own scale, like `"2:1"`. Left out, the sheet's. |
 | `views[].at` | Where its middle is on the sheet, `[x, y]` in mm from the sheet's bottom left corner. Left out, it's placed by itself. |
 | `views[].hidden`, `smooth` | Whether it shows hidden lines (dashed) and smooth edges. |
+| `partCuts` | For an assembly: the parts its sections always cut, or never do, where the student said so. Each has `part` (the part's id, as in the assembly's `parts`) and `cut` (`true` always, `false` never). Left out when there are none: every part is cut by its shape (a long round part, like an axle, isn't cut along its middle). |
 | `views[].section` | For a section view (a view with `from`, not iso): where it's cut. `label` is its letter, one or two capitals, like `"A"`; no two sections on a sheet share one. `at` is where the cut is, in mm on the axis the view looks along: z for a view of the top or bottom, y for the front or back, x for the left or right. Left out: through the middle of the part. The part between the cut and the viewer is taken away each time the sheet is drawn. |
 | `sizes` | The sizes the student moved or removed (sizes are added by themselves each time the sheet is drawn, so only changes are saved). Left out when there are none. |
 | `sizes[].key` | Which size: `"<step id>/<number>"` (like a Box's `size_x`), `"<sketch id>/<dimension id>"`, `"overall/x"` (`y`, `z`), or `"picked/<id>"` for a size in `picked`. A key whose step is gone is kept, and does nothing. |
@@ -684,7 +685,8 @@ A design is `file.damaged` if `drawings.json` isn't a list of sheets, a sheet or
 view is missing its id, name, paper or side, a size has no key or an `out` or
 `bend` that isn't a number (or two), a scale or projection can't be read, two sheets (or two views on a sheet) share a name, or a view is made from
 a view that isn't before it on its sheet, or of a side that isn't next to it.
-It's damaged too if a section has no letter (or one that isn't one or two
+It's damaged too if `partCuts` isn't a list, or one has no part or no `cut`;
+if a section has no letter (or one that isn't one or two
 capitals, or is taken), an `at` that isn't a number, or is on a base view or an
 iso view; or if a picked size is missing its id, name, view, kind or edges,
 has an edge that can't be read, is on a view that isn't on its sheet, shares a

@@ -27,7 +27,7 @@ This page covers what the student gets, in the order it gets built:
 | 3. PDF and DXF | A drawing exported to print or send, and one view to a laser cutter | Done |
 | 4. In the app | Sheets as page tabs in the design's tab: placing and dragging views, printing | Done |
 | 5. Dimensions | Sizes added by themselves from the model's own numbers, more picked on the views, all following the model when it changes; center marks | Done |
-| 6. Section views | A view cut through the part, with the cut faces hatched | In progress |
+| 6. Section views | A view cut through the part, with the cut faces hatched | Done |
 | 7. Assembly drawings | Assembly and exploded views, a parts list table and balloons | Planned |
 | 8. Guides | The user's guide, a tutorial, and reference drawings | Planned |
 
@@ -504,7 +504,16 @@ Each step is one or a few pull requests, with tests and guides as it goes:
       `drawing.add_section`, so one undo. A section's side column has **Cut
       at** (empty for the middle) and **Letter**. The Size and Section tools
       aren't on at once.
-   3. Assemblies: parts hatched different ways; pins, axles and screws not cut.
+   3. Assemblies (done): each component's cut faces hatched its own way
+      (45°, 135°, then both 0.6 times as far apart, by the order components
+      first show up in the section; a component's bodies alike). A long round
+      part (`roundAxis()`: every cylinder and cone about one line, every plane
+      square to it, at least as long as it's wide, from its round edges) is
+      left whole when the cut runs along its axis, and hatched when cut across
+      it. `Drawings::partCuts` overrides that per part (always or never), set
+      with `drawing.set_part_cut` or a section's side column, and saved as
+      `partCuts`. Fixed on the way: an assembly view's center marks were
+      placed round the wrong middle, off their circles.
 7. **Assembly drawings:** the parts list table, balloons, exploded views,
    sheets for parts.
 8. **Guides:** the Drawings page, Tutorial 12, reference drawings.
