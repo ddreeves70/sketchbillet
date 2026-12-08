@@ -4404,7 +4404,7 @@ but short, so they're cut by their shape:
 
 <!-- cli-example -->
 ```console
-$ sketchbillet_cli run --open Car.sb --save Car.sb drawing.add_sheet projection=third
+$ sketchbillet_cli run --open Car.sb --save Car.sb drawing.add_sheet projection=third paper=a4 date=2026-12-08
 Car: assembly, 3 components, 2 parts
   Body 1       Body       grounded at 0, 0, 0 mm
   Wheel 1      Wheel      free     at 10, -6, 0 mm
