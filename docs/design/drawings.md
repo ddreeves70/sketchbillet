@@ -531,8 +531,14 @@ Each step is one or a few pull requests, with tests and guides as it goes:
       gets 22 mm more room on every side. `partsList` and `balloons` on the
       sheet turn them off (saved only when off). PDF and DXF draw both, on the
       SIZES layer in a DXF; `open --sheets` lists them.
-   2. In the app: dragging balloons and the table, and **Add Sheets for
-      Parts**.
+   2. Moving them (done): `drawing.move_balloon` (`balloonMoves`: where its
+      circle is from its view's middle, so it moves with the view) and
+      `drawing.move_parts_list` (`partsListAt`: its bottom left corner, kept on
+      the paper). The views keep clear of a moved table: they get the biggest
+      part of their area left below, above, left or right of it. Dragged in
+      the app; double-clicking one, or **Arrange Sizes**, puts it back.
+   3. **Add Sheets for Parts**: a sheet in the assembly for each of its
+      parts, with its sizes added by itself.
 8. **Guides:** the Drawings page, Tutorial 12, reference drawings.
 
 ## Tested by

@@ -2,6 +2,7 @@
 // view, the sheet tabs and +, dragging views, the Drawing toolbar's views and
 // exports, and File > Export as PDF or DXF.
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <QAction>
@@ -917,4 +918,46 @@ TEST_CASE("an assembly's sheet is painted with its balloons and parts list", "[a
     emit exploded->activated(1);
     settle();
     CHECK(app.doc().drawings().sheets[0].views[0].exploded == app.doc().explodedViews()[0].id);
+
+    // Dragging a balloon (on Front, pulled apart): it stays where it's dropped, from its view's middle.
+    run(app, "drawing.set_sheet", {{"balloons", true}});
+    auto* c = app.canvas();
+    const auto first = app.drawnView("Front").balloons.at(0);
+    const QPointF from = c->toScreen(first.at);
+    REQUIRE(c->balloonAt(from));
+    app.drag(from, {-40, 30});
+    const auto& moves = app.doc().drawings().sheets[0].balloonMoves;
+    REQUIRE(moves.size() == 1);
+    const auto to = c->toSheet(from + QPointF(-40, 30));
+    const auto front = app.drawnView("Front");
+    CHECK(moves[0].at.x == Catch::Approx(to.x - front.at.x).margin(1e-6));
+    CHECK(moves[0].at.y == Catch::Approx(to.y - front.at.y).margin(1e-6));
+    CHECK(front.balloons.at(0).moved);
+    // Double-clicking it puts it back.
+    const auto sendDouble = [&](QPointF at) {
+        QMouseEvent e(QEvent::MouseButtonDblClick, at, c->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton,
+                      Qt::NoModifier);
+        QApplication::sendEvent(c, &e);
+        settle();
+    };
+    sendDouble(c->toScreen(front.balloons.at(0).at));
+    CHECK(app.doc().drawings().sheets[0].balloonMoves.empty());
+
+    // Dragging the parts list table.
+    run(app, "drawing.set_sheet", {{"parts_list", true}});
+    const auto* drawn = c->drawn();
+    REQUIRE(drawn);
+    REQUIRE(drawn->partsList);
+    const auto box = drawn->partsList->box;
+    const QPointF in = c->toScreen({(box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2});
+    REQUIRE(c->onPartsList(in));
+    app.drag(in, {-200, -100});
+    const auto& at = app.doc().drawings().sheets[0].partsListAt;
+    REQUIRE(at);
+    const auto shift = c->toSheet(in + QPointF(-200, -100));
+    const auto start = c->toSheet(in);
+    CHECK(at->x == Catch::Approx(box.min.x + shift.x - start.x).margin(1e-6));
+    CHECK(c->drawn()->partsList->moved);
+    sendDouble(c->toScreen({c->drawn()->partsList->box.min.x + 5, c->drawn()->partsList->box.min.y + 3}));
+    CHECK_FALSE(app.doc().drawings().sheets[0].partsListAt);
 }

@@ -433,25 +433,25 @@ void registerDrawings(plugin::PluginContext& ctx) {
                             return v.side != model::ViewSide::Iso;
                         });
              }});
-    ctx.addAction({.id = "sb.drawings.arrange_sizes",
-                   .text = "Arrange Sizes",
-                   .menu = "Drawing/Sizes",
-                   .toolbar = true,
-                   .toolbarMode = kDrawingMode,
-                   .icon = std::string(icons::drawings::arrange_sizes_svg),
-                   .tip = "Lay the sheet's sizes out again by themselves: the ones you moved go back.",
-                   .run =
-                       [&ctx] {
-                           if (const auto* s = shownSheet(ctx))
-                               run(ctx, "drawing.arrange_sizes", {{"sheet", s->name}});
-                       },
-                   .enabled =
-                       [&ctx] {
-                           const auto* s = shownSheet(ctx);
-                           return s &&
-                                  std::any_of(s->sizes.begin(), s->sizes.end(),
-                                              [](const model::SizeChange& c) { return c.out || c.bend; });
-                       }});
+    ctx.addAction(
+        {.id = "sb.drawings.arrange_sizes",
+         .text = "Arrange Sizes",
+         .menu = "Drawing/Sizes",
+         .toolbar = true,
+         .toolbarMode = kDrawingMode,
+         .icon = std::string(icons::drawings::arrange_sizes_svg),
+         .tip = "Lay the sheet's sizes out again by themselves: the ones you moved go back, and so do "
+                "an assembly's balloons and parts list.",
+         .run =
+             [&ctx] {
+                 if (const auto* s = shownSheet(ctx)) run(ctx, "drawing.arrange_sizes", {{"sheet", s->name}});
+             },
+         .enabled =
+             [&ctx] {
+                 const auto* s = shownSheet(ctx);
+                 return s && std::any_of(s->sizes.begin(), s->sizes.end(),
+                                         [](const model::SizeChange& c) { return c.out || c.bend; });
+             }});
 
     ctx.addAction({.id = "sb.drawings.export_pdf",
                    .text = "Export PDF...",

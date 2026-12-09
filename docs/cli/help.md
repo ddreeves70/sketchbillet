@@ -36,6 +36,8 @@ Commands for sketchbillet_cli run:
   drawing.arrange_sizes    Arrange sizes
   drawing.delete_sheet     Delete drawing sheet
   drawing.delete_view      Delete drawing view
+  drawing.move_balloon     Move balloon on drawing
+  drawing.move_parts_list  Move parts list on drawing
   drawing.move_size        Move size on drawing
   drawing.move_view        Move drawing view
   drawing.remove_size      Remove size from drawing

@@ -53,6 +53,10 @@ bool SizeChange::operator==(const SizeChange& o) const {
     return key == o.key && removed == o.removed && out == o.out && sameAt(bend, o.bend);
 }
 
+bool BalloonMove::operator==(const BalloonMove& o) const {
+    return part == o.part && sameAt(at, o.at);
+}
+
 bool DrawingView::operator==(const DrawingView& o) const {
     return id == o.id && name == o.name && side == o.side && from == o.from && scale == o.scale &&
            sameAt(at, o.at) && hidden == o.hidden && smooth == o.smooth && section == o.section &&
@@ -75,7 +79,7 @@ bool Sheet::operator==(const Sheet& o) const {
     return id == o.id && name == o.name && paper == o.paper && portrait == o.portrait && scale == o.scale &&
            title == o.title && views == o.views && sizes == o.sizes && names == o.names &&
            centerMarks == o.centerMarks && picked == o.picked && partsList == o.partsList &&
-           balloons == o.balloons;
+           balloons == o.balloons && balloonMoves == o.balloonMoves && sameAt(partsListAt, o.partsListAt);
 }
 
 const SizeChange* Sheet::findSize(std::string_view key) const {

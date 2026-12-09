@@ -306,6 +306,84 @@ void addDrawingCommands(CommandRegistry& r) {
             return change(std::move(d), label);
         });
 
+    // An assembly's sheet a command about its balloons or parts list is on, or what's wrong.
+    const auto assemblySheet = [](const Document& doc, const Args& a, std::string_view what,
+                                  std::size_t& i) -> std::unique_ptr<Command> {
+        if (doc.kind() != DocKind::Assembly)
+            return problem("drawing.assembly", "Only an assembly's sheet has " + std::string(what) +
+                                                   ". Open the assembly the part is in.");
+        auto [k, bad] = sheetOf(doc, a);
+        if (bad) return std::move(bad);
+        i = k;
+        return nullptr;
+    };
+
+    r.add(
+        {"drawing.move_balloon",
+         "Move balloon on drawing",
+         "Moves the balloon of one of an assembly's parts on a drawing sheet: its circle goes where you say, "
+         "and its line still points at the part. Leave at out to put it back where it goes by itself.",
+         {sheetArg,
+          {"part", ArgType::Text, "Whose balloon, by the part's name, like Wheel.", true, {}},
+          {"at",
+           ArgType::Vec2,
+           "Where its circle's middle goes, in mm on the paper from the middle of the view it's on, like "
+           "-40,25. It moves with the view.",
+           false,
+           {}}}},
+        [assemblySheet](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
+            std::size_t i = 0;
+            if (auto bad = assemblySheet(doc, a, "balloons", i)) return bad;
+            const auto name = argText(a, "part");
+            const auto* part = doc.findPart(name);
+            if (!part) {
+                std::string names;
+                for (const auto* p : doc.parts()) names += (names.empty() ? "" : ", ") + p->name();
+                return problem("drawing.balloon", doc.name() + " has no part called " + name +
+                                                      ". Its parts are: " + names + ".");
+            }
+            Drawings d = doc.drawings();
+            auto& moves = d.sheets[i].balloonMoves;
+            const auto id = part->id();
+            auto it =
+                std::find_if(moves.begin(), moves.end(), [&](const BalloonMove& m) { return m.part == id; });
+            if (!a.count("at")) {
+                if (it != moves.end()) moves.erase(it);
+                return change(std::move(d), "Put back " + name + "'s balloon");
+            }
+            const auto at = point(argVec2(a, "at"));
+            if (it == moves.end())
+                moves.push_back({id, at});
+            else
+                it->at = at;
+            return change(std::move(d), "Move " + name + "'s balloon");
+        });
+
+    r.add(
+        {"drawing.move_parts_list",
+         "Move parts list on drawing",
+         "Moves an assembly sheet's parts list table: its bottom left corner goes where you say, and the "
+         "views keep clear of it. Leave at out to put it back on the title block.",
+         {sheetArg,
+          {"at",
+           ArgType::Vec2,
+           "Where its bottom left corner goes, in mm from the paper's bottom left corner, like 10,170. It's "
+           "kept on the paper.",
+           false,
+           {}}}},
+        [assemblySheet](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
+            std::size_t i = 0;
+            if (auto bad = assemblySheet(doc, a, "a parts list", i)) return bad;
+            Drawings d = doc.drawings();
+            auto& sheet = d.sheets[i];
+            if (!a.count("at")) {
+                sheet.partsListAt.reset();
+                return change(std::move(d), "Put the parts list back on " + sheet.name);
+            }
+            sheet.partsListAt = point(argVec2(a, "at"));
+            return change(std::move(d), "Move the parts list on " + sheet.name);
+        });
+
     r.add(
         {"drawing.set_title",
          "Change title block",
@@ -857,8 +935,8 @@ void addDrawingCommands(CommandRegistry& r) {
     r.add(
         {"drawing.arrange_sizes",
          "Arrange sizes",
-         "Lays a sheet's sizes out again by themselves: the ones you moved go back where they go. With "
-         "removed=true, the ones you removed come back too.",
+         "Lays a sheet's sizes out again by themselves: the ones you moved go back where they go, and so "
+         "do an assembly's balloons and parts list. With removed=true, the sizes you removed come back too.",
          {sheetArg, {"removed", ArgType::Bool, "True to bring back the sizes you removed too.", false, {}}}},
         [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
             auto [i, bad] = sheetOf(doc, a);
@@ -872,6 +950,8 @@ void addDrawingCommands(CommandRegistry& r) {
                 if (all) c.removed = false;
             }
             std::erase_if(sheet.sizes, [](const SizeChange& c) { return !c.removed; });
+            sheet.balloonMoves.clear();
+            sheet.partsListAt.reset();
             const std::string label = "Arrange the sizes on " + sheet.name;
             return change(std::move(d), label);
         });

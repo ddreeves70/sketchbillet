@@ -291,11 +291,17 @@ To change them:
   round the first view that's pulled apart, else the iso view, else the first
   view.
 - Pick the sheet and untick **Parts list** or **Balloons** to leave them out.
+- **Drag a balloon** to move its circle; its line still points at the part.
+  It moves with its view. **Drag the parts list** anywhere on the paper; the
+  views keep clear of it. **Double-click** either to put it back, or click
+  **Arrange Sizes** to put everything back.
 
 With `sketchbillet_cli`, use
 [`drawing.set_view`](../cli/commands.md#drawingset_view) with `exploded`, and
 [`drawing.set_sheet`](../cli/commands.md#drawingset_sheet) with `parts_list`
-and `balloons`:
+and `balloons`. [`drawing.move_balloon`](../cli/commands.md#drawingmove_balloon)
+and [`drawing.move_parts_list`](../cli/commands.md#drawingmove_parts_list) move
+them:
 
 ```
 sketchbillet_cli run --open Car.sb --save Car.sb drawing.set_view view=Iso exploded=Apart
