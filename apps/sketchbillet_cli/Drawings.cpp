@@ -123,6 +123,8 @@ void printSheets(const model::Document& doc, const model::RebuildReport& report,
             if (const auto* base = v.from.isNil() ? nullptr : s.findView(v.from))
                 how += ", from " + base->name;
             if (v.scale) how += ", scale " + model::scaleText(*v.scale);
+            if (v.exploded)
+                if (const auto* e = doc.findExplodedView(*v.exploded)) how += ", exploded (" + e->name + ")";
             if (v.section) {
                 // On the axis it looks along: z from the top or bottom, y from the front or back, x from the
                 // sides.
@@ -162,6 +164,17 @@ void printSheets(const model::Document& doc, const model::RebuildReport& report,
                 std::printf("      size %-16s %s%s\n", (size.name + ":").c_str(), text.c_str(),
                             notes.c_str());
             }
+            for (const auto& b : w.balloons)
+                if (const auto* part = doc.findPart(b.part))
+                    std::printf("      balloon %d: %s (%s)\n", b.item, part->name().c_str(),
+                                b.component.c_str());
+        }
+        if (drawn.partsList) {
+            std::string rows;
+            for (const auto& r : drawn.partsList->rows)
+                rows += (rows.empty() ? "" : ", ") + std::to_string(r.item) + " " + r.name + " x" +
+                        std::to_string(r.count);
+            std::printf("    parts list: %s\n", rows.c_str());
         }
         std::string removed;
         for (const auto& c : s.sizes)

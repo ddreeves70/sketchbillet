@@ -55,7 +55,8 @@ bool SizeChange::operator==(const SizeChange& o) const {
 
 bool DrawingView::operator==(const DrawingView& o) const {
     return id == o.id && name == o.name && side == o.side && from == o.from && scale == o.scale &&
-           sameAt(at, o.at) && hidden == o.hidden && smooth == o.smooth && section == o.section;
+           sameAt(at, o.at) && hidden == o.hidden && smooth == o.smooth && section == o.section &&
+           exploded == o.exploded;
 }
 
 const DrawingView* Sheet::findView(const DrawingViewId& view) const {
@@ -73,7 +74,8 @@ const DrawingView* Sheet::findView(std::string_view viewName) const {
 bool Sheet::operator==(const Sheet& o) const {
     return id == o.id && name == o.name && paper == o.paper && portrait == o.portrait && scale == o.scale &&
            title == o.title && views == o.views && sizes == o.sizes && names == o.names &&
-           centerMarks == o.centerMarks && picked == o.picked;
+           centerMarks == o.centerMarks && picked == o.picked && partsList == o.partsList &&
+           balloons == o.balloons;
 }
 
 const SizeChange* Sheet::findSize(std::string_view key) const {
@@ -399,6 +401,16 @@ Sheet newSheet(const Document& doc, Projection projection, PaperSize paper, std:
         v.side = side;
         v.from = front.id;
         sheet.views.push_back(v);
+    }
+    // An assembly's: an iso view too, for its balloons, pulled apart if it can be.
+    if (doc.kind() == DocKind::Assembly) {
+        DrawingView iso;
+        iso.id = DrawingViewId::generate();
+        iso.name = sideTitle(ViewSide::Iso);
+        iso.side = ViewSide::Iso;
+        iso.hidden = false;
+        if (!doc.explodedViews().empty()) iso.exploded = doc.explodedViews().front().id;
+        sheet.views.push_back(iso);
     }
     return sheet;
 }

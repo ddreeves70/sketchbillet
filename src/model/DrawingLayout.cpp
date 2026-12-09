@@ -8,6 +8,7 @@
 
 #include "DrawingSizes.h"
 #include "sb/kernel/Placement.h"
+#include "sb/model/Assembly.h"
 #include "sb/model/Document.h"
 
 namespace sb::model {
@@ -29,6 +30,7 @@ struct Unplaced {
     kernel::Point2 at{};                 // where its middle goes on the sheet, once placed
     sizes::SizedView sized;              // for its sizes
     std::vector<sizes::Assigned> sizes;  // its sizes, before they're laid out
+    double extra = 0;                    // room all round it for balloons (mm on the paper)
     // For a section view: where it's cut (on the axis it looks along), and the
     // edges of the faces the cut made, on its paper at 1:1, for each shape, to hatch.
     std::optional<double> cutAt;
@@ -323,14 +325,20 @@ void section(Unplaced& u, const DrawingView& v, const Sheet& sheet,
 void shapesOf(const Document& doc, const RebuildReport& report, kernel::IKernel& kernel,
               std::vector<kernel::ShapeHandle>& shapes, std::vector<std::string>& names,
               std::vector<FeatureId>* bodies = nullptr, std::vector<int>* groups = nullptr,
-              std::vector<DocId>* parts = nullptr) {
+              std::vector<DocId>* parts = nullptr, const ExplodedView* explode = nullptr) {
     if (doc.kind() == DocKind::Assembly) {
         int group = 0;
         for (const auto& c : doc.components()) {
             const auto* built = report.part(c.part);
             if (!built) continue;
             const auto* where = report.placementOf(c.id);
-            const auto motion = kernel::toMotion(where ? *where : c.placement);
+            auto at = where ? *where : c.placement;
+            // Pulled apart along an exploded view's steps.
+            if (explode) {
+                const auto by = explodePath(*explode, c.id).back();
+                at.origin = {at.origin.x + by.x, at.origin.y + by.y, at.origin.z + by.z};
+            }
+            const auto motion = kernel::toMotion(at);
             for (const auto& body : built->bodies()) {
                 const auto* r = built->result(body);
                 if (!r || !r->shape.valid()) continue;
@@ -421,7 +429,8 @@ Group arrange(std::vector<Unplaced>& views, std::size_t base, const DrawingScale
         g.members.push_back(i);
         const auto& u = views[i];
         const double s = (u.ownScale ? u.scale : sheetScale).factor();
-        const auto m = sizes::layout(u.sizes, u.sized, s, marks).margin;
+        auto m = sizes::layout(u.sizes, u.sized, s, marks).margin;
+        for (auto& side : m) side = std::max(side, u.extra);
         const int c = static_cast<int>(u.cell.x), r = static_cast<int>(u.cell.y);
         auto& col = columns[c];
         col.half = std::max(col.half, s * (u.hi.x - u.lo.x) / 2);
@@ -633,6 +642,138 @@ std::optional<std::string> sizeKey(const Document& doc, std::string_view name, s
     return std::nullopt;
 }
 
+// How far past a view's lines its balloons go (mm on the paper), and their radius.
+constexpr double kBalloonOut = 12, kBalloonRadius = 5;
+
+// A point on the box `half` round `mid`, and back: s goes once round it,
+// counterclockwise from its right side's middle.
+double aroundBox(const kernel::Point2& p, const kernel::Point2& mid, const kernel::Point2& half) {
+    const double w = 2 * half.x, h = 2 * half.y;
+    const double x = p.x - mid.x, y = p.y - mid.y;
+    if (std::abs(x - half.x) < 1e-9 && y >= 0) return y;
+    if (std::abs(y - half.y) < 1e-9) return half.y + (half.x - x);
+    if (std::abs(x + half.x) < 1e-9) return half.y + w + (half.y - y);
+    if (std::abs(y + half.y) < 1e-9) return half.y + w + h + (x + half.x);
+    return 2 * (w + h) - (half.y - (y + half.y));  // the right side, below its middle
+}
+kernel::Point2 onBox(double t, const kernel::Point2& mid, const kernel::Point2& half) {
+    const double w = 2 * half.x, h = 2 * half.y, all = 2 * (w + h);
+    t = std::fmod(std::fmod(t, all) + all, all);
+    if (t < half.y) return {mid.x + half.x, mid.y + t};
+    t -= half.y;
+    if (t < w) return {mid.x + half.x - t, mid.y + half.y};
+    t -= w;
+    if (t < h) return {mid.x - half.x, mid.y + half.y - t};
+    t -= h;
+    if (t < w) return {mid.x - half.x + t, mid.y - half.y};
+    t -= w;
+    return {mid.x + half.x, mid.y - half.y + t};
+}
+
+// An assembly view's balloons: for each part, a leader to the middle of the
+// longest line of the first of its components the view shows, and a circle
+// with its item number, round the view kBalloonOut past its lines, in the
+// order the leaders go round, at least a balloon and 2 mm apart.
+std::vector<DrawnBalloon> balloonsOn(const DrawnView& d, const Document& doc,
+                                     const std::vector<PartsListRow>& rows,
+                                     const std::vector<std::string>& shapeNames) {
+    std::vector<DrawnBalloon> out;
+    for (const auto& row : rows) {
+        for (const auto& c : doc.components()) {
+            if (c.part != row.part) continue;
+            double best = 0;
+            std::optional<kernel::Point2> on;
+            for (const auto& l : d.visible) {
+                const auto shape = static_cast<std::size_t>(l.shape);
+                if (shape >= shapeNames.size() || shapeNames[shape] != c.name) continue;
+                for (const auto& [a, b] : chords(l.curve))
+                    if (const double len = std::hypot(b.x - a.x, b.y - a.y); len > best) {
+                        best = len;
+                        on = kernel::Point2{(a.x + b.x) / 2, (a.y + b.y) / 2};
+                    }
+            }
+            if (!on) continue;  // not on this view: the next component of the part
+            DrawnBalloon b;
+            b.item = row.item;
+            b.part = row.part;
+            b.component = c.name;
+            b.on = *on;
+            b.radius = kBalloonRadius;
+            out.push_back(std::move(b));
+            break;
+        }
+    }
+    if (out.empty()) return out;
+    // Round the view, where a line from its middle through each leader's end meets the ring.
+    const kernel::Point2 mid = d.at;
+    const kernel::Point2 half{d.size.x / 2 + kBalloonOut, d.size.y / 2 + kBalloonOut};
+    std::vector<std::pair<double, std::size_t>> along;
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        double dx = out[i].on.x - mid.x, dy = out[i].on.y - mid.y;
+        if (std::hypot(dx, dy) < 1e-9) dx = 1;
+        const double t = std::min(std::abs(dx) > 1e-12 ? half.x / std::abs(dx) : 1e300,
+                                  std::abs(dy) > 1e-12 ? half.y / std::abs(dy) : 1e300);
+        along.push_back({aroundBox({mid.x + t * dx, mid.y + t * dy}, mid, half), i});
+    }
+    std::sort(along.begin(), along.end());
+    const double gap = 2 * kBalloonRadius + 2;
+    for (std::size_t k = 1; k < along.size(); ++k)
+        along[k].first = std::max(along[k].first, along[k - 1].first + gap);
+    for (const auto& [t, i] : along) {
+        auto& b = out[i];
+        b.at = onBox(t, mid, half);
+        const double dx = b.at.x - b.on.x, dy = b.at.y - b.on.y, len = std::hypot(dx, dy);
+        b.lines.push_back({kernel::Circle2{b.at, b.radius}, Pen::Size});
+        if (len > b.radius)
+            b.lines.push_back(
+                {kernel::Line2{b.on, {b.at.x - dx / len * b.radius, b.at.y - dy / len * b.radius}},
+                 Pen::Size});
+        b.text = {{b.at.x, b.at.y - 1.75}, 3.5, std::to_string(b.item), TextAlign::Center};
+    }
+    return out;
+}
+
+// The parts list table's lines and texts: a heading row at the bottom, the
+// items going up from it, in columns Item, Part, Count, Material, Mass each.
+void partsTable(DrawnSheet& s, const DrawnPartsList& t) {
+    const double widths[] = {12, 50, 14, 36, 28};  // 140 mm, as wide as the title block
+    const auto& b = t.box;
+    rectangle(s.frame, b, Pen::Thin);
+    double x = b.min.x;
+    for (int c = 0; c < 4; ++c) {
+        x += widths[c];
+        s.frame.push_back({kernel::Line2{{x, b.min.y}, {x, b.max.y}}, Pen::Thin});
+    }
+    for (std::size_t r = 1; r <= t.rows.size(); ++r) {
+        const double y = b.min.y + kPartsListRow * static_cast<double>(r);
+        s.frame.push_back({kernel::Line2{{b.min.x, y}, {b.max.x, y}}, Pen::Thin});
+    }
+    const auto row = [&](std::size_t r, const std::vector<std::string>& cells) {
+        const double y = b.min.y + kPartsListRow * static_cast<double>(r) + (kPartsListRow - 2.5) / 2;
+        double left = b.min.x;
+        for (std::size_t c = 0; c < cells.size(); ++c) {
+            // Numbers in the middle (or at the right, for the mass), words at the left.
+            const bool middle = c == 0 || c == 2, right = c == 4;
+            const double at = middle ? left + widths[c] / 2 : right ? left + widths[c] - 2 : left + 2;
+            s.texts.push_back({{at, y},
+                               2.5,
+                               cells[c],
+                               middle  ? TextAlign::Center
+                               : right ? TextAlign::Right
+                                       : TextAlign::Left});
+            left += widths[c];
+        }
+    };
+    row(0, {"Item", "Part", "Count", "Material", "Mass each"});
+    for (std::size_t r = 0; r < t.rows.size(); ++r) {
+        const auto& p = t.rows[r];
+        char mass[32];
+        std::snprintf(mass, sizeof mass, "%.2f g", p.gramsEach);
+        row(r + 1, {std::to_string(p.item), p.name, std::to_string(p.count),
+                    p.material.empty() ? "-" : p.material, p.built ? std::string(mass) : std::string("-")});
+    }
+}
+
 DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::IKernel& kernel,
                      const Sheet& sheet) {
     DrawnSheet out;
@@ -654,6 +795,21 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
     std::vector<int> shapeGroups;  // each shape's component (a part's body: its own)
     std::vector<DocId> parts;
     shapesOf(doc, report, kernel, shapes, out.shapes, &bodies, &shapeGroups, &parts);
+    // An assembly's parts list table, above its title block: the views go above
+    // it, and the ones at the left beside it too, if that lets them be bigger.
+    std::optional<double> corner;  // the table's left side, in mm
+    std::vector<PartsListRow> rows;
+    if (doc.kind() == DocKind::Assembly) rows = partsList(doc, report, kernel);
+    if (sheet.partsList && !rows.empty()) {
+        DrawnPartsList table;
+        table.box = {{out.titleBlock.min.x, out.titleBlock.max.y},
+                     {out.titleBlock.max.x,
+                      out.titleBlock.max.y + kPartsListRow * static_cast<double>(rows.size() + 1)}};
+        table.rows = rows;
+        out.area.min.y = table.box.max.y;
+        if (table.box.min.x > out.border.min.x) corner = table.box.min.x;
+        out.partsList = std::move(table);
+    }
     // For sections: the line each shape is left whole along. In an assembly, a
     // long round part (a pin, an axle, a round screw), unless the student said
     // to cut it; or any part they said never to cut.
@@ -709,8 +865,17 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
         kernel::ProjectOptions options;
         options.hidden = v.hidden;
         options.smooth = v.smooth;
+        // An assembly's exploded view: its components moved along its steps.
+        const auto* explode =
+            v.exploded && doc.kind() == DocKind::Assembly ? doc.findExplodedView(*v.exploded) : nullptr;
+        std::vector<kernel::ShapeHandle> moved;
+        if (explode) {
+            std::vector<std::string> names;
+            shapesOf(doc, report, kernel, moved, names, nullptr, nullptr, nullptr, explode);
+        }
+        const auto& viewShapes = explode ? moved : shapes;
         if (v.section && !v.from.isNil()) {
-            section(u, v, sheet, shapes, whole, kernel, options, out.issues);
+            section(u, v, sheet, viewShapes, whole, kernel, options, out.issues);
             if (!u.lines.ok()) {
                 out.issues.push_back(
                     {"drawing.view_failed",
@@ -724,7 +889,7 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
             box(u);
             continue;
         }
-        u.lines = kernel.project(shapes, viewDirection(v.side), options);
+        u.lines = kernel.project(viewShapes, viewDirection(v.side), options);
         if (!u.lines.ok()) {
             out.issues.push_back(
                 {"drawing.view_failed",
@@ -736,6 +901,18 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
             continue;
         }
         box(u);
+    }
+
+    // An assembly's balloons go on one view: its first exploded view, or else
+    // its first Iso view, or else its first view; with room round it for them.
+    std::optional<std::size_t> balloonView;
+    if (sheet.balloons && !rows.empty() && !views.empty()) {
+        for (std::size_t i = 0; i < views.size() && !balloonView; ++i)
+            if (sheet.views[i].exploded) balloonView = i;
+        for (std::size_t i = 0; i < views.size() && !balloonView; ++i)
+            if (sheet.views[i].side == ViewSide::Iso) balloonView = i;
+        if (!balloonView) balloonView = 0;
+        views[*balloonView].extra = kBalloonOut + 2 * kBalloonRadius;
     }
 
     // A part's sizes, each on one of its views (not an assembly's).
@@ -814,18 +991,41 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
     std::vector<std::size_t> loose;
     for (std::size_t i = 0; i < views.size(); ++i)
         if (views[i].base == i && !sheet.views[i].at) loose.push_back(i);
-    const auto fits = [&](const DrawingScale& s) {
+    // Where the groups go, side by side in a row: the first `left` of them
+    // beside the parts list, using the sheet's full height; the others above it.
+    struct Row {
+        std::vector<Group> groups;
+        std::size_t left = 0;
+    };
+    const auto rowAt = [&](const DrawingScale& s) -> std::optional<Row> {
+        Row r;
         double width = 0, height = 0;
         for (std::size_t n = 0; n < loose.size(); ++n) {
-            const auto g = arrange(views, loose[n], s, sheet.centerMarks);
-            width += g.columns.hi - g.columns.lo;
-            height = std::max(height, g.rows.hi - g.rows.lo);
+            r.groups.push_back(arrange(views, loose[n], s, sheet.centerMarks));
+            width += r.groups.back().columns.hi - r.groups.back().columns.lo;
+            height = std::max(height, r.groups.back().rows.hi - r.groups.back().rows.lo);
         }
         // Each group has half of kViewGap (or its sizes) round it: half of
         // kViewGap more from the border makes kViewGap.
         const auto space = out.area.size();
-        return width <= space.x - kViewGap + 1e-9 && height <= space.y - kViewGap + 1e-9;
+        if (width > space.x - kViewGap + 1e-9) return std::nullopt;
+        if (height <= space.y - kViewGap + 1e-9) return r;
+        if (!corner) return std::nullopt;
+        // Too tall above the parts list: the tall ones at the left, beside it.
+        const double fullHeight = out.border.max.y - out.border.min.y - kViewGap;
+        double leftWidth = 0;
+        for (; r.left < r.groups.size(); ++r.left) {
+            const auto& g = r.groups[r.left];
+            const double w = g.columns.hi - g.columns.lo, h = g.rows.hi - g.rows.lo;
+            if (h > fullHeight + 1e-9 || leftWidth + w > *corner - out.area.min.x - kViewGap / 2 + 1e-9)
+                break;
+            leftWidth += w;
+        }
+        for (std::size_t n = r.left; n < r.groups.size(); ++n)
+            if (r.groups[n].rows.hi - r.groups[n].rows.lo > space.y - kViewGap + 1e-9) return std::nullopt;
+        return r;
     };
+    const auto fits = [&](const DrawingScale& s) { return rowAt(s).has_value(); };
     if (sheet.scale) {
         out.scale = *sheet.scale;
     } else {
@@ -848,20 +1048,42 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
     for (auto& u : views)
         if (!u.ownScale) u.scale = out.scale;
 
-    // Groups placed by themselves: side by side, the row in the middle of the area.
+    // Groups placed by themselves: side by side, the row in the middle of the
+    // area; or the ones beside the parts list in the middle of the space there,
+    // and the others in the middle of the space above it, to their right.
     {
-        std::vector<Group> groups;
-        double width = 0;
-        for (std::size_t n = 0; n < loose.size(); ++n) {
-            groups.push_back(arrange(views, loose[n], out.scale, sheet.centerMarks));
-            width += groups.back().columns.hi - groups.back().columns.lo;
+        auto row = rowAt(out.scale);
+        if (!row) {  // too big at the sheet's scale: in a row anyway
+            row = Row{};
+            for (auto n : loose) row->groups.push_back(arrange(views, n, out.scale, sheet.centerMarks));
         }
-        const double midY = (out.area.min.y + out.area.max.y) / 2;
-        double x = (out.area.min.x + out.area.max.x) / 2 - width / 2;
-        for (const auto& g : groups) {
-            const double dx = x - g.columns.lo, dy = midY - (g.rows.lo + g.rows.hi) / 2;
-            for (auto i : g.members) views[i].at = {views[i].at.x + dx, views[i].at.y + dy};
-            x += g.columns.hi - g.columns.lo;
+        const auto widthOf = [&](std::size_t from, std::size_t to) {
+            double w = 0;
+            for (std::size_t n = from; n < to; ++n)
+                w += row->groups[n].columns.hi - row->groups[n].columns.lo;
+            return w;
+        };
+        const auto place = [&](std::size_t from, std::size_t to, double lo, double hi, double midY) {
+            double x = (lo + hi) / 2 - widthOf(from, to) / 2;
+            for (std::size_t n = from; n < to; ++n) {
+                const auto& g = row->groups[n];
+                const double dx = x - g.columns.lo, dy = midY - (g.rows.lo + g.rows.hi) / 2;
+                for (auto i : g.members) views[i].at = {views[i].at.x + dx, views[i].at.y + dy};
+                x += g.columns.hi - g.columns.lo;
+            }
+        };
+        if (row->left == 0) {
+            place(0, row->groups.size(), out.area.min.x, out.area.max.x,
+                  (out.area.min.y + out.area.max.y) / 2);
+        } else {
+            const double split = out.area.min.x + kViewGap / 2 +
+                                 std::max(widthOf(0, row->left), *corner - out.area.min.x - kViewGap / 2 -
+                                                                     widthOf(row->left, row->groups.size()));
+            place(0, row->left, out.area.min.x + kViewGap / 2, split,
+                  (out.border.min.y + out.border.max.y) / 2);
+            place(row->left, row->groups.size(), split, out.area.max.x - kViewGap / 2,
+                  (out.area.min.y + out.area.max.y) / 2);
+            out.area.min.y = out.border.min.y;  // the views go down beside the table
         }
     }
     // Groups whose base view the student put somewhere: around it.
@@ -928,6 +1150,7 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
         }
         d.sizes = std::move(laid.sizes);
         d.centerLines = std::move(laid.centerLines);
+        if (balloonView && *balloonView == i) d.balloons = balloonsOn(d, doc, rows, out.shapes);
         // A section's hatching, on each shape's cut faces: closer on a small view.
         // Each part (an assembly's component) its own way: 45 degrees, then
         // 135, then 45 and 135 closer together, in turn, so parts that touch
@@ -1016,6 +1239,7 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
         if (sheets[i].id == sheet.id) out.number = static_cast<int>(i) + 1;
     rectangle(out.frame, out.border, Pen::Border);
     titleBlock(out);
+    if (out.partsList) partsTable(out, *out.partsList);
     bool anySizes = false;
     for (std::size_t i = 0; i < out.views.size(); ++i) {
         const auto& v = out.views[i];

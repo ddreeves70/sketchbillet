@@ -129,6 +129,13 @@ void pdfCurve(std::string& s, const kernel::Curve2& curve) {
     }
 }
 
+// A filled dot, like a balloon's leader's end.
+void pdfDot(std::string& s, const kernel::Point2& at, double radius) {
+    std::string path;
+    pdfCurve(path, kernel::Circle2{at, radius});
+    s += path.substr(0, path.size() - 4) + "h f\n";  // filled, not stroked
+}
+
 void pdfPen(std::string& s, model::Pen pen) {
     const char* dashes = pen == model::Pen::Hidden   ? "[3 1.5] 0 d\n"
                          : pen == model::Pen::Center ? "[8 1.5 1.5 1.5] 0 d\n"
@@ -185,6 +192,13 @@ std::string pageContent(const model::DrawnSheet& sheet) {
         for (const auto& a : v.cutArrows)
             s += pt(a.tip) + " m " + pt(a.left) + " l " + pt(a.right) + " l h f\n";
     pdfPen(s, model::Pen::Size);
+    // An assembly's balloons: a circle with its item number, and a leader ending in a dot.
+    for (const auto& v : sheet.views)
+        for (const auto& b : v.balloons) {
+            for (const auto& l : b.lines) pdfCurve(s, l.curve);
+            pdfDot(s, b.on, 0.75);
+            pdfText(s, b.text);
+        }
     for (const auto& v : sheet.views)
         for (const auto& size : v.sizes) {
             if (size.gone) s += "1 0 0 RG 1 0 0 rg\n";  // red: what it measured is gone
@@ -446,6 +460,12 @@ std::string dxfBytes(const model::DrawnSheet& sheet) {
         for (const auto& l : v.cutLines)
             dxf.curve(l.curve, l.pen == model::Pen::Center ? "CENTER" : "SECTION");
         for (const auto& a : v.cutArrows) dxf.arrow(a, "SECTION");
+        // Balloons, on SIZES: a circle, a leader, a small circle for its dot, and the item number.
+        for (const auto& b : v.balloons) {
+            for (const auto& l : b.lines) dxf.curve(l.curve, "SIZES");
+            dxf.curve(kernel::Circle2{b.on, 0.75}, "SIZES");
+            dxf.text(b.text, "SIZES");
+        }
         for (const auto& size : v.sizes) {
             dxf.red(size.gone);  // what it measured is gone
             for (const auto& l : size.lines) dxf.curve(l.curve, "SIZES");

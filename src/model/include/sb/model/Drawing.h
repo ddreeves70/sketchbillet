@@ -104,6 +104,9 @@ struct DrawingView {
     /// made from another) can be a section; the view it's made from shows the
     /// cutting line.
     std::optional<SectionCut> section;
+    /// For an assembly's view: an exploded view it shows, its components moved
+    /// along all its steps (see explodePath()). None: where they're placed.
+    std::optional<ExplodedViewId> exploded;
 
     /// Compares two views, for tests and undo.
     /// @param other The other view.
@@ -220,6 +223,11 @@ struct Sheet {
     bool centerMarks = true;
     /// The sizes the student picked, in the order they were added.
     std::vector<PickedSize> picked;
+    /// For an assembly's sheet: shows the parts list table above the title block.
+    bool partsList = true;
+    /// For an assembly's sheet: shows a balloon for each part, with its item
+    /// number in the parts list, on one view (see drawSheet()).
+    bool balloons = true;
 
     /// Finds the change to a size.
     /// @param key The size's key (DrawnSize::key).

@@ -877,3 +877,44 @@ TEST_CASE("a section of an assembly says which parts it cuts, in its side column
     REQUIRE(pin);
     CHECK(pin->currentData().toString() == "never");
 }
+
+TEST_CASE("an assembly's sheet is painted with its balloons and parts list", "[app][drawing]") {
+    App app;
+    auto assembly = std::make_unique<model::Document>(model::DocKind::Part, "Pinned");
+    REQUIRE(assembly->execute(std::make_unique<model::MakeAssemblyCommand>()).empty());
+    for (const auto& [name, size] : {std::pair<std::string, kernel::Vec3>{"Plate", {40, 20, 4}},
+                                     std::pair<std::string, kernel::Vec3>{"Pin", {4, 4, 30}}}) {
+        auto part = std::make_unique<model::Document>(model::DocKind::Part, name);
+        REQUIRE(part->execute(std::make_unique<model::AddFeatureCommand>(
+                                  std::make_unique<model::BoxFeature>("Box1", kernel::Vec3{}, size)))
+                    .empty());
+        REQUIRE(assembly->execute(std::make_unique<model::InsertPartCommand>(std::move(part), 1)).empty());
+    }
+    const DocId id = app.host.documents().add(std::move(assembly));
+    REQUIRE(app.host.documents().setActive(id));
+    settle();
+    app.trigger("sb.drawings.new_sheet_model");
+    CHECK(app.drawnView("Iso").balloons.size() == 2);
+    app.canvas()->grab();  // it paints
+    // The sheet's switches, in its side column.
+    auto* balloons = field<QCheckBox>(app, "balloons");
+    REQUIRE(balloons);
+    CHECK(balloons->isChecked());
+    REQUIRE(field<QCheckBox>(app, "parts_list"));
+    balloons->setChecked(false);
+    settle();
+    CHECK_FALSE(app.doc().drawings().sheets[0].balloons);
+    CHECK(app.drawnView("Iso").balloons.empty());
+    app.canvas()->grab();
+    // A view can show an exploded view.
+    run(app, "explode.add", {{"name", std::string("Apart")}});
+    app.canvas()->pickView(app.doc().drawings().sheets[0].views[0].id);
+    settle();
+    auto* exploded = field<QComboBox>(app, "exploded");
+    REQUIRE(exploded);
+    CHECK(exploded->count() == 2);
+    exploded->setCurrentIndex(1);
+    emit exploded->activated(1);
+    settle();
+    CHECK(app.doc().drawings().sheets[0].views[0].exploded == app.doc().explodedViews()[0].id);
+}

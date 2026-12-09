@@ -208,7 +208,17 @@ void addDrawingCommands(CommandRegistry& r) {
              "True to show a parameter's name on a size that comes from it, like width = 80.00.",
              false,
              {}},
-            {"center_marks", ArgType::Bool, "True to show a cross on each hole seen end-on.", false, {}}}},
+            {"center_marks", ArgType::Bool, "True to show a cross on each hole seen end-on.", false, {}},
+            {"parts_list",
+             ArgType::Bool,
+             "For an assembly's sheet: true to show the parts list table above the title block.",
+             false,
+             {}},
+            {"balloons",
+             ArgType::Bool,
+             "For an assembly's sheet: true to show a balloon with each part's item number.",
+             false,
+             {}}}},
           [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
               auto [i, bad] = sheetOf(doc, a);
               if (bad) return std::move(bad);
@@ -220,6 +230,8 @@ void addDrawingCommands(CommandRegistry& r) {
               if (a.count("portrait")) sheet.portrait = argBool(a, "portrait", false);
               if (a.count("names")) sheet.names = argBool(a, "names", false);
               if (a.count("center_marks")) sheet.centerMarks = argBool(a, "center_marks", true);
+              if (a.count("parts_list")) sheet.partsList = argBool(a, "parts_list", true);
+              if (a.count("balloons")) sheet.balloons = argBool(a, "balloons", true);
               return change(std::move(d), label);
           });
 
@@ -496,6 +508,13 @@ void addDrawingCommands(CommandRegistry& r) {
            ArgType::Text,
            "A section's new letter, like B. If its name was Section A-A, it becomes Section B-B.",
            false,
+           {}},
+          {"exploded",
+           ArgType::Text,
+           "For an assembly's view: the exploded view it shows, by its name, like Exploded 1, or none to "
+           "show "
+           "the components where they're placed.",
+           false,
            {}}}},
         [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
             auto [i, bad] = sheetOf(doc, a);
@@ -509,6 +528,25 @@ void addDrawingCommands(CommandRegistry& r) {
             if (a.count("name")) v.name = argText(a, "name");
             if (a.count("hidden")) v.hidden = argBool(a, "hidden", true);
             if (a.count("smooth")) v.smooth = argBool(a, "smooth", false);
+            if (a.count("exploded")) {
+                const auto name = argText(a, "exploded");
+                if (name == "none") {
+                    v.exploded.reset();
+                } else if (doc.kind() != DocKind::Assembly) {
+                    return problem(
+                        "drawing.exploded",
+                        "Only an assembly has exploded views. Use exploded=none, or draw the assembly.");
+                } else if (const auto* e = doc.findExplodedView(name)) {
+                    v.exploded = e->id;
+                } else {
+                    std::string names;
+                    for (const auto& e2 : doc.explodedViews()) names += (names.empty() ? "" : ", ") + e2.name;
+                    return problem("drawing.exploded",
+                                   doc.name() + " has no exploded view called " + name + "." +
+                                       (names.empty() ? " Make one with explode.add first."
+                                                      : " Its exploded views are: " + names + "."));
+                }
+            }
             if ((a.count("cut_at") || a.count("label")) && !v.section)
                 return problem(
                     "drawing.section",

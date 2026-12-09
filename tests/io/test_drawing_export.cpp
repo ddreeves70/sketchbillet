@@ -165,6 +165,34 @@ TEST_CASE("a section's hatching and cutting line go into the PDF and DXF", "[io]
     CHECK(dxf.find("0\nSOLID\n8\nSECTION\n") != std::string::npos);
 }
 
+TEST_CASE("an assembly's balloons go into the PDF and DXF", "[io][drawing]") {
+    auto s = sheet();
+    model::DrawnBalloon b;
+    b.item = 3;
+    b.at = {120, 80};
+    b.on = {100, 60};
+    b.lines.push_back({kernel::Circle2{b.at, 5}, Pen::Size});
+    b.lines.push_back({kernel::Line2{b.on, {116.46, 76.46}}, Pen::Size});
+    b.text = {{120, 78.75}, 3.5, "3", model::TextAlign::Center};
+    s.views.front().balloons.push_back(b);
+
+    // The PDF: the leader, and a filled dot 0.75 mm in radius where it points.
+    const std::string pdf = io::pdfBytes({s}, "Car");
+    CHECK(pdf.find("100 60 m 116.46 76.46 l S") != std::string::npos);
+    const auto dot = pdf.find("100.75 60 m");
+    REQUIRE(dot != std::string::npos);
+    const auto fill = pdf.find(" f\n", dot);
+    REQUIRE(fill != std::string::npos);
+    CHECK(pdf.substr(fill - 1, 4) == "h f\n");
+    CHECK(pdf.find("(3) Tj") != std::string::npos);
+    // The DXF: on the SIZES layer, with the circle, the dot and the number.
+    const std::string dxf = io::dxfBytes(s);
+    CHECK(dxf.find("0\nLINE\n8\nSIZES\n10\n100\n20\n60\n") != std::string::npos);
+    CHECK(dxf.find("0\nCIRCLE\n8\nSIZES\n10\n120\n20\n80\n") != std::string::npos);
+    CHECK(dxf.find("0\nCIRCLE\n8\nSIZES\n10\n100\n20\n60\n") != std::string::npos);
+    CHECK(dxf.find("\n1\n3\n") != std::string::npos);
+}
+
 TEST_CASE("a size whose edges are gone is red, and an angle's arc is an arc", "[io][drawing]") {
     auto s = sheet();
     model::DrawnSize size;
