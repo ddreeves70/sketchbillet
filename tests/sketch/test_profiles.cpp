@@ -195,3 +195,86 @@ TEST_CASE("the loop around a point is the smallest one: a hole, or the outline o
     CHECK_FALSE(loopAround(b.sketch, {80, 20}));  // between the shapes
     CHECK_FALSE(loopAround(b.sketch, {-5, -5}));  // outside everything
 }
+
+// --- Paths, for a sweep -------------------------------------------------------------
+
+TEST_CASE("lines and an arc joined end to end are one open path, in order", "[sketch][path]") {
+    SketchBuilder b;
+    // Drawn out of order, and the arc the other way round: up, a quarter turn, across.
+    const auto across = b.line(10, 30, 25, 30);
+    const auto turn = b.arc(10, 20, 10, kPi / 2, kPi);  // from (10, 30) to (0, 20), counterclockwise
+    const auto up = b.line(0, 0, 0, 20);
+    const auto path = findPath(b.sketch);
+    REQUIRE(path.issues.empty());
+    CHECK_FALSE(path.closed);
+    REQUIRE(path.edges.size() == 3);
+    // It starts at the free end of the first piece drawn: the across line's far end.
+    CHECK(path.edges[0].entity == across);
+    CHECK(path.edges[0].reversed);  // from (25, 30) back to (10, 30)
+    CHECK(path.edges[1].entity == turn);
+    CHECK_FALSE(path.edges[1].reversed);  // (10, 30) to (0, 20), as it's drawn
+    CHECK(path.edges[2].entity == up);
+    CHECK(path.edges[2].reversed);  // (0, 20) down to (0, 0)
+}
+
+TEST_CASE("a closed outline or one circle is a closed path", "[sketch][path]") {
+    SketchBuilder square;
+    const auto sides = rectangle(square, 0, 0, 10, 10);
+    const auto loop = findPath(square.sketch);
+    REQUIRE(loop.issues.empty());
+    CHECK(loop.closed);
+    REQUIRE(loop.edges.size() == 4);
+    CHECK(loop.edges[0].entity == sides[0]);
+    CHECK_FALSE(loop.edges[0].reversed);
+
+    SketchBuilder round;
+    const auto c = round.circle(0, 0, 20);
+    const auto ring = findPath(round.sketch);
+    REQUIRE(ring.issues.empty());
+    CHECK(ring.closed);
+    REQUIRE(ring.edges.size() == 1);
+    CHECK(ring.edges[0].entity == c);
+}
+
+TEST_CASE("helper lines and points are left out of a path", "[sketch][path]") {
+    SketchBuilder b;
+    b.line(0, 0, 0, 20);
+    b.line(-5, 10, 5, 10);
+    b.sketch.entities.back().construction = true;  // a helper line across it
+    b.point(3, 3);
+    const auto path = findPath(b.sketch);
+    REQUIRE(path.issues.empty());
+    CHECK(path.edges.size() == 1);
+}
+
+TEST_CASE("pieces that don't make one path say why", "[sketch][path]") {
+    SketchBuilder empty;
+    empty.line(0, 0, 10, 0);
+    empty.sketch.entities.back().construction = true;
+    CHECK(findPath(empty.sketch).issues.at(0).code == "sketch.path.empty");
+
+    SketchBuilder branch;  // a T: three lines meet
+    branch.line(0, 0, 10, 0);
+    branch.line(10, 0, 20, 0);
+    branch.line(10, 0, 10, 10);
+    branch.sketch.entities[0].name = "Line1";
+    const auto t = findPath(branch.sketch);
+    CHECK(t.edges.empty());
+    REQUIRE(t.issues.size() == 1);
+    CHECK(t.issues[0].code == "sketch.path.junction");
+    CHECK(t.issues[0].message.find("3 lines and arcs meet") != std::string::npos);
+
+    SketchBuilder gap;
+    gap.line(0, 0, 10, 0);
+    gap.line(12, 0, 20, 0);
+    gap.sketch.entities.back().name = "Line2";
+    const auto apart = findPath(gap.sketch);
+    REQUIRE(apart.issues.size() == 1);
+    CHECK(apart.issues[0].code == "sketch.path.apart");
+    CHECK(apart.issues[0].message.find("Line2 isn't joined") != std::string::npos);
+
+    SketchBuilder extra;
+    extra.line(0, 0, 10, 0);
+    extra.circle(30, 0, 5);
+    CHECK(findPath(extra.sketch).issues.at(0).code == "sketch.path.apart");
+}

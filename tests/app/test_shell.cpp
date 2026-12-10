@@ -283,11 +283,11 @@ TEST_CASE("every toolbar button has a picture", "[app][icons]") {
             !b->objectName().endsWith(QStringLiteral(".primary")))
             CHECK(b->toolButtonStyle() == Qt::ToolButtonTextUnderIcon);
     }
-    // The top row (5), Import, Export and Check print (3), sb.modeling (16 on Model,
+    // The top row (5), Import, Export and Check print (3), sb.modeling (17 on Model,
     // 14 on Assemble), sb.sketcher (2 on Model, 1 main, 5 drawing, 3 editing, 5
     // constraints), View options (1), the grid (2), the axes (2), the feature tree and
     // Properties panels (2), and Save and Reset layout (2).
-    CHECK(buttons == 5 + 3 + 16 + 14 + 16 + 1 + 2 + 2 + 2 + 2);
+    CHECK(buttons == 5 + 3 + 17 + 14 + 16 + 1 + 2 + 2 + 2 + 2);
     // The dropdown item shows the same picture as its button.
     CHECK_FALSE(app.shell->action("sb.modeling.box")->icon().isNull());
 }
@@ -1781,6 +1781,45 @@ TEST_CASE("Create > Extrude makes a solid from the picked sketch; Properties cha
     CHECK(docs.kernel()->bounds(*solid()).min.z == Approx(-2.5));
     CHECK(docs.kernel()->bounds(*solid()).max.z == Approx(2.5));
     CHECK(app.field<QLabel>("sketch")->text() == QStringLiteral("Sketch1"));
+}
+
+TEST_CASE("Create > Sweep carries the first sketch picked along the second", "[app][sweep]") {
+    App app;
+    auto& docs = app.host.documents();
+    const auto doc = app.shell->activeDesign();
+    // A circle of radius 4 on the ground, and a path straight up 30 mm on the front plane.
+    REQUIRE(
+        docs.run(doc, "feature.add_sketch", {{"plane", std::string("xy")}, {"name", std::string("Round")}})
+            .empty());
+    const auto round = app.doc().featureAt(0).id();
+    REQUIRE(docs.run(doc, "sketch.add_circle",
+                     {{"sketch", round}, {"center", sketch::Point2{0, 0}}, {"radius", 4.0}})
+                .empty());
+    REQUIRE(docs.run(doc, "feature.add_sketch", {{"plane", std::string("xz")}, {"name", std::string("Up")}})
+                .empty());
+    const auto up = app.doc().featureAt(1).id();
+    REQUIRE(docs.run(doc, "sketch.add_line",
+                     {{"sketch", up}, {"from", sketch::Point2{0, 0}}, {"to", sketch::Point2{0, 30}}})
+                .empty());
+    settle();
+    auto* sweep = app.shell->action("sb.modeling.sweep");
+    REQUIRE(sweep);
+    CHECK_FALSE(sweep->isEnabled());  // nothing picked
+    app.pickRows({0});
+    CHECK_FALSE(sweep->isEnabled());  // one sketch: it needs a path too
+    app.pickRows({0, 1});
+    REQUIRE(sweep->isEnabled());
+    app.click("sb.modeling.sweep");
+    REQUIRE(app.doc().featureCount() == 3);
+    const auto id = app.doc().featureAt(2).id();
+    CHECK(app.doc().featureAt(2).name() == "Sweep1");
+    const auto* solid = docs.lastRebuild(doc)->shapeOf(id);
+    REQUIRE(solid);
+    CHECK(docs.kernel()->massProps(*solid).volume == Approx(std::numbers::pi * 16 * 30));  // a rod 30 mm tall
+    // Properties: the shape's sketch and the path's.
+    CHECK(app.field<QLabel>("sketch")->text() == QStringLiteral("Round"));
+    CHECK(app.field<QLabel>("path")->text() == QStringLiteral("Up"));
+    REQUIRE(app.field<QComboBox>("operation"));
 }
 
 TEST_CASE("Create > Revolve turns the picked sketch; Properties changes its axis, angle and side",

@@ -3,10 +3,10 @@
 
 # Reference parts
 
-Twenty real parts, modeled with SketchBillet: brackets, enclosures, knobs and mounts. Each
+Real parts, modeled with SketchBillet: brackets, enclosures, knobs and mounts. Each
 one is built from sketches with dimensions, so you can change a dimension and the
 whole part follows. They're also SketchBillet's own test: every change to
-SketchBillet builds all twenty, checks every volume against a hand calculation,
+SketchBillet builds all of them, checks every volume against a hand calculation,
 changes the dimension listed under each, and checks them all again.
 
 To look inside one, open it in the desktop app: **File > Open Sample**, then
@@ -494,6 +494,33 @@ Then, to make the change:
 
 ```console
 $ sketchbillet_cli run --open part.sb --save part.sb sketch.set_value sketch=CapSketch constraint=CapRadius value=20
+```
+
+### Drawer pull
+
+![A U-shaped drawer pull: a round rod bent up, across and down, with rounded corners](images/ref-drawer-pull.png)
+
+A handle for a drawer: a rod 8 mm thick, bent into a U with rounded corners, 80 mm between its feet and 46 mm tall. A circle is swept along the U, drawn on a standing plane.
+
+**Uses:** sketch, dimensions, lines and arcs joined into a path, sweep. **Try:** make the rod 10 mm thick instead of 8 mm (Round's Thickness): the U stays the same size.
+
+```console
+$ sketchbillet_cli run --save part.sb feature.add_sketch plane=xy name=Round
+$ sketchbillet_cli run --open part.sb --save part.sb sketch.add_circle sketch=Round center=0,0 radius=4
+$ sketchbillet_cli run --open part.sb --save part.sb sketch.constrain sketch=Round kind=radius on=Circle1 value=4 name=Thickness
+$ sketchbillet_cli run --open part.sb --save part.sb feature.add_sketch plane=xz name=Path
+$ sketchbillet_cli run --open part.sb --save part.sb sketch.add_line sketch=Path from=0,0 to=0,30
+$ sketchbillet_cli run --open part.sb --save part.sb sketch.add_arc sketch=Path center=12,30 radius=12 start=90 end=180
+$ sketchbillet_cli run --open part.sb --save part.sb sketch.add_line sketch=Path from=12,42 to=68,42
+$ sketchbillet_cli run --open part.sb --save part.sb sketch.add_arc sketch=Path center=68,30 radius=12 start=0 end=90
+$ sketchbillet_cli run --open part.sb --save part.sb sketch.add_line sketch=Path from=80,30 to=80,0
+$ sketchbillet_cli run --open part.sb --save part.sb feature.add_sweep sketch=Round path=Path name=Pull
+```
+
+Then, to make the change:
+
+```console
+$ sketchbillet_cli run --open part.sb --save part.sb sketch.set_value sketch=Round constraint=Thickness value=5
 ```
 
 ## Mounts

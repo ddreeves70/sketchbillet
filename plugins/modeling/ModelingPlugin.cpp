@@ -787,6 +787,27 @@ void registerModeling(plugin::PluginContext& ctx) {
             const auto* f = doc && sel.features().size() == 1 ? doc->find(sel.features()[0]) : nullptr;
             return f && f->type() == model::FeatureType::Sketch;
         }});
+    // Sweep: two sketches picked, the shape's first and then the path's.
+    ctx.addAction(ActionSpec{
+        .id = "sb.modeling.sweep",
+        .text = "Sweep",
+        .menu = "Model/Create",
+        .command = "feature.add_sweep",
+        .fromSelection = {"sketch", "path"},
+        .toolbar = true,
+        .icon = std::string(icons::modeling::sweep_svg),
+        .tip = "Carry a sketch's closed shapes along a path, like a bent rod or a handle. Pick the shape's "
+               "sketch, then Ctrl-click the path's sketch, then click Sweep.",
+        .enabled = [&ctx] {
+            const auto& sel = ctx.selection();
+            const auto* doc = ctx.documents().find(sel.doc());
+            if (!doc || sel.features().size() != 2) return false;
+            for (const auto& id : sel.features()) {
+                const auto* f = doc->find(id);
+                if (!f || f->type() != model::FeatureType::Sketch) return false;
+            }
+            return true;
+        }});
     // Hole: M3 clearance holes, through, at every point of the one sketch picked
     // (drawn on a face of the body); or one hole 10 mm in from two picked edges.
     ctx.addAction(ActionSpec{

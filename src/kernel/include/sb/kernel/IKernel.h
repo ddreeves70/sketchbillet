@@ -180,6 +180,21 @@ public:
     virtual OpResult revolve(const ShapeHandle& face, const Point3& point, const Vec3& direction,
                              double angle) = 0;
 
+    /// Sweeps a flat face along a path, making a solid: a circle swept along an L
+    /// makes a bent rod. The face keeps its angle to the path as the path bends
+    /// (a corrected Frenet frame). The path starts on the face's plane: at the face,
+    /// or beside it, when the face follows the path's shape from where it is.
+    /// @param face A flat face, from makeFace(); it may have holes.
+    /// @param path What it follows (see SweepPath): it must start on the face's
+    ///        plane, and not lie along it.
+    /// @return The solid, or diagnostics if the path doesn't start on the face's
+    ///         plane, runs along it, or bends too tightly for the face (the solid
+    ///         would fold over itself). Its history: each side face has two
+    ///         origins, the Edge of the face (input 0) it was swept from and the
+    ///         Path piece it runs along; for an open path the two ends come from
+    ///         Start (the face) and End.
+    virtual OpResult sweep(const ShapeHandle& face, const SweepPath& path) = 0;
+
     /// Reflects a copy of a shape across a plane, as in a mirror: a left-hand
     /// part becomes a right-hand one. The shape itself isn't changed.
     /// @param shape The shape to reflect.

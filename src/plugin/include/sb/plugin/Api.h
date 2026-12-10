@@ -240,7 +240,9 @@ class PluginContext;
 /// DrawnBalloon::moved and DrawnPartsList::moved.
 /// Version 89 adds Sheet::part, partSheet() and sheetDesign(), and drawSheet()
 /// draws a sheet for one of an assembly's parts.
-inline constexpr int kPluginApiVersion = 89;
+/// Version 90 adds the Sweep step (SweepFeature, FeatureType::Sweep), IKernel::sweep(),
+/// kernel::SweepPath, OriginKind::Path and sketch::findPath().
+inline constexpr int kPluginApiVersion = 90;
 
 /// The function every plugin provides. SketchBillet calls it once, at start, to let the
 /// plugin add its commands and start listening to events.

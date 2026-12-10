@@ -63,6 +63,8 @@ const char* kindName(const model::Feature& f) {
             return "Extrude";
         case model::FeatureType::Revolve:
             return "Revolve";
+        case model::FeatureType::Sweep:
+            return "Sweep";
         case model::FeatureType::Hole:
             return "Hole";
         case model::FeatureType::Pattern:

@@ -13,6 +13,7 @@
 #include "sb/model/Mirror.h"
 #include "sb/model/Pattern.h"
 #include "sb/model/Shell.h"
+#include "sb/model/Sweep.h"
 #include "sb/sketch/Profiles.h"
 
 namespace sb::model {
@@ -499,6 +500,106 @@ Built RevolveFeature::build(kernel::IKernel& kernel, const ResultLookup& earlier
         const StepTool tool{out.op.shape, out.names, op_ == ExtrudeOp::Cut};
         out = combineWithBody(kernel, earlier, std::move(out), op_, body_, name(), id(), "revolve",
                               "try another axis or angle", "Check its axis, or try Flip.");
+        if (!out.op.ok()) return out;
+        out.tools = {tool};
+    }
+    addShapeNotes(out, shapes);
+    return out;
+}
+
+SweepFeature::SweepFeature(std::string name, FeatureId sketch, FeatureId path)
+    : SweepFeature(FeatureId::generate(), std::move(name), sketch, path) {}
+
+SweepFeature::SweepFeature(FeatureId id, std::string name, FeatureId sketch, FeatureId path)
+    : Feature(id, std::move(name)), sketch_(sketch), path_(path) {}
+
+Built SweepFeature::build(kernel::IKernel& kernel, const ResultLookup& earlier) const {
+    const auto shapes = shapesOf(earlier, sketch_, "sweep", "Sweep");
+    if (shapes.failure) return *shapes.failure;
+
+    // The path: the other sketch's pieces, joined end to end.
+    const FeatureResult* r = earlier.resultOf(path_);
+    if (!r || !r->sketch || !r->sketch->ok() || !r->plane)
+        return extrudeFailed("sweep.sketch", "Sweep needs a path sketch that solved. Fix the sketch first.");
+    const sketch::Sketch drawn{r->sketch->entities, {}};
+    const auto found = sketch::findPath(drawn);
+    if (!found.issues.empty())
+        return extrudeFailed("sweep.path", name() + "'s path: " + found.issues.front().message);
+    std::vector<EntityId> pathCurves;
+    const sketch::Loop chain{found.edges, 0};
+    kernel::SweepPath path{
+        {r->plane->origin, r->plane->x, r->plane->y}, toKernel(chain, drawn, pathCurves), found.closed};
+    // Drawn from the other end: the same path, the other way round.
+    const auto backwards = [&] {
+        // A reversed copy, not std::reverse: swapping the curves in place sets off
+        // GCC's false "maybe uninitialized" warning at -O3.
+        std::vector<kernel::Edge2> pieces(path.pieces.rbegin(), path.pieces.rend());
+        for (auto& p : pieces) p.reversed = !p.reversed;
+        path.pieces = std::move(pieces);
+        std::reverse(pathCurves.begin(), pathCurves.end());
+    };
+
+    const std::string me = shortId(id().toString());
+    const kernel::Plane plane{shapes.axes.origin, shapes.axes.x, shapes.axes.y};
+    Built out;
+    for (const auto& shape : shapes.found.shapes) {
+        std::vector<EntityId> curves;
+        kernel::Profile2 profile{toKernel(shape.outer, shapes.solved, curves), {}};
+        const std::string outline = shortId(std::min_element(curves.begin(), curves.end())->toString());
+        for (const auto& hole : shape.holes) profile.holes.push_back(toKernel(hole, shapes.solved, curves));
+        auto face = kernel.makeFace(profile, plane);
+        if (!face.ok()) return {face, nullptr};
+        auto solid = kernel.sweep(face.shape, path);
+        if (!solid.ok() && !found.closed && !solid.issues.empty() &&
+            solid.issues.front().code == "kernel.sweep.start") {
+            backwards();
+            solid = kernel.sweep(face.shape, path);
+            if (!solid.ok()) backwards();  // say what's wrong with the path as it was drawn
+        }
+        if (!solid.ok()) {
+            if (!solid.issues.empty())
+                solid.issues.front().message = name() + ": " + solid.issues.front().message;
+            return {solid, nullptr};
+        }
+        // Each face named from where it came from: a side from a profile curve and a
+        // path curve, or a shape's start or end.
+        auto elements = kernel.elements(solid.shape);
+        std::vector<std::string> faces;
+        for (std::size_t i = 0; i < elements.faces.size(); ++i) {
+            std::string name;
+            std::string curve, along;
+            if (i < solid.history.faces.size()) {
+                for (const auto& o : solid.history.faces[i]) {
+                    const auto at = static_cast<std::size_t>(o.index);
+                    if (o.kind == kernel::OriginKind::Start) name = me + "/start:" + outline;
+                    if (o.kind == kernel::OriginKind::End) name = me + "/end:" + outline;
+                    if (o.kind == kernel::OriginKind::Edge && at < face.history.edges.size() &&
+                        !face.history.edges[at].empty()) {
+                        const auto c = static_cast<std::size_t>(face.history.edges[at].front().index);
+                        if (c < curves.size()) curve = shortId(curves[c].toString());
+                    }
+                    if (o.kind == kernel::OriginKind::Path && at < pathCurves.size())
+                        along = shortId(pathCurves[at].toString());
+                }
+            }
+            if (!curve.empty() && !along.empty()) name = me + "/side:" + curve + ":" + along;
+            faces.push_back(name.empty() ? me + "/new" : name);
+        }
+        Built named;
+        named.names =
+            std::make_shared<const ShapeNames>(nameFromFaces(std::move(elements), std::move(faces)));
+        named.op = std::move(solid);
+        if (out.op.shape.valid()) {
+            auto joined = kernel.boolean(kernel::BoolOp::Union, out.op.shape, named.op.shape);
+            if (!joined.ok()) return {joined, nullptr};
+            named = carried(kernel, std::move(joined), {out.names.get(), named.names.get()}, id());
+        }
+        out = std::move(named);
+    }
+    if (op_ != ExtrudeOp::NewBody) {
+        const StepTool tool{out.op.shape, out.names, op_ == ExtrudeOp::Cut};
+        out = combineWithBody(kernel, earlier, std::move(out), op_, body_, name(), id(), "sweep",
+                              "try another path", "Check where its path goes.");
         if (!out.op.ok()) return out;
         out.tools = {tool};
     }

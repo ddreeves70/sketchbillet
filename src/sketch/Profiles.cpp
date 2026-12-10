@@ -313,6 +313,114 @@ Profiles findProfiles(const Sketch& sketch, double tolerance) {
     return out;
 }
 
+Path findPath(const Sketch& sketch, double tolerance) {
+    Path out;
+    auto fail = [&](std::string code, std::string message) {
+        out.edges.clear();
+        out.closed = false;
+        out.issues.push_back({std::move(code), Severity::Error, std::move(message), {}});
+        return out;
+    };
+    // Its pieces: lines, arcs and open splines with their ends, and closed ones.
+    std::vector<Piece> pieces;
+    std::vector<const Entity*> loops;
+    for (const auto& e : sketch.entities) {
+        if (e.construction) continue;
+        if (const auto* l = std::get_if<LineShape>(&e.shape)) {
+            if (std::hypot(l->end.x - l->start.x, l->end.y - l->start.y) > tolerance)
+                pieces.push_back({&e, l->start, l->end});
+        } else if (const auto* a = std::get_if<ArcShape>(&e.shape)) {
+            if (a->radius > tolerance)
+                pieces.push_back({&e, arcPoint(*a, a->startAngle), arcPoint(*a, a->endAngle)});
+        } else if (const auto* c = std::get_if<CircleShape>(&e.shape)) {
+            if (c->radius > tolerance) loops.push_back(&e);
+        } else if (const auto* s = std::get_if<SplineShape>(&e.shape)) {
+            if (s->poles.size() < 2) continue;
+            if (s->closed)
+                loops.push_back(&e);
+            else
+                pieces.push_back({&e, s->poles.front(), s->poles.back()});
+        }
+    }
+    if (pieces.empty() && loops.empty())
+        return fail("sketch.path.empty",
+                    "There are no lines, arcs or splines to follow. Draw the path in the sketch.");
+    if (!loops.empty()) {
+        if (loops.size() == 1 && pieces.empty()) {
+            out.edges.push_back({loops[0]->id, false});
+            out.closed = true;
+            return out;
+        }
+        const Entity* other = pieces.empty() ? loops[1] : pieces[0].entity;
+        return fail("sketch.path.apart",
+                    loops[0]->name + " is a closed loop on its own, so it can't be joined to " + other->name +
+                        " in one path. Delete one of them, or make it a "
+                        "helper line.");
+    }
+    // Where their ends meet.
+    std::vector<Point2> vertices;
+    auto vertexAt = [&](Point2 p) {
+        for (std::size_t i = 0; i < vertices.size(); ++i) {
+            if (std::hypot(vertices[i].x - p.x, vertices[i].y - p.y) <= tolerance) return static_cast<int>(i);
+        }
+        vertices.push_back(p);
+        return static_cast<int>(vertices.size() - 1);
+    };
+    for (auto& p : pieces) {
+        p.startVertex = vertexAt(p.start);
+        p.endVertex = vertexAt(p.end);
+    }
+    std::vector<std::vector<std::size_t>> at(vertices.size());
+    for (std::size_t i = 0; i < pieces.size(); ++i) {
+        at[static_cast<std::size_t>(pieces[i].startVertex)].push_back(i);
+        at[static_cast<std::size_t>(pieces[i].endVertex)].push_back(i);
+    }
+    for (std::size_t v = 0; v < vertices.size(); ++v) {
+        if (at[v].size() < 3) continue;
+        const auto& p = pieces[at[v][0]];
+        return fail("sketch.path.junction",
+                    std::to_string(at[v].size()) + " lines and arcs meet at " + p.entity->name + "'s " +
+                        roleWord(p.startVertex == static_cast<int>(v) ? PointRole::Start : PointRole::End) +
+                        ", so the path would split in two. Delete the extra one, or make it a helper line.");
+    }
+    // Start at a free end: the first piece's in the sketch's order that has one.
+    std::size_t first = 0;
+    int vertex = -1;
+    for (std::size_t i = 0; i < pieces.size() && vertex < 0; ++i) {
+        for (const int v : {pieces[i].startVertex, pieces[i].endVertex}) {
+            if (at[static_cast<std::size_t>(v)].size() == 1) {
+                first = i;
+                vertex = v;
+                break;
+            }
+        }
+    }
+    out.closed = vertex < 0;
+    if (out.closed) vertex = pieces[0].startVertex;  // a loop: from the first piece's start
+    // Walk along it, each piece from the end it's reached at.
+    std::vector<bool> used(pieces.size(), false);
+    std::size_t piece = first;
+    while (true) {
+        const auto& p = pieces[piece];
+        const bool reversed = p.startVertex != vertex;
+        out.edges.push_back({p.entity->id, reversed});
+        used[piece] = true;
+        vertex = reversed ? p.startVertex : p.endVertex;
+        const auto& here = at[static_cast<std::size_t>(vertex)];
+        const auto next = std::find_if(here.begin(), here.end(), [&](std::size_t i) { return !used[i]; });
+        if (next == here.end()) break;
+        piece = *next;
+    }
+    if (out.edges.size() < pieces.size()) {
+        const auto stray = std::find(used.begin(), used.end(), false) - used.begin();
+        return fail("sketch.path.apart",
+                    pieces[static_cast<std::size_t>(stray)].entity->name +
+                        " isn't joined to the rest of the path. Join its end to the path's end, or delete it "
+                        "(or make it a helper line).");
+    }
+    return out;
+}
+
 std::optional<Loop> loopAround(const Sketch& sketch, Point2 point, double tolerance) {
     const auto found = findProfiles(sketch, tolerance);
     std::optional<Loop> best;

@@ -343,16 +343,24 @@ std::string describeFace(const Document& doc, std::string_view name) {
     } else if (role == "side" && from.empty()) {
         what = "side of " + by;
     } else if (role == "side") {
-        // The sketch curve it was swept from, by name.
-        std::string curve = "a deleted line";
-        if (const auto sketches = step ? step->sketchInputs() : std::vector<FeatureId>{}; !sketches.empty()) {
-            if (const auto* sk = dynamic_cast<const SketchFeature*>(doc.find(sketches.front()))) {
-                for (const auto& x : sk->sketch().entities) {
-                    if (shortId(x.id.toString()) == from) curve = x.name + " of " + sk->name();
+        // The sketch curve it was swept from, by name; and for a Sweep, the path's
+        // curve it runs along ("<curve>:<path curve>"), from its second sketch.
+        const auto split = from.find(':');
+        const auto named = [&](std::size_t which, std::string_view id8) {
+            std::string curve = "a deleted line";
+            const auto sketches = step ? step->sketchInputs() : std::vector<FeatureId>{};
+            if (which < sketches.size()) {
+                if (const auto* sk = dynamic_cast<const SketchFeature*>(doc.find(sketches[which]))) {
+                    for (const auto& x : sk->sketch().entities) {
+                        if (shortId(x.id.toString()) == id8) curve = x.name + " of " + sk->name();
+                    }
                 }
             }
-        }
-        what = "side from " + curve + " (" + by + ")";
+            return curve;
+        };
+        what = "side from " + named(0, from.substr(0, split));
+        if (split != std::string_view::npos) what += ", along " + named(1, from.substr(split + 1));
+        what += " (" + by + ")";
     } else if (role == "start" || role == "end") {
         what = std::string(role) + " of " + by;
     } else if (role == "inside") {

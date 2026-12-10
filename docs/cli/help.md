@@ -68,6 +68,7 @@ Commands for sketchbillet_cli run:
   feature.add_revolve      Revolve
   feature.add_shell        Shell
   feature.add_sketch       Add sketch
+  feature.add_sweep        Sweep
   feature.delete           Delete step
   feature.duplicate        Duplicate step
   feature.import           Import a part

@@ -1,8 +1,8 @@
 # Reference parts
 
-Phase 2's exit test: twenty real parts (brackets, enclosures, knobs and mounts) that
-must model cleanly, and keep modeling cleanly when an early sketch dimension
-changes. CTest runs each one as `reference.<name>` through
+Phase 2's exit test: twenty real parts (brackets, enclosures, knobs and mounts),
+with more added for each new kind of step since, that must model cleanly, and
+keep modeling cleanly when an early sketch dimension changes. CTest runs each one as `reference.<name>` through
 `tools/reference/check_parts.py`, which:
 
 1. builds the part with `sketchbillet_cli run`, one command at a time, into `part.sb`;

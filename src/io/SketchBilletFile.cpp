@@ -31,6 +31,7 @@
 #include "sb/model/Mirror.h"
 #include "sb/model/Pattern.h"
 #include "sb/model/Shell.h"
+#include "sb/model/Sweep.h"
 
 // Format (schema 1), as described in docs/file-format.md:
 //
@@ -774,6 +775,17 @@ json featureToJson(const Feature& f) {
             }
             break;
         }
+        case FeatureType::Sweep: {
+            const auto& w = static_cast<const model::SweepFeature&>(f);
+            j["type"] = "Sweep";
+            j["inputs"] = {{"sketch", w.sketch().toString()}, {"path", w.path().toString()}};
+            j["params"] = json::object();
+            if (w.operation() != model::ExtrudeOp::NewBody) {
+                j["params"]["operation"] = w.operation() == model::ExtrudeOp::Join ? "join" : "cut";
+                j["inputs"]["body"] = w.body().toString();
+            }
+            break;
+        }
         case FeatureType::Fillet:
         case FeatureType::Chamfer: {
             const auto& e = static_cast<const model::EdgeFeature&>(f);
@@ -1206,6 +1218,27 @@ std::unique_ptr<Feature> stepFromJson(const json& j, const FeatureId& id, std::s
             const auto body = inputs.contains("body") && inputs["body"].is_string()
                                   ? FeatureId::parse(inputs["body"].get<std::string>())
                                   : std::nullopt;
+            if (!body) return bad("input body");
+            step->setOperation(op == "join" ? model::ExtrudeOp::Join : model::ExtrudeOp::Cut, *body);
+        } else if (op != "new") {
+            return bad("operation");
+        }
+        return step;
+    }
+    if (type == "Sweep") {
+        const auto input = [&](const char* key) {
+            return inputs.contains(key) && inputs[key].is_string()
+                       ? FeatureId::parse(inputs[key].get<std::string>())
+                       : std::nullopt;
+        };
+        const auto sketch = input("sketch");
+        const auto path = input("path");
+        if (!sketch) return bad("input sketch");
+        if (!path) return bad("input path");
+        auto step = std::make_unique<model::SweepFeature>(id, name, *sketch, *path);
+        const std::string op = params.value("operation", std::string("new"));
+        if (op == "join" || op == "cut") {
+            const auto body = input("body");
             if (!body) return bad("input body");
             step->setOperation(op == "join" ? model::ExtrudeOp::Join : model::ExtrudeOp::Cut, *body);
         } else if (op != "new") {

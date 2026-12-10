@@ -2,7 +2,8 @@
 
 /// @file
 /// Closed shapes in a sketch: loops of lines and arcs joined end to end, and
-/// circles, sorted into outlines and the holes inside them.
+/// circles, sorted into outlines and the holes inside them; and paths, for a
+/// sweep to follow.
 
 #include <optional>
 #include <vector>
@@ -64,6 +65,32 @@ struct Profiles {
 /// @param tolerance How close two ends must be to count as joined, in mm.
 /// @return The shapes, the open ends, and any problems.
 Profiles findProfiles(const Sketch& sketch, double tolerance = 1e-6);
+
+/// A path in a sketch, for a sweep to follow: its lines, arcs and splines joined
+/// end to end, in order. Empty, with issues saying why, if they don't make one.
+struct Path {
+    std::vector<LoopEdge> edges{};  ///< In order along the path, each the way the path goes along it.
+    bool closed = false;            ///< True if it ends where it starts (or is one circle).
+    Diagnostics issues{};           ///< Why there's no path: errors, in plain words.
+};
+
+/// Finds the path a sketch draws: all its lines, arcs and splines (not helper
+/// geometry or points), joined end to end into one chain, open or closed; or one
+/// circle or closed spline on its own.
+///
+/// An open path starts at the free end of the first of its pieces in the sketch's
+/// order; a closed one at the start of its first piece. The codes:
+/// sketch.path.empty (nothing to follow), sketch.path.junction (three or more
+/// meet at a point), sketch.path.apart (pieces that don't join the rest).
+///
+/// @code
+/// const auto path = sb::sketch::findPath(solved);
+/// if (path.issues.empty()) { ... path.edges, path.closed ... }
+/// @endcode
+/// @param sketch The sketch, with its geometry where it is (solved).
+/// @param tolerance How close two ends must be to count as joined, in mm.
+/// @return The path, or why there isn't one.
+Path findPath(const Sketch& sketch, double tolerance = 1e-6);
 
 /// Finds the smallest closed loop around a point: the shape a click inside it
 /// (not on its lines) is in. A point in a hole gets the hole's loop; a point in

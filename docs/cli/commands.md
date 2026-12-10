@@ -39,6 +39,7 @@ volumes and sketch lengths in the design's unit. Positions and sizes are written
 | [`sketch.delete`](#sketchdelete) | Deletes something from a sketch |
 | [`feature.add_extrude`](#featureadd_extrude) | Turns a sketch's closed shapes into a solid |
 | [`feature.add_revolve`](#featureadd_revolve) | Turns a sketch's closed shapes around a line into a solid |
+| [`feature.add_sweep`](#featureadd_sweep) | Carries a sketch's closed shapes along a path drawn in another sketch |
 | [`feature.add_hole`](#featureadd_hole) | Drills holes for screws: simple, counterbored or countersunk |
 | [`feature.add_pattern`](#featureadd_pattern) | Repeats holes, joins and cuts, or copies a body, in a row, a grid or round a circle |
 | [`feature.add_mirror`](#featureadd_mirror) | A mirror image of holes, joins and cuts, or of a body, across a plane |
@@ -2112,6 +2113,114 @@ wrote rod.sb
 ```
 
 The groove takes π × (10² − 8²) × 4 = 452.39 mm³ out of the 6283.19 mm³ rod.
+
+## feature.add_sweep
+
+Carries every closed shape of one sketch along a path drawn in another sketch,
+making a solid like a bent rod, a handle or a ring. The path is the other
+sketch's lines, arcs and splines joined end to end (helper lines are left out),
+or one circle for a ring. It starts on the shapes' sketch plane, usually at the
+shapes, and leaves it; it may be drawn from either end. (A path that starts
+beside the shapes carries them along its shape from where they are.) The shapes keep their angle to
+the path as it bends. See [Sweep](../user-guide/sweep.md).
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `sketch` | step name | yes | The sketch with the shape to sweep |
+| `path` | step name | yes | The sketch with the path, on another plane |
+| `operation` | `new`, `join` or `cut` | no | `new`: a body of its own; `join`: added to a body; `cut`: taken out of a body (a groove). Default `join` for a shape sketched on a [face](#featureadd_sketch) of a body, otherwise `new` |
+| `body` | step name | no | For `join` or `cut`: the body. Default the body the shape's sketch is on |
+| `name` | text | no | Step name. Default `Sweep1`, `Sweep2`, ... |
+
+A rod 8 mm across, bent like a cane: a circle on the ground, and a path standing
+up on the front plane, 40 mm up, a quarter turn of radius 15 over to the right,
+then 45 mm along:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --save cane.sb feature.add_sketch plane=xy name=Round
+cane: 1 step
+  Round        ok  empty
+wrote cane.sb
+$ sketchbillet_cli run --open cane.sb --save cane.sb sketch.add_circle sketch=Round center=0,0 radius=4
+cane: 1 step
+  Round        ok  1 circle, 0 constraints, free to move 3 ways
+wrote cane.sb
+$ sketchbillet_cli run --open cane.sb --save cane.sb feature.add_sketch plane=xz name=Path
+cane: 2 steps
+  Round        ok  1 circle, 0 constraints, free to move 3 ways
+  Path         ok  empty
+wrote cane.sb
+$ sketchbillet_cli run --open cane.sb --save cane.sb sketch.add_line sketch=Path from=0,0 to=0,40
+cane: 2 steps
+  Round        ok  1 circle, 0 constraints, free to move 3 ways
+  Path         ok  1 line, 0 constraints, free to move 4 ways
+wrote cane.sb
+$ sketchbillet_cli run --open cane.sb --save cane.sb sketch.add_arc sketch=Path center=15,40 radius=15 start=90 end=180
+cane: 2 steps
+  Round        ok  1 circle, 0 constraints, free to move 3 ways
+  Path         ok  1 line, 1 arc, 0 constraints, free to move 9 ways
+wrote cane.sb
+$ sketchbillet_cli run --open cane.sb --save cane.sb sketch.add_line sketch=Path from=15,55 to=60,55
+cane: 2 steps
+  Round        ok  1 circle, 0 constraints, free to move 3 ways
+  Path         ok  2 lines, 1 arc, 0 constraints, free to move 13 ways
+wrote cane.sb
+$ sketchbillet_cli run --open cane.sb --save cane.sb feature.add_sweep sketch=Round path=Path name=Cane
+cane: 3 steps
+  Round        ok  1 circle, 0 constraints, free to move 3 ways
+  Path         ok  2 lines, 1 arc, 0 constraints, free to move 13 ways
+  Cane         ok  volume 5456.92 mm^3  mass 6.77 g (PLA)
+wrote cane.sb
+```
+
+Its volume is the circle's area times the path's length: π × 4² × (40 + 7.5π
++ 45) = 5456.92 mm³. Each side face is named for the circle and the piece of the
+path it runs along:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli open cane.sb --faces Cane
+cane: 3 steps
+  Round        ok  1 circle, 0 constraints, free to move 3 ways
+  Path         ok  2 lines, 1 arc, 0 constraints, free to move 13 ways
+  Cane         ok  volume 5456.92 mm^3  mass 6.77 g (PLA)
+faces of Cane: 5
+   1  flat         50.27 mm^2  at 0.00,0.00,0.00  start of Cane
+   2  cylinder   1005.31 mm^2  at 0.00,0.00,20.00  side from Circle1 of Round, along Line1 of Path (Cane)
+   3  ring        592.18 mm^2  at 5.11,0.00,49.89  side from Circle1 of Round, along Arc1 of Path (Cane)
+   4  cylinder   1130.97 mm^2  at 37.50,0.00,55.00  side from Circle1 of Round, along Line2 of Path (Cane)
+   5  flat         50.27 mm^2  at 60.00,0.00,55.00  end of Cane
+```
+
+A path that doesn't start on the shape's sketch plane, here 5 mm above it, says
+so:
+
+<!-- cli-example exit=1 -->
+```console
+$ sketchbillet_cli run --open cane.sb --save away.sb feature.add_sketch plane=xz name=Away
+cane: 4 steps
+  Round        ok  1 circle, 0 constraints, free to move 3 ways
+  Path         ok  2 lines, 1 arc, 0 constraints, free to move 13 ways
+  Cane         ok  volume 5456.92 mm^3  mass 6.77 g (PLA)
+  Away         ok  empty
+wrote away.sb
+$ sketchbillet_cli run --open away.sb --save away.sb sketch.add_line sketch=Away from=0,5 to=0,30
+cane: 4 steps
+  Round        ok  1 circle, 0 constraints, free to move 3 ways
+  Path         ok  2 lines, 1 arc, 0 constraints, free to move 13 ways
+  Cane         ok  volume 5456.92 mm^3  mass 6.77 g (PLA)
+  Away         ok  1 line, 0 constraints, free to move 4 ways
+wrote away.sb
+$ sketchbillet_cli run --open away.sb feature.add_sweep sketch=Round path=Away name=Off
+cane: 5 steps
+  Round        ok  1 circle, 0 constraints, free to move 3 ways
+  Path         ok  2 lines, 1 arc, 0 constraints, free to move 13 ways
+  Cane         ok  volume 5456.92 mm^3  mass 6.77 g (PLA)
+  Away         ok  1 line, 0 constraints, free to move 4 ways
+  Off          failed
+    error [kernel.sweep.start]: Off: The path must start on the shape's sketch plane. Move the path's end onto that plane, or sketch the shape where the path starts.
+```
 
 ## feature.add_hole
 

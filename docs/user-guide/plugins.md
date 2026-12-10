@@ -61,6 +61,7 @@ loaded   sb.modeling 0.1.0  Modeling (built in)
            command feature.add_revolve
            command feature.add_shell
            command feature.add_sketch
+           command feature.add_sweep
            command feature.delete
            command feature.duplicate
            command feature.import
@@ -122,6 +123,7 @@ loaded   sb.modeling 0.1.0  Modeling (built in)
            action  Model/Modify > Unlink Copy  (feature.unlink)
            action  Model/Create > Extrude  (feature.add_extrude)
            action  Model/Create > Revolve  (feature.add_revolve)
+           action  Model/Create > Sweep  (feature.add_sweep)
            action  Model/Create > Hole  (feature.add_hole)
            action  Model/Create > Hole from two edges  (feature.add_hole)
            action  Model/Pattern > Linear pattern  (feature.add_pattern)

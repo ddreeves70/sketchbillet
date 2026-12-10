@@ -2571,6 +2571,31 @@
       "out": "docs/user-guide/images/ref-wing-knob.png",
       "part": "wing-knob",
       "size": "480x320"
+    },
+    {
+      "out": "docs/user-guide/images/sweep-cane.png",
+      "size": "560x380",
+      "commands": [
+        "run --save cane.sb feature.add_sketch plane=xy name=Round",
+        "run --open cane.sb --save cane.sb sketch.add_circle sketch=Round center=0,0 radius=4",
+        "run --open cane.sb --save cane.sb feature.add_sketch plane=xz name=Path",
+        "run --open cane.sb --save cane.sb sketch.add_line sketch=Path from=0,0 to=0,40",
+        "run --open cane.sb --save cane.sb sketch.add_arc sketch=Path center=15,40 radius=15 start=90 end=180",
+        "run --open cane.sb --save cane.sb sketch.add_line sketch=Path from=15,55 to=60,55",
+        "run --open cane.sb --save cane.sb feature.add_sweep sketch=Round path=Path name=Cane"
+      ],
+      "show": [
+        {
+          "file": "cane.sb",
+          "step": "Cane",
+          "color": "blue"
+        }
+      ]
+    },
+    {
+      "out": "docs/user-guide/images/ref-drawer-pull.png",
+      "part": "drawer-pull",
+      "size": "480x320"
     }
   ]
 }
