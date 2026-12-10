@@ -226,6 +226,17 @@ Outcome build(IKernel& k, const json& c, const std::filesystem::path& dir) {
             path.pieces = loop2(step.at("path"));
             path.closed = step.value("closed", false);
             r = k.sweep(shapes.at(step.at("face").get<std::string>()), path);
+        } else if (op == "loft") {
+            // Through `sections`, in order: each an earlier face step's id, or a point
+            // [x, y, z] for a pointed end; `sides` "straight" or "smooth" (default).
+            std::vector<kernel::LoftSection> sections;
+            for (const auto& section : step.at("sections")) {
+                if (section.is_string())
+                    sections.push_back({shapes.at(section.get<std::string>()), {}});
+                else
+                    sections.push_back({{}, vec3(section)});
+            }
+            r = k.loft(sections, step.value("sides", std::string("smooth")) == "straight");
         } else if (op == "helix") {
             // A face carried round and up a helix: `about` a point on its axis (default
             // 0, 0, 0), `axis` its direction (default up), `pitch` mm per turn, `turns`,

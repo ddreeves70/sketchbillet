@@ -40,6 +40,7 @@ volumes and sketch lengths in the design's unit. Positions and sizes are written
 | [`feature.add_extrude`](#featureadd_extrude) | Turns a sketch's closed shapes into a solid |
 | [`feature.add_revolve`](#featureadd_revolve) | Turns a sketch's closed shapes around a line into a solid |
 | [`feature.add_sweep`](#featureadd_sweep) | Carries a sketch's closed shapes along a path drawn in another sketch, or round a helix |
+| [`feature.add_loft`](#featureadd_loft) | Blends from one sketch's shape to the next, through two or more sketches |
 | [`feature.add_hole`](#featureadd_hole) | Drills holes for screws: simple, counterbored or countersunk |
 | [`feature.add_pattern`](#featureadd_pattern) | Repeats holes, joins and cuts, or copies a body, in a row, a grid or round a circle |
 | [`feature.add_mirror`](#featureadd_mirror) | A mirror image of holes, joins and cuts, or of a body, across a plane |
@@ -2269,6 +2270,139 @@ coil: 3 steps
   Spring       ok  volume 592.18 mm^3  mass 0.73 g (PLA)
   Tight        failed
     error [kernel.helix.coils]: Tight: The coils would run into each other: the shape is 2.00 mm tall along the axis, so each turn must climb more than that. Make the pitch bigger, or the shape shorter.
+```
+
+## feature.add_loft
+
+Makes a solid that blends from one sketch's shape to the next, through two or
+more sketches in order, like a vase from a square to a circle. Each sketch has
+one closed shape (helper lines are left out), or one shape with one hole for a
+hollow loft (then every sketch needs a hole); the first or last may have just
+one point instead, for a pointed end. Two sketches in a row can't be in the
+same plane, and they must be in order from one end to the other. Each shape's
+corners are matched to the nearest on the next, so the sides don't twist. See
+[Loft](../user-guide/loft.md).
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `sections` | step names | yes | The sketches it goes through, in order, like `Square,Round`: two or more |
+| `sides` | `smooth` or `straight` | no | `smooth`: curving through every sketch's shape; `straight`: in a straight line from each to the next. Default `smooth` |
+| `operation` | `new`, `join` or `cut` | no | `new`: a body of its own; `join`: added to a body; `cut`: taken out of a body. Default `join` for a first shape sketched on a [face](#featureadd_sketch) of a body, otherwise `new` |
+| `body` | step name | no | For `join` or `cut`: the body. Default the body the first sketch is on |
+| `name` | text | no | Step name. Default `Loft1`, `Loft2`, ... |
+
+A spool, narrow in the middle: circles of radius 10 mm on the ground, 5 mm on a plane
+15 mm up, and 10 mm on a plane 30 mm up, lofted smooth. The smooth side curves
+through the three radii as a parabola, so the volume is π × 1400 = 4398.23 mm³:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --save spool.sb feature.add_sketch plane=xy name=Base
+spool: 1 step
+  Base         ok  empty
+wrote spool.sb
+$ sketchbillet_cli run --open spool.sb --save spool.sb sketch.add_circle sketch=Base center=0,0 radius=10
+spool: 1 step
+  Base         ok  1 circle, 0 constraints, free to move 3 ways
+wrote spool.sb
+$ sketchbillet_cli run --open spool.sb --save spool.sb feature.add_plane offset=15 name=WaistPlane
+spool: 2 steps
+  Base         ok  1 circle, 0 constraints, free to move 3 ways
+  WaistPlane   ok  plane through 0.00,0.00,15.00 mm, facing 0.00,0.00,1.00
+wrote spool.sb
+$ sketchbillet_cli run --open spool.sb --save spool.sb feature.add_sketch on=WaistPlane name=Waist
+spool: 3 steps
+  Base         ok  1 circle, 0 constraints, free to move 3 ways
+  WaistPlane   ok  plane through 0.00,0.00,15.00 mm, facing 0.00,0.00,1.00
+  Waist        ok  empty
+wrote spool.sb
+$ sketchbillet_cli run --open spool.sb --save spool.sb sketch.add_circle sketch=Waist center=0,0 radius=5
+spool: 3 steps
+  Base         ok  1 circle, 0 constraints, free to move 3 ways
+  WaistPlane   ok  plane through 0.00,0.00,15.00 mm, facing 0.00,0.00,1.00
+  Waist        ok  1 circle, 0 constraints, free to move 3 ways
+wrote spool.sb
+$ sketchbillet_cli run --open spool.sb --save spool.sb feature.add_plane offset=30 name=RimPlane
+spool: 4 steps
+  Base         ok  1 circle, 0 constraints, free to move 3 ways
+  WaistPlane   ok  plane through 0.00,0.00,15.00 mm, facing 0.00,0.00,1.00
+  Waist        ok  1 circle, 0 constraints, free to move 3 ways
+  RimPlane     ok  plane through 0.00,0.00,30.00 mm, facing 0.00,0.00,1.00
+wrote spool.sb
+$ sketchbillet_cli run --open spool.sb --save spool.sb feature.add_sketch on=RimPlane name=Rim
+spool: 5 steps
+  Base         ok  1 circle, 0 constraints, free to move 3 ways
+  WaistPlane   ok  plane through 0.00,0.00,15.00 mm, facing 0.00,0.00,1.00
+  Waist        ok  1 circle, 0 constraints, free to move 3 ways
+  RimPlane     ok  plane through 0.00,0.00,30.00 mm, facing 0.00,0.00,1.00
+  Rim          ok  empty
+wrote spool.sb
+$ sketchbillet_cli run --open spool.sb --save spool.sb sketch.add_circle sketch=Rim center=0,0 radius=10
+spool: 5 steps
+  Base         ok  1 circle, 0 constraints, free to move 3 ways
+  WaistPlane   ok  plane through 0.00,0.00,15.00 mm, facing 0.00,0.00,1.00
+  Waist        ok  1 circle, 0 constraints, free to move 3 ways
+  RimPlane     ok  plane through 0.00,0.00,30.00 mm, facing 0.00,0.00,1.00
+  Rim          ok  1 circle, 0 constraints, free to move 3 ways
+wrote spool.sb
+$ sketchbillet_cli run --open spool.sb --save spool.sb feature.add_loft sections=Base,Waist,Rim name=Spool
+spool: 6 steps
+  Base         ok  1 circle, 0 constraints, free to move 3 ways
+  WaistPlane   ok  plane through 0.00,0.00,15.00 mm, facing 0.00,0.00,1.00
+  Waist        ok  1 circle, 0 constraints, free to move 3 ways
+  RimPlane     ok  plane through 0.00,0.00,30.00 mm, facing 0.00,0.00,1.00
+  Rim          ok  1 circle, 0 constraints, free to move 3 ways
+  Spool        ok  volume 4398.23 mm^3  mass 5.45 g (PLA)
+wrote spool.sb
+```
+
+With straight sides it's two frustums instead, each 15 mm tall: 2 × π × 15 ÷ 3
+× (10² + 10 × 5 + 5²) = 5497.79 mm³. Each straight side is named for the circle
+it starts from:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open spool.sb --save straight.sb feature.add_loft sections=Base,Waist,Rim sides=straight name=Straight
+spool: 7 steps
+  Base         ok  1 circle, 0 constraints, free to move 3 ways
+  WaistPlane   ok  plane through 0.00,0.00,15.00 mm, facing 0.00,0.00,1.00
+  Waist        ok  1 circle, 0 constraints, free to move 3 ways
+  RimPlane     ok  plane through 0.00,0.00,30.00 mm, facing 0.00,0.00,1.00
+  Rim          ok  1 circle, 0 constraints, free to move 3 ways
+  Spool        ok  volume 4398.23 mm^3  mass 5.45 g (PLA)
+  Straight     ok  volume 5497.79 mm^3  mass 6.82 g (PLA)
+wrote straight.sb
+$ sketchbillet_cli open straight.sb --faces Straight
+spool: 7 steps
+  Base         ok  1 circle, 0 constraints, free to move 3 ways
+  WaistPlane   ok  plane through 0.00,0.00,15.00 mm, facing 0.00,0.00,1.00
+  Waist        ok  1 circle, 0 constraints, free to move 3 ways
+  RimPlane     ok  plane through 0.00,0.00,30.00 mm, facing 0.00,0.00,1.00
+  Rim          ok  1 circle, 0 constraints, free to move 3 ways
+  Spool        ok  volume 4398.23 mm^3  mass 5.45 g (PLA)
+  Straight     ok  volume 5497.79 mm^3  mass 6.82 g (PLA)
+faces of Straight: 4
+   1  flat        314.16 mm^2  at 0.00,0.00,0.00  start of Straight
+   2  cone        745.09 mm^2  at 0.00,0.00,6.67  side from Circle1 of Base (Straight)
+   3  cone        745.09 mm^2  at 0.00,0.00,23.33  side from Circle1 of Waist (Straight)
+   4  flat        314.16 mm^2  at 0.00,0.00,30.00  end of Straight
+```
+
+Sketches out of order, here the rim before the waist, would make the loft turn
+back through itself:
+
+<!-- cli-example exit=1 -->
+```console
+$ sketchbillet_cli run --open spool.sb feature.add_loft sections=Base,Rim,Waist name=Mixed
+spool: 7 steps
+  Base         ok  1 circle, 0 constraints, free to move 3 ways
+  WaistPlane   ok  plane through 0.00,0.00,15.00 mm, facing 0.00,0.00,1.00
+  Waist        ok  1 circle, 0 constraints, free to move 3 ways
+  RimPlane     ok  plane through 0.00,0.00,30.00 mm, facing 0.00,0.00,1.00
+  Rim          ok  1 circle, 0 constraints, free to move 3 ways
+  Spool        ok  volume 4398.23 mm^3  mass 5.45 g (PLA)
+  Mixed        failed
+    error [kernel.loft.order]: Mixed: The shapes aren't in order: the loft would go to shape 2 and then turn back. Pick the sketches in order, from one end to the other.
 ```
 
 ## feature.add_hole

@@ -244,7 +244,9 @@ class PluginContext;
 /// kernel::SweepPath, OriginKind::Path and sketch::findPath().
 /// Version 91 adds sweeps along a helix (kernel::Helix, IKernel::sweepHelix(),
 /// model::SweepHelix and SweepFeature's helix()) and ActionSpec::fromSelectionAtLeast.
-inline constexpr int kPluginApiVersion = 91;
+/// Version 92 adds the Loft step (LoftFeature, FeatureType::Loft), IKernel::loft(),
+/// kernel::LoftSection and OriginKind::Section.
+inline constexpr int kPluginApiVersion = 92;
 
 /// The function every plugin provides. SketchBillet calls it once, at start, to let the
 /// plugin add its commands and start listening to events.

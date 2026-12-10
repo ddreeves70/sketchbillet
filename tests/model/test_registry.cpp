@@ -74,6 +74,7 @@ TEST_CASE("The built-in registry lists its commands sorted by name", "[model][re
                                               "feature.add_extrude",
                                               "feature.add_fillet",
                                               "feature.add_hole",
+                                              "feature.add_loft",
                                               "feature.add_mirror",
                                               "feature.add_move",
                                               "feature.add_pattern",

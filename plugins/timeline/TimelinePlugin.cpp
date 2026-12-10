@@ -85,6 +85,8 @@ std::string_view iconOf(const model::Feature& f) {
             return i::revolve_svg;
         case model::FeatureType::Sweep:
             return i::sweep_svg;
+        case model::FeatureType::Loft:
+            return i::loft_svg;
         case model::FeatureType::Hole:
             return i::hole_svg;
         case model::FeatureType::Pattern:

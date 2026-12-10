@@ -334,6 +334,32 @@ Then, to make the change:
 $ sketchbillet_cli run --open part.sb --save part.sb sketch.set_value sketch=BoxSketch constraint=Width value=105
 ```
 
+### Lamp shade
+
+![A tapered round lamp shade, wide at the bottom and narrow at the top, open at both ends](images/ref-lamp-shade.png)
+
+A shade for a small lamp: a tapered tube with walls 2 mm thick, 80 mm across at the bottom and 40 mm across at the top, 50 mm tall. Two rings, one on the ground and one on a plane 50 mm up, are lofted with straight sides; each has a hole, so the loft is hollow.
+
+**Uses:** sketch, construction plane, dimensions, loft with holes (hollow). **Try:** make it 70 mm tall instead of 50 mm (TopPlane's Offset): the rings stay the same size.
+
+```console
+$ sketchbillet_cli run --save part.sb feature.add_sketch plane=xy name=Bottom
+$ sketchbillet_cli run --open part.sb --save part.sb sketch.add_circle sketch=Bottom center=0,0 radius=40
+$ sketchbillet_cli run --open part.sb --save part.sb sketch.add_circle sketch=Bottom center=0,0 radius=38
+$ sketchbillet_cli run --open part.sb --save part.sb sketch.constrain sketch=Bottom kind=radius on=Circle1 value=40 name=Outside
+$ sketchbillet_cli run --open part.sb --save part.sb feature.add_plane offset=50 name=TopPlane
+$ sketchbillet_cli run --open part.sb --save part.sb feature.add_sketch on=TopPlane name=Top
+$ sketchbillet_cli run --open part.sb --save part.sb sketch.add_circle sketch=Top center=0,0 radius=20
+$ sketchbillet_cli run --open part.sb --save part.sb sketch.add_circle sketch=Top center=0,0 radius=18
+$ sketchbillet_cli run --open part.sb --save part.sb feature.add_loft sections=Bottom,Top sides=straight name=Shade
+```
+
+Then, to make the change:
+
+```console
+$ sketchbillet_cli run --open part.sb --save part.sb feature.set_value feature=TopPlane setting=offset value=70
+```
+
 ## Knobs
 
 ### D-shaft knob

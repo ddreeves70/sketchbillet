@@ -29,6 +29,7 @@
 #include <BRepOffsetAPI_MakePipe.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
+#include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
@@ -1185,6 +1186,231 @@ public:
             return result;
         } catch (const Standard_Failure& e) {
             return failed("kernel.helix.failed", "The shape couldn't be swept along the helix.", describe(e));
+        }
+    }
+
+    OpResult loft(const std::vector<LoftSection>& sections, bool straight) override {
+        if (sections.size() < 2) {
+            return failed("kernel.loft.sections",
+                          "A loft needs two or more shapes to go through, in order, like a square and a "
+                          "circle above it.");
+        }
+        try {
+            // Each section: its face, outline and hole (if any); or a point.
+            struct Section {
+                TopoDS_Face face;
+                TopoDS_Wire outer, hole;
+                gp_Pln plane;
+                TopoDS_Vertex point;
+            };
+            std::vector<Section> in(sections.size());
+            int holes = -1;
+            for (std::size_t k = 0; k < sections.size(); ++k) {
+                const bool end = k == 0 || k + 1 == sections.size();
+                if (!sections[k].face.valid()) {
+                    if (!end) {
+                        return failed("kernel.loft.point",
+                                      "A point can only be a loft's first or last shape, for a pointed end. "
+                                      "Put it at one end, or use a shape there instead.");
+                    }
+                    const Point3& p = sections[k].point;
+                    in[k].point = BRepBuilderAPI_MakeVertex(gp_Pnt(p.x, p.y, p.z)).Vertex();
+                    continue;
+                }
+                const TopoDS_Shape* s = unwrap(sections[k].face);
+                Handle(Geom_Plane) plane;
+                if (s && s->ShapeType() == TopAbs_FACE)
+                    plane = Handle(Geom_Plane)::DownCast(BRep_Tool::Surface(TopoDS::Face(*s)));
+                if (plane.IsNull()) return failed("kernel.loft.input", "A loft goes through flat shapes.");
+                in[k].face = TopoDS::Face(*s);
+                in[k].plane = plane->Pln();
+                in[k].outer = BRepTools::OuterWire(in[k].face);
+                int count = 0;
+                for (TopExp_Explorer ex(in[k].face, TopAbs_WIRE); ex.More(); ex.Next()) {
+                    if (ex.Current().IsSame(in[k].outer)) continue;
+                    in[k].hole = TopoDS::Wire(ex.Current());
+                    ++count;
+                }
+                if (count > 1 || (holes >= 0 && count != holes)) {
+                    return failed(
+                        "kernel.loft.holes",
+                        "Every shape a loft goes through needs the same holes: none, or one each (a "
+                        "hollow loft). Give each shape one hole, or take the holes out.");
+                }
+                holes = count;
+            }
+            if (holes > 0 && (in.front().face.IsNull() || in.back().face.IsNull())) {
+                return failed("kernel.loft.holes",
+                              "A hollow loft can't end in a point. Use a shape with a hole there instead.");
+            }
+            if (holes < 0)
+                return failed("kernel.loft.sections", "A loft needs at least one shape, not only points.");
+            // Two sections in a row in one plane would make a flat, empty piece.
+            for (std::size_t k = 0; k + 1 < in.size(); ++k) {
+                const auto onPlane = [](const Section& a, const Section& b) {
+                    if (a.face.IsNull()) return false;
+                    if (!b.face.IsNull()) {
+                        return a.plane.Axis().Direction().IsParallel(b.plane.Axis().Direction(), 1e-9) &&
+                               a.plane.Distance(b.plane.Location()) < 1e-6;
+                    }
+                    return a.plane.Distance(BRep_Tool::Pnt(b.point)) < 1e-6;
+                };
+                if (onPlane(in[k], in[k + 1]) || onPlane(in[k + 1], in[k])) {
+                    return failed("kernel.loft.plane",
+                                  "Two shapes in a row are in the same plane, so there's nothing to blend "
+                                  "between them. Sketch each shape on its own plane, like one 30 mm above "
+                                  "the other.");
+                }
+            }
+            // In order: from each section's middle to the next, never turning back.
+            std::vector<gp_Pnt> middles;
+            for (const auto& sec : in) {
+                if (sec.face.IsNull()) {
+                    middles.push_back(BRep_Tool::Pnt(sec.point));
+                } else {
+                    GProp_GProps area;
+                    BRepGProp::SurfaceProperties(sec.face, area);
+                    middles.push_back(area.CentreOfMass());
+                }
+            }
+            for (std::size_t k = 0; k + 2 < middles.size(); ++k) {
+                const gp_Vec a(middles[k], middles[k + 1]), b(middles[k + 1], middles[k + 2]);
+                if (a.Dot(b) <= 0) {
+                    return failed("kernel.loft.order",
+                                  "The shapes aren't in order: the loft would go to shape " +
+                                      std::to_string(k + 2) +
+                                      " and then turn back. Pick the sketches in order, from one end to the "
+                                      "other.");
+                }
+            }
+            const auto crosses = [] {
+                return failed("kernel.loft.crosses",
+                              "The loft's sides would cross each other. Check the shapes are in order, and "
+                              "that each is turned the same way as the next.");
+            };
+
+            // One loft through the outlines, and one through the holes to cut out.
+            struct Made {
+                TopoDS_Shape shape;
+                std::vector<std::vector<Origin>> faces;
+            };
+            const auto through = [&](bool inner) -> std::optional<Made> {
+                BRepOffsetAPI_ThruSections mk(Standard_True, straight ? Standard_True : Standard_False);
+                mk.CheckCompatibility(Standard_True);
+                for (const auto& s : in) {
+                    if (s.face.IsNull())
+                        mk.AddVertex(s.point);
+                    else
+                        mk.AddWire(inner ? s.hole : s.outer);
+                }
+                mk.Build();
+                if (!mk.IsDone() || mk.Shape().IsNull()) return std::nullopt;
+                TopoDS_Shape shape = mk.Shape();
+                if (volumeOf(shape) < 0) shape.Reverse();
+                if (!BRepCheck_Analyzer(shape).IsValid() || !(volumeOf(shape) > 1e-9) ||
+                    !BRepAlgoAPI_Check(shape, Standard_True, Standard_True).IsValid())
+                    return std::nullopt;
+                Made out{shape, {}};
+                const Maps res(shape);
+                out.faces.resize(static_cast<std::size_t>(res.faces.Extent()));
+                // Each side from the section it starts at, and that section's edge
+                // that made it. OCCT gives each edge's whole column of faces, one per
+                // pair of sections in a row for straight sides, or one spanning them
+                // all for smooth ones.
+                std::vector<std::map<int, int>> edgeOf(in.size());  // face number to edge number
+                for (std::size_t k = 0; k < in.size(); ++k) {
+                    if (in[k].face.IsNull()) continue;
+                    const Maps edges(in[k].face);
+                    for (TopExp_Explorer ex(inner ? in[k].hole : in[k].outer, TopAbs_EDGE); ex.More();
+                         ex.Next()) {
+                        const int e = edges.edges.FindIndex(ex.Current());
+                        if (e <= 0) continue;
+                        for (const auto& g : mk.Generated(ex.Current())) {
+                            for (TopExp_Explorer f(g, TopAbs_FACE); f.More(); f.Next()) {
+                                const int at = res.faces.FindIndex(f.Current());
+                                if (at > 0) edgeOf[k].emplace(at, e - 1);
+                            }
+                        }
+                    }
+                }
+                // Whether a face has a corner on a section: in its plane, or at its point.
+                const auto touches = [&](const TopoDS_Shape& face, const Section& s) {
+                    for (TopExp_Explorer v(face, TopAbs_VERTEX); v.More(); v.Next()) {
+                        const gp_Pnt p = BRep_Tool::Pnt(TopoDS::Vertex(v.Current()));
+                        if (s.face.IsNull() ? p.Distance(BRep_Tool::Pnt(s.point)) < 1e-6
+                                            : s.plane.Distance(p) < 1e-6)
+                            return true;
+                    }
+                    return false;
+                };
+                std::size_t firstFace = 0;
+                while (in[firstFace].face.IsNull()) ++firstFace;
+                for (int at = 1; at <= res.faces.Extent(); ++at) {
+                    std::size_t from = firstFace;
+                    if (straight) {
+                        for (std::size_t k = 0; k + 1 < in.size(); ++k) {
+                            if (touches(res.faces(at), in[k]) && touches(res.faces(at), in[k + 1])) {
+                                from = k;
+                                break;
+                            }
+                        }
+                    }
+                    // A point has no edges: a side from it is named for the next section's.
+                    std::size_t by = from;
+                    if (in[by].face.IsNull()) ++by;
+                    const auto e = edgeOf[by].find(at);
+                    if (e == edgeOf[by].end()) continue;
+                    out.faces[static_cast<std::size_t>(at - 1)] = {
+                        {static_cast<int>(from), OriginKind::Section, static_cast<int>(from)},
+                        {static_cast<int>(by), OriginKind::Edge, e->second}};
+                }
+                for (const auto& [end, kind] : {std::pair{mk.FirstShape(), OriginKind::Start},
+                                                std::pair{mk.LastShape(), OriginKind::End}}) {
+                    if (end.IsNull()) continue;
+                    for (TopExp_Explorer ex(end, TopAbs_FACE); ex.More(); ex.Next()) {
+                        const int at = res.faces.FindIndex(ex.Current());
+                        if (at > 0) out.faces[static_cast<std::size_t>(at - 1)] = {{0, kind, -1}};
+                    }
+                }
+                return out;
+            };
+            auto outer = through(false);
+            if (!outer) return crosses();
+            if (holes == 0) {
+                OpResult out{wrap(outer->shape), {}, {}};
+                out.history.faces = std::move(outer->faces);
+                return out;
+            }
+
+            auto inner = through(true);
+            if (!inner) return crosses();
+            BRepAlgoAPI_Cut cut(outer->shape, inner->shape);
+            if (!cut.IsDone() || cut.Shape().IsNull()) return crosses();
+            const TopoDS_Shape made = cut.Shape();
+            if (!BRepCheck_Analyzer(made).IsValid() || !(volumeOf(made) > 1e-9)) return crosses();
+            // Each face of the hollow loft from the outer loft's face or the inner's.
+            OpResult out{wrap(made), {}, {}};
+            const Maps res(made);
+            out.history.faces.resize(static_cast<std::size_t>(res.faces.Extent()));
+            for (const auto* from : {&*outer, &*inner}) {
+                const Maps was(from->shape);
+                for (int i = 1; i <= was.faces.Extent(); ++i) {
+                    const auto& origin = from->faces[static_cast<std::size_t>(i - 1)];
+                    const bool endFace = !origin.empty() && (origin.front().kind == OriginKind::Start ||
+                                                             origin.front().kind == OriginKind::End);
+                    if (from == &*inner && endFace) continue;  // the hole's ends are cut away
+                    std::vector<TopoDS_Shape> now;
+                    if (res.faces.FindIndex(was.faces(i)) > 0) now.push_back(was.faces(i));
+                    for (const auto& m : cut.Modified(was.faces(i))) now.push_back(m);
+                    for (const auto& f : now) {
+                        const int at = res.faces.FindIndex(f);
+                        if (at > 0) out.history.faces[static_cast<std::size_t>(at - 1)] = origin;
+                    }
+                }
+            }
+            return out;
+        } catch (const Standard_Failure& e) {
+            return failed("kernel.loft.failed", "The shapes couldn't be lofted into a solid.", describe(e));
         }
     }
 

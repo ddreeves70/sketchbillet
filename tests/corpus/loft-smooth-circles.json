@@ -1,0 +1,132 @@
+{
+  "name": "loft-smooth-circles",
+  "description": "A smooth loft through three centered circles: radius 10 mm on the ground, 5 mm 15 mm up, and 10 mm 30 mm up. The smooth side curves through the three radii as the parabola r = 5 + 5 u^2, with u from -1 to 1 over the 30 mm, so its volume is pi x 15 x the integral of (5 + 5 u^2)^2 du from -1 to 1 = pi x 15 x (50 + 100/3 + 10) = 1400 pi = 4398.229715 mm^3. Its area is the two end discs, 200 pi, plus the side, 2 pi x 15 x the integral of r sqrt(1 + (2u/3)^2) du from -1 to 1: 1989.759744 mm^2 in all. It is 20 mm across at both ends and 10 mm at its waist. One side face spanning all three circles, and the two ends.",
+  "steps": [
+    {
+      "id": "base",
+      "op": "face",
+      "plane": {
+        "origin": [
+          0,
+          0,
+          0
+        ],
+        "x": [
+          1,
+          0,
+          0
+        ],
+        "y": [
+          0,
+          1,
+          0
+        ]
+      },
+      "outer": [
+        {
+          "circle": {
+            "center": [
+              0,
+              0
+            ],
+            "radius": 10
+          }
+        }
+      ]
+    },
+    {
+      "id": "waist",
+      "op": "face",
+      "plane": {
+        "origin": [
+          0,
+          0,
+          15
+        ],
+        "x": [
+          1,
+          0,
+          0
+        ],
+        "y": [
+          0,
+          1,
+          0
+        ]
+      },
+      "outer": [
+        {
+          "circle": {
+            "center": [
+              0,
+              0
+            ],
+            "radius": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": "rim",
+      "op": "face",
+      "plane": {
+        "origin": [
+          0,
+          0,
+          30
+        ],
+        "x": [
+          1,
+          0,
+          0
+        ],
+        "y": [
+          0,
+          1,
+          0
+        ]
+      },
+      "outer": [
+        {
+          "circle": {
+            "center": [
+              0,
+              0
+            ],
+            "radius": 10
+          }
+        }
+      ]
+    },
+    {
+      "id": "bowl",
+      "op": "loft",
+      "sections": [
+        "base",
+        "waist",
+        "rim"
+      ]
+    }
+  ],
+  "expect": {
+    "valid": true,
+    "volume": 4398.229715,
+    "area": 1989.759744,
+    "bounds": [
+      [
+        -10.0,
+        -10.0,
+        -0.0
+      ],
+      [
+        10.0,
+        10.0,
+        30.0
+      ]
+    ],
+    "solids": 1,
+    "faces": 3,
+    "edges": 3,
+    "vertices": 2
+  }
+}

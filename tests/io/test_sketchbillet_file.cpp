@@ -538,14 +538,15 @@ TEST_CASE("files from a newer SketchBillet ask the student to update", "[io]") {
 }
 
 TEST_CASE("an unknown kind of step is named in the message", "[io]") {
+    // A kind SketchBillet doesn't have (this was "Loft" until lofts came).
     auto r = io::readBytes(makeZip({{"manifest.json", manifest()},
                                     {"timeline.json", timeline()},
-                                    {"features/" + kBoxId + ".json", boxFeature("Loft")}}),
+                                    {"features/" + kBoxId + ".json", boxFeature("Emboss")}}),
                            "x.sb");
     CHECK_FALSE(r.ok());
     CHECK(firstCode(r) == "file.unknown_step");
     CHECK(r.issues.front().message.find("Box1") != std::string::npos);
-    CHECK(r.issues.front().message.find("Loft") != std::string::npos);
+    CHECK(r.issues.front().message.find("Emboss") != std::string::npos);
 }
 
 TEST_CASE("a hand-made file with only the required parts opens", "[io]") {

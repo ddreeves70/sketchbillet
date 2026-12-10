@@ -2,7 +2,7 @@
 
 > **Draft, for review.** Phase 4's last item (see the [roadmap](roadmap.md)),
 > after [Assemblies](assemblies.md) and [Drawings](drawings.md): "More features:
-> sweep, loft, draft, rib, thread." Parts 1 and 2 are built (see
+> sweep, loft, draft, rib, thread." Parts 1 to 3 are built (see
 > [Building it](#building-it)). The five questions were settled on Dec 10,
 > 2026, when this plan was merged as drafted (see [Choices](#choices)). Changes
 > to `sb_model`, `sb_kernel`, naming and the file format need a line-by-line
@@ -25,7 +25,7 @@ This page plans five new kinds of step for them, in the order they get built:
 | --- | --- | --- |
 | 1. Sweep | A sketch's shape swept along a path: a sketch's lines, arcs and splines | Done |
 | 2. Helix | A sweep along a coil: springs, spirals, and what threads are made of | Done |
-| 3. Loft | A solid that blends from one sketch's shape to the next, through two or more | Planned |
+| 3. Loft | A solid that blends from one sketch's shape to the next, through two or more | Done |
 | 4. Rib | A thin wall from a sketch line, grown until it meets the body | Planned |
 | 5. Draft | Faces tilted a few degrees from a pull direction; and an extrude that tapers | Planned |
 | 6. Thread | A real thread on a round face, outside or inside, from the screw sizes, with room to fit when printed | Planned |
@@ -150,6 +150,31 @@ from square to round.
 the next after the curve of section `n` it starts at; the ends `start:<curve>`
 and `end:<curve>`. A smooth loft's faces span every section: `side:<curve>`.
 
+**As built (Dec 2026):**
+
+- **Naming** is `side:<curve>` for straight sides too, without the `<n>`: a
+  curve's id already says which sketch, so the section number adds nothing. A
+  side from a point is named for the next section's curve. Where matching the
+  corners splits a side in two (a square's side meeting a circle's seam), the
+  two pieces are numbered, as other repeats are. This needs the naming review.
+- **Matching** is OCCT's (`CheckCompatibility`), which lines up each shape's
+  corners with the next's. A square to a circle doesn't twist; a square to the
+  same square turned 45 degrees does, as drawn.
+- **In order:** the sections must go from one end to the other: from each
+  section's middle to the next, the loft can't turn back (`kernel.loft.order`).
+  Out of order, OCCT made a solid that passed every check but folded through
+  itself.
+- **Hollow lofts** are one loft through the outlines, less one through the
+  holes.
+- Sections from **flat faces of a body**, and the **start at** choice to undo a
+  twist, are in [Not yet](#not-yet).
+
+**Volume, worked out by hand:** a straight loft between shapes whose corners
+match is, a slice `t` of the way up, `(1-t)^2 A1 + t^2 A2 + 2t(1-t) K` in
+area, `K = 1/2 sum(p_i x q_(i+1) + q_i x p_(i+1))`, so its volume is
+`h (A1/3 + A2/3 + K/6)`: a frustum for two squares, `h/3 (A1 + A2 + sqrt(A1 A2))`.
+A smooth loft through three circles curves through their radii as a parabola.
+
 ## 4. Rib
 
 **What the student does:** on a sketch through the middle of an L bracket,
@@ -238,8 +263,9 @@ reference parts use.
   with pictures rendered from real parts.
 - **CLI reference:** a section and a tested example in `commands.md` for each
   new command.
-- **Reference parts:** a bent handle (sweep), a spring (helix), a square-to-round
-  vase (loft), a ribbed shelf bracket (rib), an ice-tray mold (draft), and an
+- **Reference parts:** a bent handle (sweep), a spring (helix), a lamp shade
+  (loft: hollow, with a volume worked out by hand; the square-to-round vase is
+  tutorial 13's), a ribbed shelf bracket (rib), an ice-tray mold (draft), and an
   M6 bolt and nut and a jar's lid (thread), each checked against volumes worked
   out by hand, before and after a change.
 - **Tutorial 13: a vase.** A loft from a square to a circle, shelled, printed
@@ -291,7 +317,9 @@ thread (part 6) is a sweep along a helix.
 2. Helix paths (done, Dec 10, 2026): `IKernel::sweepHelix`, `feature.add_sweep`
    without a path, **Sweep** with one sketch picked, the compression spring
    reference part and the `sweep-helix-spring` corpus case.
-3. Loft.
+3. Loft (done, Dec 10, 2026): `IKernel::loft`, `feature.add_loft`, the **Loft**
+   button, the lamp shade reference part and the `loft-square-frustum` and
+   `loft-smooth-circles` corpus cases.
 4. Rib.
 5. Draft, and Extrude's taper.
 6. Thread, and threads on drawings.
@@ -343,6 +371,8 @@ And from the start:
   planned for part 1 and left for later.
 - Sweeps with guide curves, and lofts along a path or with guide rails.
 - Variable sections (a sweep whose profile changes along the path).
+- Lofts through flat faces of a body, and a **start at** choice on each section
+  to undo a twist.
 - A tapered helix (a cone-shaped spiral), and a helix round an edge or a round
   face's axis of a body.
 - Surface sweeps and lofts (open shapes); see the basic surfaces question on

@@ -58,6 +58,7 @@
 #include "sb/model/ConstructionPlane.h"
 #include "sb/model/Feature.h"
 #include "sb/model/Holes.h"
+#include "sb/model/Loft.h"
 #include "sb/model/Mirror.h"
 #include "sb/model/Pattern.h"
 #include "sb/model/Shell.h"
@@ -288,7 +289,7 @@ TEST_CASE("every toolbar button has a picture", "[app][icons]") {
     // 14 on Assemble), sb.sketcher (2 on Model, 1 main, 5 drawing, 3 editing, 5
     // constraints), View options (1), the grid (2), the axes (2), the feature tree and
     // Properties panels (2), and Save and Reset layout (2).
-    CHECK(buttons == 5 + 3 + 17 + 14 + 16 + 1 + 2 + 2 + 2 + 2);
+    CHECK(buttons == 5 + 3 + 18 + 14 + 16 + 1 + 2 + 2 + 2 + 2);
     // The dropdown item shows the same picture as its button.
     CHECK_FALSE(app.shell->action("sb.modeling.box")->icon().isNull());
 }
@@ -1862,6 +1863,60 @@ TEST_CASE("Create > Sweep with one sketch picked follows a helix: a spring", "[a
     emit hand->activated(1);
     settle();
     CHECK(static_cast<const model::SweepFeature&>(app.doc().featureAt(1)).helix()->leftHanded);
+}
+
+TEST_CASE("Create > Loft blends the picked sketches in order; Properties shows them and its sides",
+          "[app][loft]") {
+    App app;
+    auto& docs = app.host.documents();
+    const auto doc = app.shell->activeDesign();
+    // A circle of radius 10 on the ground, one of radius 5 15 mm up, and one of
+    // radius 10 30 mm up.
+    const auto circle = [&](const std::string& name, double z, double r) {
+        if (z > 0) {
+            REQUIRE(docs.run(doc, "feature.add_plane", {{"offset", z}}).empty());
+            const auto plane = app.doc().featureAt(app.doc().featureCount() - 1).id();
+            REQUIRE(docs.run(doc, "feature.add_sketch", {{"on", plane}, {"name", name}}).empty());
+        } else {
+            REQUIRE(
+                docs.run(doc, "feature.add_sketch", {{"plane", std::string("xy")}, {"name", name}}).empty());
+        }
+        const auto s = app.doc().featureAt(app.doc().featureCount() - 1).id();
+        REQUIRE(docs.run(doc, "sketch.add_circle",
+                         {{"sketch", s}, {"center", sketch::Point2{0, 0}}, {"radius", r}})
+                    .empty());
+    };
+    circle("Base", 0, 10);
+    circle("Waist", 15, 5);
+    circle("Rim", 30, 10);
+    settle();
+    auto* loft = app.shell->action("sb.modeling.loft");
+    REQUIRE(loft);
+    CHECK_FALSE(loft->isEnabled());  // nothing picked
+    app.pickRows({0});
+    CHECK_FALSE(loft->isEnabled());  // one sketch: it needs two or more
+    app.pickRows({0, 1});
+    CHECK_FALSE(loft->isEnabled());  // a plane isn't a sketch
+    app.pickRows({0, 2, 4});
+    REQUIRE(loft->isEnabled());
+    app.click("sb.modeling.loft");
+    REQUIRE(app.doc().featureCount() == 6);
+    const auto id = app.doc().featureAt(5).id();
+    CHECK(app.doc().featureAt(5).name() == "Loft1");
+    const auto volume = [&] { return docs.kernel()->massProps(*docs.lastRebuild(doc)->shapeOf(id)).volume; };
+    // Smooth: the parabola through radii 10, 5 and 10 mm, turned round.
+    CHECK(volume() == Approx(std::numbers::pi * 1400).epsilon(1e-6));
+    CHECK(app.field<QLabel>("sections")->text() == QStringLiteral("Base, then Waist, then Rim"));
+    auto* sides = app.field<QComboBox>("sides");
+    REQUIRE(sides);
+    CHECK(sides->currentText() == QStringLiteral("Smooth"));
+    sides->setCurrentIndex(1);
+    emit sides->activated(1);
+    settle();
+    CHECK(static_cast<const model::LoftFeature&>(app.doc().featureAt(5)).straight());
+    // Straight: two frustums, 15 mm tall each.
+    CHECK(volume() == Approx(2 * std::numbers::pi * 15 / 3 * (100 + 50 + 25)).epsilon(1e-6));
+    REQUIRE(app.field<QComboBox>("operation"));
 }
 
 TEST_CASE("Create > Revolve turns the picked sketch; Properties changes its axis, angle and side",

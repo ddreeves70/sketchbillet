@@ -40,6 +40,7 @@
 #include "sb/model/Formulas.h"
 #include "sb/model/Holes.h"
 #include "sb/model/Import.h"
+#include "sb/model/Loft.h"
 #include "sb/model/Material.h"
 #include "sb/model/Mirror.h"
 #include "sb/model/Pattern.h"
@@ -1138,6 +1139,7 @@ private:
             case model::FeatureType::Extrude:  // see addExtrude()
             case model::FeatureType::Revolve:  // see addRevolve()
             case model::FeatureType::Sweep:    // see addSweep()
+            case model::FeatureType::Loft:     // see addLoft()
             case model::FeatureType::Hole:     // see addHole()
             case model::FeatureType::Pattern:  // see addPattern()
             case model::FeatureType::Mirror:   // see addMirror()
@@ -1325,6 +1327,7 @@ private:
         if (f.type() == model::FeatureType::Extrude) addExtrude(form);
         if (f.type() == model::FeatureType::Revolve) addRevolve(form);
         if (f.type() == model::FeatureType::Sweep) addSweep(form);
+        if (f.type() == model::FeatureType::Loft) addLoft(form);
         if (f.type() == model::FeatureType::Hole) addHole(form, static_cast<const model::HoleFeature&>(f));
         if (f.type() == model::FeatureType::Pattern) addPattern(form);
         if (f.type() == model::FeatureType::Mirror) addMirror(form);
@@ -1424,6 +1427,44 @@ private:
             });
         }
         addOperation<model::SweepFeature>(form, tr("(a groove)"));
+    }
+
+    void addLoft(QFormLayout* form) {
+        using Loft = model::LoftFeature;
+        // Its sketches, in order.
+        auto* sections = new QLabel(form_);
+        sections->setObjectName(QStringLiteral("sections"));
+        sections->setWordWrap(true);
+        sections->setToolTip(
+            tr("The sketches it goes through, in order. To change them, delete the loft and "
+               "pick the sketches again in the order you want."));
+        form->addRow(tr("Sketches"), sections);
+        updaters_.push_back([this, sections](const model::Feature& g) {
+            const auto* d = design();
+            QStringList names;
+            for (const auto& id : static_cast<const Loft&>(g).sections()) {
+                const auto* s = d ? d->find(id) : nullptr;
+                names << (s ? QString::fromStdString(s->name()) : tr("(missing)"));
+            }
+            sections->setText(names.join(QStringLiteral(", then ")));
+        });
+        auto* sides = new QComboBox(form_);
+        sides->setObjectName(QStringLiteral("sides"));
+        sides->addItem(tr("Smooth"), false);
+        sides->addItem(tr("Straight"), true);
+        sides->setToolTip(
+            tr("Smooth sides curve through every sketch's shape. Straight sides go in a "
+               "straight line from each shape to the next: easier to print and to measure."));
+        form->addRow(tr("Sides"), sides);
+        connect(sides, &QComboBox::activated, this, [this, sides](int index) {
+            const bool straight = sides->itemData(index).toBool();
+            edit(QStringLiteral("sides"),
+                 [straight](model::Feature& g) { static_cast<Loft&>(g).setStraight(straight); });
+        });
+        updaters_.push_back([sides](const model::Feature& g) {
+            sides->setCurrentIndex(static_cast<const Loft&>(g).straight() ? 1 : 0);
+        });
+        addOperation<Loft>(form, tr("(a tapered pocket)"));
     }
 
     // A line in a step's sketch, to turn or coil round: the sketch's x or y axis,

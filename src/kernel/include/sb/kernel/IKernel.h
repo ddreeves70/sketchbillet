@@ -211,6 +211,25 @@ public:
     ///         Start (the face) and End.
     virtual OpResult sweepHelix(const ShapeHandle& face, const Helix& helix) = 0;
 
+    /// Makes a solid that blends from one flat shape to the next, through two or
+    /// more, in order: a square on the ground and a circle above it make a vase
+    /// that turns from square to round. Each section's corners are matched to the
+    /// nearest on the next, so the sides don't twist.
+    /// @param sections In order (see LoftSection): faces from makeFace(), each with
+    ///        no hole, or each with one (a hollow loft); the first or last may be a
+    ///        point instead, for a pointed end (not with holes). Two sections in a
+    ///        row can't lie in the same plane.
+    /// @param straight False for smooth sides, curving through every section; true
+    ///        for straight sides from each section to the next.
+    /// @return The solid, or diagnostics if there are fewer than two sections, a
+    ///         point is in the middle, the holes don't match, two sections in a row
+    ///         are in one plane, or the sides would cross. Its history: each side
+    ///         face has two origins, the Section it starts from (the first face of a
+    ///         smooth loft, which spans them all) and that face's Edge (input k, the
+    ///         section's number); the end faces come from Start (the first section)
+    ///         and End (the last).
+    virtual OpResult loft(const std::vector<LoftSection>& sections, bool straight) = 0;
+
     /// Reflects a copy of a shape across a plane, as in a mirror: a left-hand
     /// part becomes a right-hand one. The shape itself isn't changed.
     /// @param shape The shape to reflect.

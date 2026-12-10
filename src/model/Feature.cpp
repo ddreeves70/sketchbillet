@@ -10,6 +10,7 @@
 
 #include "sb/model/ConstructionPlane.h"
 #include "sb/model/Holes.h"
+#include "sb/model/Loft.h"
 #include "sb/model/Mirror.h"
 #include "sb/model/Pattern.h"
 #include "sb/model/Shell.h"
@@ -667,6 +668,126 @@ Built SweepFeature::build(kernel::IKernel& kernel, const ResultLookup& earlier) 
         out.tools = {tool};
     }
     addShapeNotes(out, shapes);
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Loft
+// ---------------------------------------------------------------------------
+
+LoftFeature::LoftFeature(std::string name, std::vector<FeatureId> sections)
+    : LoftFeature(FeatureId::generate(), std::move(name), std::move(sections)) {}
+
+LoftFeature::LoftFeature(FeatureId id, std::string name, std::vector<FeatureId> sections)
+    : Feature(id, std::move(name)), sections_(std::move(sections)) {}
+
+Built LoftFeature::build(kernel::IKernel& kernel, const ResultLookup& earlier) const {
+    if (sections_.size() < 2) {
+        return extrudeFailed("loft.sections", name() +
+                                                  " needs two or more sketches to go through, in order, like "
+                                                  "a square and a circle above it.");
+    }
+    // Each section: its one closed shape, made into a face; or its one point.
+    struct Section {
+        SketchShapes shapes;
+        std::string sketchName;
+        std::vector<EntityId> curves;  // by the face's curve numbers
+        kernel::OpResult face;
+        std::string outline;  // the outline curve whose id comes first
+    };
+    std::vector<Section> in(sections_.size());  // sketchName: "Sketch 2 of 3", in the loft's order
+    std::vector<kernel::LoftSection> sections(sections_.size());
+    for (std::size_t k = 0; k < sections_.size(); ++k) {
+        const FeatureResult* r = earlier.resultOf(sections_[k]);
+        in[k].sketchName = "Sketch " + std::to_string(k + 1) + " of " + std::to_string(sections_.size());
+        in[k].shapes = shapesOf(earlier, sections_[k], "loft", "Loft");
+        auto& shapes = in[k].shapes;
+        if (!r || !r->sketch || !r->sketch->ok()) return *shapes.failure;
+        if (shapes.found.shapes.empty()) {
+            // A point on its own: a pointed end.
+            std::vector<sketch::Point2> points;
+            bool other = false;
+            for (const auto& e : shapes.solved.entities) {
+                if (e.construction) continue;
+                if (const auto* p = std::get_if<sketch::PointShape>(&e.shape))
+                    points.push_back(p->at);
+                else
+                    other = true;
+            }
+            if (points.size() == 1 && !other) {
+                const auto& ax = shapes.axes;
+                const auto& p = points.front();
+                sections[k].point = {ax.origin.x + ax.x.x * p.x + ax.y.x * p.y,
+                                     ax.origin.y + ax.x.y * p.x + ax.y.y * p.y,
+                                     ax.origin.z + ax.x.z * p.x + ax.y.z * p.y};
+                continue;
+            }
+            auto failed = *shapes.failure;
+            failed.op.issues.front().message =
+                name() + ": " + in[k].sketchName +
+                " has no closed shape, or point on its own, to loft through. " +
+                "Draw one shape in it, like a rectangle or a circle; or, for a pointed end, just one point.";
+            return failed;
+        }
+        if (shapes.found.shapes.size() > 1) {
+            return extrudeFailed("loft.shapes",
+                                 name() + ": " + in[k].sketchName + " has " +
+                                     std::to_string(shapes.found.shapes.size()) +
+                                     " closed shapes, but a loft goes through one shape in each "
+                                     "sketch. Make the others helper lines, or move them to a "
+                                     "sketch of their own.");
+        }
+        const auto& shape = shapes.found.shapes.front();
+        kernel::Profile2 profile{toKernel(shape.outer, shapes.solved, in[k].curves), {}};
+        in[k].outline = shortId(std::min_element(in[k].curves.begin(), in[k].curves.end())->toString());
+        for (const auto& hole : shape.holes)
+            profile.holes.push_back(toKernel(hole, shapes.solved, in[k].curves));
+        const kernel::Plane plane{shapes.axes.origin, shapes.axes.x, shapes.axes.y};
+        in[k].face = kernel.makeFace(profile, plane);
+        if (!in[k].face.ok()) return {in[k].face, nullptr};
+        sections[k].face = in[k].face.shape;
+    }
+
+    auto solid = kernel.loft(sections, straight_);
+    if (!solid.ok()) {
+        if (!solid.issues.empty())
+            solid.issues.front().message = name() + ": " + solid.issues.front().message;
+        return {solid, nullptr};
+    }
+    // Each side named for the curve of the section it starts from that made it;
+    // the ends for the first and last sections' outlines.
+    const std::string me = shortId(id().toString());
+    auto elements = kernel.elements(solid.shape);
+    std::vector<std::string> faces;
+    for (std::size_t i = 0; i < elements.faces.size(); ++i) {
+        std::string named;
+        if (i < solid.history.faces.size()) {
+            for (const auto& o : solid.history.faces[i]) {
+                if (o.kind == kernel::OriginKind::Start) named = me + "/start:" + in.front().outline;
+                if (o.kind == kernel::OriginKind::End) named = me + "/end:" + in.back().outline;
+                if (o.kind != kernel::OriginKind::Edge) continue;
+                const auto k = static_cast<std::size_t>(o.input);
+                const auto e = static_cast<std::size_t>(o.index);
+                if (k >= in.size() || e >= in[k].face.history.edges.size() ||
+                    in[k].face.history.edges[e].empty())
+                    continue;
+                const auto c = static_cast<std::size_t>(in[k].face.history.edges[e].front().index);
+                if (c < in[k].curves.size()) named = me + "/side:" + shortId(in[k].curves[c].toString());
+            }
+        }
+        faces.push_back(named.empty() ? me + "/new" : named);
+    }
+    Built out;
+    out.names = std::make_shared<const ShapeNames>(nameFromFaces(std::move(elements), std::move(faces)));
+    out.op = std::move(solid);
+    if (op_ != ExtrudeOp::NewBody) {
+        const StepTool tool{out.op.shape, out.names, op_ == ExtrudeOp::Cut};
+        out = combineWithBody(kernel, earlier, std::move(out), op_, body_, name(), id(), "loft",
+                              "move its sketches", "Check where its sketches are.");
+        if (!out.op.ok()) return out;
+        out.tools = {tool};
+    }
+    for (const auto& section : in) addShapeNotes(out, section.shapes);
     return out;
 }
 
