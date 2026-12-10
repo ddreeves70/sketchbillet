@@ -1354,6 +1354,13 @@ json drawingsJson(const model::Drawings& drawings) {
         if (!sheet.centerMarks) one["centerMarks"] = false;
         if (!sheet.partsList) one["partsList"] = false;
         if (!sheet.balloons) one["balloons"] = false;
+        if (!sheet.balloonMoves.empty()) {
+            json moves = json::array();
+            for (const auto& m : sheet.balloonMoves)
+                moves.push_back({{"part", m.part.toString()}, {"at", json::array({m.at.x, m.at.y})}});
+            one["balloonMoves"] = std::move(moves);
+        }
+        if (sheet.partsListAt) one["partsListAt"] = json::array({sheet.partsListAt->x, sheet.partsListAt->y});
         // The sizes the student picked: what each measures, by the edges' names.
         if (!sheet.picked.empty()) {
             json picked = json::array();
@@ -1535,6 +1542,30 @@ std::optional<model::Drawings> drawingsFromJson(const json& j, std::string& why)
         sheet.centerMarks = sj.value("centerMarks", true);
         sheet.partsList = sj.value("partsList", true);
         sheet.balloons = sj.value("balloons", true);
+        const auto twoNumbers = [](const json& v) {
+            return v.is_array() && v.size() == 2 && v[0].is_number() && v[1].is_number();
+        };
+        const json moves = sj.value("balloonMoves", json::array());
+        if (!moves.is_array()) {
+            why = "sheet " + *name + " has moved balloons that aren't a list";
+            return std::nullopt;
+        }
+        for (const auto& mj : moves) {
+            const auto part = text(mj, "part") ? DocId::parse(*text(mj, "part")) : std::nullopt;
+            if (!part || !mj.contains("at") || !twoNumbers(mj["at"])) {
+                why = "sheet " + *name + " has a moved balloon without its part or where it is";
+                return std::nullopt;
+            }
+            sheet.balloonMoves.push_back({*part, {mj["at"][0].get<double>(), mj["at"][1].get<double>()}});
+        }
+        if (sj.contains("partsListAt")) {
+            if (!twoNumbers(sj["partsListAt"])) {
+                why = "sheet " + *name + " has a parts list place that isn't two numbers";
+                return std::nullopt;
+            }
+            sheet.partsListAt =
+                kernel::Point2{sj["partsListAt"][0].get<double>(), sj["partsListAt"][1].get<double>()};
+        }
         const json picked = sj.value("picked", json::array());
         if (!picked.is_array()) {
             why = "sheet " + *name + " has picked sizes that aren't a list";

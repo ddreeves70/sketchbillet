@@ -105,6 +105,8 @@ TEST_CASE("sb.modeling loads and its commands work", "[plugin][host]") {
                                                         "drawing.arrange_sizes",
                                                         "drawing.delete_sheet",
                                                         "drawing.delete_view",
+                                                        "drawing.move_balloon",
+                                                        "drawing.move_parts_list",
                                                         "drawing.move_size",
                                                         "drawing.move_view",
                                                         "drawing.remove_size",

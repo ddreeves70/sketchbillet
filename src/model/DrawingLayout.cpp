@@ -676,7 +676,8 @@ kernel::Point2 onBox(double t, const kernel::Point2& mid, const kernel::Point2& 
 // order the leaders go round, at least a balloon and 2 mm apart.
 std::vector<DrawnBalloon> balloonsOn(const DrawnView& d, const Document& doc,
                                      const std::vector<PartsListRow>& rows,
-                                     const std::vector<std::string>& shapeNames) {
+                                     const std::vector<std::string>& shapeNames,
+                                     const std::vector<BalloonMove>& moves) {
     std::vector<DrawnBalloon> out;
     for (const auto& row : rows) {
         for (const auto& c : doc.components()) {
@@ -704,11 +705,30 @@ std::vector<DrawnBalloon> balloonsOn(const DrawnView& d, const Document& doc,
         }
     }
     if (out.empty()) return out;
-    // Round the view, where a line from its middle through each leader's end meets the ring.
     const kernel::Point2 mid = d.at;
+    // Its circle, number and leader, once it's placed.
+    const auto finish = [](DrawnBalloon& b) {
+        const double dx = b.at.x - b.on.x, dy = b.at.y - b.on.y, len = std::hypot(dx, dy);
+        b.lines.push_back({kernel::Circle2{b.at, b.radius}, Pen::Size});
+        if (len > b.radius)
+            b.lines.push_back(
+                {kernel::Line2{b.on, {b.at.x - dx / len * b.radius, b.at.y - dy / len * b.radius}},
+                 Pen::Size});
+        b.text = {{b.at.x, b.at.y - 1.75}, 3.5, std::to_string(b.item), TextAlign::Center};
+    };
+    // The ones the student dragged, where they put them.
+    for (auto& b : out)
+        for (const auto& m : moves)
+            if (m.part == b.part) {
+                b.at = {mid.x + m.at.x, mid.y + m.at.y};
+                b.moved = true;
+                finish(b);
+            }
+    // The others round the view, where a line from its middle through each leader's end meets the ring.
     const kernel::Point2 half{d.size.x / 2 + kBalloonOut, d.size.y / 2 + kBalloonOut};
     std::vector<std::pair<double, std::size_t>> along;
     for (std::size_t i = 0; i < out.size(); ++i) {
+        if (out[i].moved) continue;
         double dx = out[i].on.x - mid.x, dy = out[i].on.y - mid.y;
         if (std::hypot(dx, dy) < 1e-9) dx = 1;
         const double t = std::min(std::abs(dx) > 1e-12 ? half.x / std::abs(dx) : 1e300,
@@ -722,13 +742,7 @@ std::vector<DrawnBalloon> balloonsOn(const DrawnView& d, const Document& doc,
     for (const auto& [t, i] : along) {
         auto& b = out[i];
         b.at = onBox(t, mid, half);
-        const double dx = b.at.x - b.on.x, dy = b.at.y - b.on.y, len = std::hypot(dx, dy);
-        b.lines.push_back({kernel::Circle2{b.at, b.radius}, Pen::Size});
-        if (len > b.radius)
-            b.lines.push_back(
-                {kernel::Line2{b.on, {b.at.x - dx / len * b.radius, b.at.y - dy / len * b.radius}},
-                 Pen::Size});
-        b.text = {{b.at.x, b.at.y - 1.75}, 3.5, std::to_string(b.item), TextAlign::Center};
+        finish(b);
     }
     return out;
 }
@@ -806,8 +820,34 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
                      {out.titleBlock.max.x,
                       out.titleBlock.max.y + kPartsListRow * static_cast<double>(rows.size() + 1)}};
         table.rows = rows;
-        out.area.min.y = table.box.max.y;
-        if (table.box.min.x > out.border.min.x) corner = table.box.min.x;
+        if (sheet.partsListAt) {
+            // Where the student dragged it, kept on the paper; the views don't leave room for it.
+            const auto size = table.box.size();
+            const double x = std::clamp(sheet.partsListAt->x, 0.0, std::max(0.0, out.size.x - size.x));
+            const double y = std::clamp(sheet.partsListAt->y, 0.0, std::max(0.0, out.size.y - size.y));
+            table.box = {{x, y}, {x + size.x, y + size.y}};
+            table.moved = true;
+            // The views keep clear of it: the biggest part of their area left
+            // below, above, left or right of it.
+            const auto& t = table.box;
+            auto& a = out.area;
+            if (t.min.x < a.max.x && t.max.x > a.min.x && t.min.y < a.max.y && t.max.y > a.min.y) {
+                const SheetBox sides[] = {{a.min, {a.max.x, t.min.y}},
+                                          {{a.min.x, t.max.y}, a.max},
+                                          {a.min, {t.min.x, a.max.y}},
+                                          {{t.max.x, a.min.y}, a.max}};
+                const auto room = [](const SheetBox& b) {
+                    return std::max(0.0, b.max.x - b.min.x) * std::max(0.0, b.max.y - b.min.y);
+                };
+                const SheetBox* best = &sides[0];
+                for (const auto& side : sides)
+                    if (room(side) > room(*best)) best = &side;
+                a = *best;
+            }
+        } else {
+            out.area.min.y = table.box.max.y;
+            if (table.box.min.x > out.border.min.x) corner = table.box.min.x;
+        }
         out.partsList = std::move(table);
     }
     // For sections: the line each shape is left whole along. In an assembly, a
@@ -1150,7 +1190,8 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
         }
         d.sizes = std::move(laid.sizes);
         d.centerLines = std::move(laid.centerLines);
-        if (balloonView && *balloonView == i) d.balloons = balloonsOn(d, doc, rows, out.shapes);
+        if (balloonView && *balloonView == i)
+            d.balloons = balloonsOn(d, doc, rows, out.shapes, sheet.balloonMoves);
         // A section's hatching, on each shape's cut faces: closer on a small view.
         // Each part (an assembly's component) its own way: 45 degrees, then
         // 135, then 45 and 135 closer together, in turn, so parts that touch

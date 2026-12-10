@@ -29,6 +29,8 @@ loaded   sb.modeling 0.1.0  Modeling (built in)
            command drawing.arrange_sizes
            command drawing.delete_sheet
            command drawing.delete_view
+           command drawing.move_balloon
+           command drawing.move_parts_list
            command drawing.move_size
            command drawing.move_view
            command drawing.remove_size

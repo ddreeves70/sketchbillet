@@ -144,6 +144,16 @@ public:
     /// @return The size as it's drawn, or nullptr.
     const model::DrawnSize* sizeAt(const QPointF& screen);
 
+    /// Finds the balloon under a point on the screen: in its circle.
+    /// @param screen A point in the canvas (pixels).
+    /// @return The balloon as it's drawn, or nullptr.
+    const model::DrawnBalloon* balloonAt(const QPointF& screen);
+
+    /// Says whether a point on the screen is on an assembly sheet's parts list table.
+    /// @param screen A point in the canvas (pixels).
+    /// @return True if it's in the table.
+    bool onPartsList(const QPointF& screen);
+
     /// Opens the step a size comes from, as double-clicking it does: picks it,
     /// and shows the 3D view and Properties, where its numbers change.
     /// @param size The size.
@@ -277,7 +287,11 @@ private:
     std::vector<EdgePick> sizePicks_;
     std::optional<EdgePick> hover_;  // the line under the mouse, with the Size tool
     QPointF mouseAt_{};
-    enum class Drag { None, Pan, View, Size, Cut } drag_ = Drag::None;
+    enum class Drag { None, Pan, View, Size, Cut, Balloon, Table } drag_ = Drag::None;
+    DocId dragBalloon_{};  // the part whose balloon is being dragged
+    void moveBalloon();
+    void movePartsList();
+    void putBack(const QPointF& screen);
     QPointF pressAt_{}, lastAt_{};
     kernel::Point2 dragBy_{};  // how far the dragged view has moved (mm)
     bool moved_ = false;

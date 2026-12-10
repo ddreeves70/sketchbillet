@@ -246,6 +246,23 @@ TEST_CASE("an assembly's sheet keeps its exploded views and its switches", "[io]
     CHECK_FALSE(opened.document->drawings().sheets[0].partsList);
     CHECK_FALSE(opened.document->drawings().sheets[0].balloons);
     CHECK(opened.document->drawings() == doc->drawings());
+
+    // Where the student dragged the balloons and the table.
+    CHECK(json.find(R"("balloonMoves")") == std::string::npos);
+    CHECK(json.find(R"("partsListAt")") == std::string::npos);
+    run(*doc, "drawing.move_balloon", {{"part", std::string("Bracket")}, {"at", sketch::Point2{-30.5, 20}}});
+    run(*doc, "drawing.move_parts_list", {{"at", sketch::Point2{15, 160.25}}});
+    REQUIRE(io::writeBytes(*doc, bytes).empty());
+    json = readZip(bytes).at("drawings.json");
+    CHECK(json.find(R"("partsListAt": [)") != std::string::npos);
+    opened = io::readBytes(bytes, "Shelf.sb");
+    REQUIRE(opened.ok());
+    const auto& sheet = opened.document->drawings().sheets[0];
+    REQUIRE(sheet.balloonMoves.size() == 1);
+    CHECK(sheet.balloonMoves[0].at.x == -30.5);
+    REQUIRE(sheet.partsListAt);
+    CHECK(sheet.partsListAt->y == 160.25);
+    CHECK(opened.document->drawings() == doc->drawings());
 }
 
 TEST_CASE("damaged drawings say what's wrong", "[io][drawing]") {
@@ -304,7 +321,16 @@ TEST_CASE("damaged drawings say what's wrong", "[io][drawing]") {
          // A view of an exploded view that can't be read.
          R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
               "paper": "letter", "views": [{"id": "00000000-0000-4000-8000-000000000002", "name": "Front",
-              "side": "front", "exploded": "apart"}]}]})"}) {
+              "side": "front", "exploded": "apart"}]}]})",
+         // A moved balloon without where it is.
+         R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
+              "paper": "letter", "views": [], "balloonMoves": [{"part": "00000000-0000-4000-8000-000000000003"}]}]})",
+         // Moved balloons that aren't a list.
+         R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
+              "paper": "letter", "views": [], "balloonMoves": 3}]})",
+         // A parts list place that isn't two numbers.
+         R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
+              "paper": "letter", "views": [], "partsListAt": [1]}]})"}) {
         INFO(broken);
         auto r = open(broken);
         REQUIRE_FALSE(r.ok());

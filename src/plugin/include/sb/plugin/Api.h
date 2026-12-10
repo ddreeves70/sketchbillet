@@ -236,7 +236,9 @@ class PluginContext;
 /// adds DrawnView::origin. Version 86 adds PartCut and Drawings::partCuts.
 /// Version 87 adds DrawingView::exploded, Sheet::partsList and Sheet::balloons,
 /// DrawnBalloon, DrawnPartsList, DrawnView::balloons and DrawnSheet::partsList.
-inline constexpr int kPluginApiVersion = 87;
+/// Version 88 adds BalloonMove, Sheet::balloonMoves and Sheet::partsListAt,
+/// DrawnBalloon::moved and DrawnPartsList::moved.
+inline constexpr int kPluginApiVersion = 88;
 
 /// The function every plugin provides. SketchBillet calls it once, at start, to let the
 /// plugin add its commands and start listening to events.

@@ -96,6 +96,8 @@ volumes and sketch lengths in the design's unit. Positions and sizes are written
 | [`drawing.add_size`](#drawingadd_size) | Adds a size you pick, between edges of the part |
 | [`drawing.add_section`](#drawingadd_section) | Adds a section view: the part cut through, with the cut hatched |
 | [`drawing.set_part_cut`](#drawingset_part_cut) | Says whether an assembly's sections cut a part: always, never, or by its shape |
+| [`drawing.move_balloon`](#drawingmove_balloon) | Moves the balloon of one of an assembly's parts |
+| [`drawing.move_parts_list`](#drawingmove_parts_list) | Moves an assembly sheet's parts list table |
 
 Plugins can add more commands. [`sketchbillet_cli help`](help.md) lists every command
 SketchBillet has right now.
@@ -4235,7 +4237,9 @@ wrote Bracket.sb
 ## drawing.arrange_sizes
 
 Lays a sheet's sizes out again by themselves: the ones you moved go back where
-they go. With `removed=true`, the ones you removed come back too.
+they go, and so do an assembly's [balloons](#drawingmove_balloon) and
+[parts list](#drawingmove_parts_list). With `removed=true`, the sizes you
+removed come back too.
 
 | Setting | Kind | Needed | Meaning |
 | --- | --- | --- | --- |
@@ -4560,4 +4564,186 @@ Drawings, third-angle projection:
     Iso        iso, scale 1:2, at 360, 220 mm, 21.21 x 16.33 mm, 9 lines
     Section A-A top, from Front, cut through the middle, 34 hatch lines, at 110, 193.73 mm (placed by itself), 80 x 40 mm, 4 lines
     removed sizes: Box1.size_z
+```
+
+## drawing.move_balloon
+
+Moves the balloon of one of an assembly's parts on a drawing sheet: its circle
+goes where you say, and its line still points at the part. Leave `at` out to
+put it back where it goes by itself. In the app, drag the balloon; double-click
+it to put it back.
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `sheet` | text | no | Which sheet, like `Sheet 2`. Default the first |
+| `part` | text | yes | Whose balloon, by the part's name, like `Wheel` |
+| `at` | x,y in mm | no | Where its circle's middle goes, in mm on the paper from the middle of the view it's on, like `-40,25`. It moves with the view |
+
+The car's wheel balloon, 45 mm left of the iso view's middle and 20 mm above it:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Car.sb --save Car.sb drawing.move_balloon part=Wheel at=-45,20
+Car: assembly, 3 components, 2 parts
+  Body 1       Body       grounded at 0, 0, 0 mm
+  Wheel 1      Wheel      free     at 10, -6, 0 mm
+  Wheel 2      Wheel      free     at 70, -6, 0 mm
+Exploded views:
+  Wheels off: 1 step
+    1. Wheel 1, Wheel 2: 30 mm along 0, -1, 0
+Parts:
+  Body         1 step   ok        mass 39.68 g (PLA), 1 in the assembly
+    linked to Body.sb
+  Wheel        1 step   ok        mass 3.37 g (PLA), 2 in the assembly
+    linked to Wheel.sb
+Mass in all: 46.41 g (weighs 0.455 N)
+Balance point: 40, 16.23, 4.71 mm
+Drawings, third-angle projection: Sheet 1 (5 views)
+wrote Car.sb
+$ sketchbillet_cli open Car.sb --sheets
+Car: assembly, 3 components, 2 parts
+  Body 1       Body       grounded at 0, 0, 0 mm
+  Wheel 1      Wheel      free     at 10, -6, 0 mm
+  Wheel 2      Wheel      free     at 70, -6, 0 mm
+Exploded views:
+  Wheels off: 1 step
+    1. Wheel 1, Wheel 2: 30 mm along 0, -1, 0
+Parts:
+  Body         1 step   ok        mass 39.68 g (PLA), 1 in the assembly
+    linked to Body.sb
+  Wheel        1 step   ok        mass 3.37 g (PLA), 2 in the assembly
+    linked to Wheel.sb
+Mass in all: 46.41 g (weighs 0.455 N)
+Balance point: 40, 16.23, 4.71 mm
+Drawings, third-angle projection:
+  sections never cut: Wheel
+  Sheet 1: a4 landscape, 297 x 210 mm, scale 1:2 (picked by itself)
+    title block: Car, -, drawn by -, class -, teacher -, date 2026-12-08
+    Front      front, at 51, 55.5 mm (placed by itself), 42 x 5 mm, 12 lines, 2 hidden
+    Top        top, from Front, at 51, 92.5 mm (placed by itself), 42 x 29 mm, 6 lines, 2 hidden
+    Right      right, from Front, at 106.5, 55.5 mm (placed by itself), 29 x 5 mm, 7 lines, 2 hidden
+    Iso        iso, at 204, 134 mm (placed by itself), 47.01 x 31.22 mm, 15 lines
+      balloon 1: Body (Body 1)
+      balloon 2: Wheel (Wheel 1) (moved)
+    Section A-A top, from Front, cut through the middle, 11 hatch lines, at 51, 142.5 mm (placed by itself), 42 x 29 mm, 6 lines
+    parts list: 1 Body x1, 2 Wheel x2
+```
+
+And back where it goes by itself:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Car.sb --save Car.sb drawing.move_balloon part=Wheel
+Car: assembly, 3 components, 2 parts
+  Body 1       Body       grounded at 0, 0, 0 mm
+  Wheel 1      Wheel      free     at 10, -6, 0 mm
+  Wheel 2      Wheel      free     at 70, -6, 0 mm
+Exploded views:
+  Wheels off: 1 step
+    1. Wheel 1, Wheel 2: 30 mm along 0, -1, 0
+Parts:
+  Body         1 step   ok        mass 39.68 g (PLA), 1 in the assembly
+    linked to Body.sb
+  Wheel        1 step   ok        mass 3.37 g (PLA), 2 in the assembly
+    linked to Wheel.sb
+Mass in all: 46.41 g (weighs 0.455 N)
+Balance point: 40, 16.23, 4.71 mm
+Drawings, third-angle projection: Sheet 1 (5 views)
+wrote Car.sb
+```
+
+Only an assembly's sheet has balloons:
+
+<!-- cli-example exit=1 -->
+```console
+$ sketchbillet_cli run --open Bracket.sb drawing.move_balloon part=Bracket at=10,10
+error [drawing.assembly]: Only an assembly's sheet has balloons. Open the assembly the part is in.
+```
+
+## drawing.move_parts_list
+
+Moves an assembly sheet's parts list table: its bottom left corner goes where
+you say, and it's kept on the paper. The views keep clear of it: they go in the
+biggest part of the sheet left below, above, left or right of it. Leave `at`
+out to put it back on the title block. In the app, drag the table; double-click it to put it back.
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `sheet` | text | no | Which sheet, like `Sheet 2`. Default the first |
+| `at` | x,y in mm | no | Where its bottom left corner goes, in mm from the paper's bottom left corner, like `10,170` |
+
+The car's parts list in the top left corner of its A4 sheet, inside the 10 mm
+border:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Car.sb --save Car.sb drawing.move_parts_list at=10,172
+Car: assembly, 3 components, 2 parts
+  Body 1       Body       grounded at 0, 0, 0 mm
+  Wheel 1      Wheel      free     at 10, -6, 0 mm
+  Wheel 2      Wheel      free     at 70, -6, 0 mm
+Exploded views:
+  Wheels off: 1 step
+    1. Wheel 1, Wheel 2: 30 mm along 0, -1, 0
+Parts:
+  Body         1 step   ok        mass 39.68 g (PLA), 1 in the assembly
+    linked to Body.sb
+  Wheel        1 step   ok        mass 3.37 g (PLA), 2 in the assembly
+    linked to Wheel.sb
+Mass in all: 46.41 g (weighs 0.455 N)
+Balance point: 40, 16.23, 4.71 mm
+Drawings, third-angle projection: Sheet 1 (5 views)
+wrote Car.sb
+$ sketchbillet_cli open Car.sb --sheets
+Car: assembly, 3 components, 2 parts
+  Body 1       Body       grounded at 0, 0, 0 mm
+  Wheel 1      Wheel      free     at 10, -6, 0 mm
+  Wheel 2      Wheel      free     at 70, -6, 0 mm
+Exploded views:
+  Wheels off: 1 step
+    1. Wheel 1, Wheel 2: 30 mm along 0, -1, 0
+Parts:
+  Body         1 step   ok        mass 39.68 g (PLA), 1 in the assembly
+    linked to Body.sb
+  Wheel        1 step   ok        mass 3.37 g (PLA), 2 in the assembly
+    linked to Wheel.sb
+Mass in all: 46.41 g (weighs 0.455 N)
+Balance point: 40, 16.23, 4.71 mm
+Drawings, third-angle projection:
+  sections never cut: Wheel
+  Sheet 1: a4 landscape, 297 x 210 mm, scale 1:5 (picked by itself)
+    title block: Car, -, drawn by -, class -, teacher -, date 2026-12-08
+    Front      front, at 98.3, 74.9 mm (placed by itself), 16.8 x 2 mm, 12 lines, 2 hidden
+    Top        top, from Front, at 98.3, 101.7 mm (placed by itself), 16.8 x 11.6 mm, 6 lines, 2 hidden
+    Right      right, from Front, at 132.5, 74.9 mm (placed by itself), 11.6 x 2 mm, 7 lines, 2 hidden
+    Iso        iso, at 182.7, 109.5 mm (placed by itself), 18.8 x 12.49 mm, 15 lines
+      balloon 1: Body (Body 1)
+      balloon 2: Wheel (Wheel 1)
+    Section A-A top, from Front, cut through the middle, 7 hatch lines, at 98.3, 134.3 mm (placed by itself), 16.8 x 11.6 mm, 6 lines
+    parts list: 1 Body x1, 2 Wheel x2 (moved to 10, 172)
+```
+
+The views have less room below it than they had beside it, so they're drawn at
+1:5, not 1:2. [`drawing.arrange_sizes`](#drawingarrange_sizes) puts it, and any
+balloons you moved, back:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Car.sb --save Car.sb drawing.arrange_sizes
+Car: assembly, 3 components, 2 parts
+  Body 1       Body       grounded at 0, 0, 0 mm
+  Wheel 1      Wheel      free     at 10, -6, 0 mm
+  Wheel 2      Wheel      free     at 70, -6, 0 mm
+Exploded views:
+  Wheels off: 1 step
+    1. Wheel 1, Wheel 2: 30 mm along 0, -1, 0
+Parts:
+  Body         1 step   ok        mass 39.68 g (PLA), 1 in the assembly
+    linked to Body.sb
+  Wheel        1 step   ok        mass 3.37 g (PLA), 2 in the assembly
+    linked to Wheel.sb
+Mass in all: 46.41 g (weighs 0.455 N)
+Balance point: 40, 16.23, 4.71 mm
+Drawings, third-angle projection: Sheet 1 (5 views)
+wrote Car.sb
 ```

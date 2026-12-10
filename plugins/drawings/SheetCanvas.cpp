@@ -268,6 +268,24 @@ const model::DrawnSize* SheetCanvas::sizeAt(const QPointF& screen) {
     return nullptr;
 }
 
+const model::DrawnBalloon* SheetCanvas::balloonAt(const QPointF& screen) {
+    const auto* d = drawn();
+    if (!d) return nullptr;
+    const auto at = toSheet(screen);
+    for (const auto& v : d->views)
+        for (const auto& b : v.balloons)
+            if (std::hypot(at.x - b.at.x, at.y - b.at.y) <= b.radius) return &b;
+    return nullptr;
+}
+
+bool SheetCanvas::onPartsList(const QPointF& screen) {
+    const auto* d = drawn();
+    if (!d || !d->partsList) return false;
+    const auto at = toSheet(screen);
+    const auto& b = d->partsList->box;
+    return at.x >= b.min.x && at.x <= b.max.x && at.y >= b.min.y && at.y <= b.max.y;
+}
+
 const model::DrawnView* SheetCanvas::viewOfSize(const std::string& key) {
     const auto* d = drawn();
     if (!d) return nullptr;
@@ -700,6 +718,30 @@ void SheetCanvas::paintEvent(QPaintEvent*) {
             }
         }
 
+    // A balloon or the parts list being dragged, in blue, where it's going.
+    const QColor blue(0x2f, 0x80, 0xed);
+    if (drag_ == Drag::Balloon && moved_)
+        for (const auto& v : d->views)
+            for (const auto& b : v.balloons) {
+                if (!(b.part == dragBalloon_)) continue;
+                const kernel::Point2 at{b.at.x + dragBy_.x, b.at.y + dragBy_.y};
+                p.setPen(QPen(blue, std::max(1.5, 0.35 * zoom_)));
+                p.setBrush(Qt::NoBrush);
+                const QPointF mid = toScreen(at);
+                p.drawEllipse(mid, b.radius * zoom_, b.radius * zoom_);
+                const double dx = at.x - b.on.x, dy = at.y - b.on.y, len = std::hypot(dx, dy);
+                if (len > b.radius)
+                    p.drawLine(toScreen(b.on),
+                               toScreen({at.x - dx / len * b.radius, at.y - dy / len * b.radius}));
+            }
+    if (drag_ == Drag::Table && moved_ && d->partsList) {
+        const auto& box = d->partsList->box;
+        p.setPen(QPen(blue, 1.5, Qt::DashLine));
+        p.setBrush(QColor(0x2f, 0x80, 0xed, 24));
+        p.drawRect(QRectF(toScreen({box.min.x + dragBy_.x, box.max.y + dragBy_.y}),
+                          toScreen({box.max.x + dragBy_.x, box.min.y + dragBy_.y})));
+    }
+
     // The picked view: a light blue box round it.
     for (const auto& v : d->views) {
         if (!(v.id == picked_)) continue;
@@ -765,6 +807,11 @@ void SheetCanvas::mousePressEvent(QMouseEvent* event) {
         return;
     }
     if (event->button() == Qt::LeftButton && !sizeTool_ && !sectionTool_) {
+        if (const auto* b = balloonAt(event->position())) {
+            dragBalloon_ = b->part;
+            drag_ = Drag::Balloon;
+            return;
+        }
         if (const auto* size = sizeAt(event->position())) {
             pickSize(size->key);
             drag_ = Drag::Size;
@@ -777,6 +824,10 @@ void SheetCanvas::mousePressEvent(QMouseEvent* event) {
             return;
         }
         if (!(picked_ == DrawingViewId{})) pickView({});
+        if (onPartsList(event->position())) {
+            drag_ = Drag::Table;
+            return;
+        }
     }
     drag_ = Drag::Pan;
     setCursor(Qt::ClosedHandCursor);
@@ -817,7 +868,7 @@ void SheetCanvas::mouseMoveEvent(QMouseEvent* event) {
         origin_ += delta;
         fitted_ = false;
         update();
-    } else if (drag_ == Drag::Size) {
+    } else if (drag_ == Drag::Size || drag_ == Drag::Balloon || drag_ == Drag::Table) {
         dragBy_.x += delta.x() / zoom_;
         dragBy_.y -= delta.y() / zoom_;
         update();
@@ -860,6 +911,14 @@ void SheetCanvas::mouseReleaseEvent(QMouseEvent*) {
     }
     if (was == Drag::Size && moved_) {
         moveSize();
+        return;
+    }
+    if (was == Drag::Balloon && moved_) {
+        moveBalloon();
+        return;
+    }
+    if (was == Drag::Table && moved_) {
+        movePartsList();
         return;
     }
     if (was != Drag::View || !moved_) {
@@ -923,6 +982,65 @@ void SheetCanvas::moveSize() {
     update();
 }
 
+void SheetCanvas::moveBalloon() {
+    const auto* d = drawn();
+    const auto* sheet = sheetData();
+    const auto* doc = ctx_.documents().find(ctx_.documents().activeDesign());
+    const auto by = dragBy_;
+    dragBy_ = {};
+    if (!d || !sheet || !doc) return;
+    for (const auto& v : d->views)
+        for (const auto& b : v.balloons) {
+            if (!(b.part == dragBalloon_)) continue;
+            const auto* part = doc->findPart(b.part);
+            if (!part) return;
+            // Where its circle goes, from its view's middle, so it moves with the view.
+            const sketch::Point2 at{b.at.x + by.x - v.at.x, b.at.y + by.y - v.at.y};
+            auto& docs = ctx_.documents();
+            const auto problems = docs.run(docs.activeDesign(), "drawing.move_balloon",
+                                           {{"sheet", sheet->name}, {"part", part->name()}, {"at", at}});
+            if (!problems.empty())
+                if (auto* ui = ctx_.service<ui::UiRegistry>()) ui->showProblems(problems);
+            update();
+            return;
+        }
+}
+
+void SheetCanvas::movePartsList() {
+    const auto* d = drawn();
+    const auto* sheet = sheetData();
+    const auto by = dragBy_;
+    dragBy_ = {};
+    if (!d || !d->partsList || !sheet) return;
+    const auto& box = d->partsList->box;
+    const sketch::Point2 at{box.min.x + by.x, box.min.y + by.y};
+    auto& docs = ctx_.documents();
+    const auto problems =
+        docs.run(docs.activeDesign(), "drawing.move_parts_list", {{"sheet", sheet->name}, {"at", at}});
+    if (!problems.empty())
+        if (auto* ui = ctx_.service<ui::UiRegistry>()) ui->showProblems(problems);
+    update();
+}
+
+void SheetCanvas::putBack(const QPointF& screen) {
+    const auto* sheet = sheetData();
+    const auto* doc = ctx_.documents().find(ctx_.documents().activeDesign());
+    if (!sheet || !doc) return;
+    auto& docs = ctx_.documents();
+    Diagnostics problems;
+    if (const auto* b = balloonAt(screen)) {
+        if (!b->moved) return;
+        if (const auto* part = doc->findPart(b->part))
+            problems = docs.run(docs.activeDesign(), "drawing.move_balloon",
+                                {{"sheet", sheet->name}, {"part", part->name()}});
+    } else if (drawn() && drawn()->partsList && drawn()->partsList->moved) {
+        problems = docs.run(docs.activeDesign(), "drawing.move_parts_list", {{"sheet", sheet->name}});
+    }
+    if (!problems.empty())
+        if (auto* ui = ctx_.service<ui::UiRegistry>()) ui->showProblems(problems);
+    update();
+}
+
 void SheetCanvas::keyPressEvent(QKeyEvent* event) {
     if (event->key() == Qt::Key_Escape && sectionTool_) {
         if (cutDraft_) {
@@ -948,6 +1066,11 @@ void SheetCanvas::keyPressEvent(QKeyEvent* event) {
 void SheetCanvas::mouseDoubleClickEvent(QMouseEvent* event) {
     if (sizeTool_ || sectionTool_) {
         mousePressEvent(event);  // a second click, quickly: picks or places as a click does
+        return;
+    }
+    // A balloon or the parts list the student dragged: back where it goes by itself.
+    if (balloonAt(event->position()) || onPartsList(event->position())) {
+        putBack(event->position());
         return;
     }
     if (const auto* size = sizeAt(event->position())) {

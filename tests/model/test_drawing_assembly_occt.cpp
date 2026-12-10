@@ -254,3 +254,92 @@ TEST_CASE("Views too tall to go above the parts list go beside it", "[model][dra
     const auto off = d.draw();
     CHECK(off.area.min.y == Approx(off.titleBlock.max.y));
 }
+
+TEST_CASE("A dragged balloon stays where it's put, and moves with its view", "[model][drawing][occt]") {
+    Pinned d;
+    auto s = d.draw();
+    const auto iso = view(s, "Iso");
+    REQUIRE(iso.balloons.size() == 2);
+    const auto pinOn = iso.balloons[1].on;
+    d.run("drawing.move_balloon", {{"part", std::string("Pin")}, {"at", sketch::Point2{-40, 30}}});
+    REQUIRE(d.doc.drawings().sheets[0].balloonMoves.size() == 1);
+    s = d.draw();
+    const auto& pin = view(s, "Iso").balloons[1];
+    CHECK(pin.moved);
+    CHECK(pin.at.x == Approx(view(s, "Iso").at.x - 40));
+    CHECK(pin.at.y == Approx(view(s, "Iso").at.y + 30));
+    // Its line still from the same place on the pin to its circle's edge.
+    CHECK(pin.on.x == Approx(pinOn.x - iso.at.x + view(s, "Iso").at.x));
+    const auto& leader = std::get<kernel::Line2>(pin.lines[1].curve);
+    CHECK(std::hypot(leader.end.x - pin.at.x, leader.end.y - pin.at.y) == Approx(pin.radius));
+    CHECK_FALSE(view(s, "Iso").balloons[0].moved);
+    // Moved again: one move per part.
+    d.run("drawing.move_balloon", {{"part", std::string("Pin")}, {"at", sketch::Point2{-45, 30}}});
+    CHECK(d.doc.drawings().sheets[0].balloonMoves.size() == 1);
+    // The view moves: the balloon goes with it.
+    d.run("drawing.move_view", {{"view", std::string("Iso")}, {"at", sketch::Point2{300, 200}}});
+    s = d.draw();
+    CHECK(view(s, "Iso").balloons[1].at.x == Approx(255));
+    CHECK(view(s, "Iso").balloons[1].at.y == Approx(230));
+    // Put back.
+    d.run("drawing.move_balloon", {{"part", std::string("Pin")}});
+    CHECK(d.doc.drawings().sheets[0].balloonMoves.empty());
+    CHECK_FALSE(d.draw().views.back().balloons[1].moved);
+    // A part it hasn't got.
+    CHECK(d.refused("drawing.move_balloon", {{"part", std::string("Nut")}, {"at", sketch::Point2{0, 0}}}) ==
+          "drawing.balloon");
+}
+
+TEST_CASE("A dragged parts list stays where it's put, and the views take the room",
+          "[model][drawing][occt]") {
+    Pinned d;
+    const auto before = d.draw();
+    REQUIRE(before.partsList);
+    const auto size = before.partsList->box.size();
+    d.run("drawing.move_parts_list", {{"at", sketch::Point2{20, 250}}});
+    auto s = d.draw();
+    REQUIRE(s.partsList);
+    CHECK(s.partsList->moved);
+    CHECK(s.partsList->box.min.x == Approx(20));
+    CHECK(s.partsList->box.min.y == Approx(250));
+    CHECK(s.partsList->box.size().x == Approx(size.x));
+    CHECK(s.partsList->box.size().y == Approx(size.y));
+    // The views don't leave room on the title block for it any more, and keep
+    // clear of it: they go below it, where there's most room.
+    CHECK(s.area.min.y == Approx(s.titleBlock.max.y));
+    CHECK(s.area.max.y == Approx(250));
+    for (const auto& v : s.views) CHECK(v.at.y + v.size.y / 2 < 250);
+    // It's kept on the paper.
+    d.run("drawing.move_parts_list", {{"at", sketch::Point2{1000, -50}}});
+    s = d.draw();
+    CHECK(s.partsList->box.max.x == Approx(s.size.x));
+    CHECK(s.partsList->box.min.y == Approx(0));
+    // Arranging the sizes puts it and the balloons back.
+    d.run("drawing.move_balloon", {{"part", std::string("Pin")}, {"at", sketch::Point2{-40, 30}}});
+    d.run("drawing.arrange_sizes", {});
+    CHECK_FALSE(d.doc.drawings().sheets[0].partsListAt);
+    CHECK(d.doc.drawings().sheets[0].balloonMoves.empty());
+    s = d.draw();
+    CHECK_FALSE(s.partsList->moved);
+    CHECK(s.partsList->box.min.y == Approx(s.titleBlock.max.y));
+    // So does leaving at out.
+    d.run("drawing.move_parts_list", {{"at", sketch::Point2{20, 250}}});
+    d.run("drawing.move_parts_list", {});
+    CHECK_FALSE(d.doc.drawings().sheets[0].partsListAt);
+}
+
+TEST_CASE("A part's sheet has no balloons or parts list to move", "[model][drawing][occt]") {
+    auto doc = partOf("Block", "feature.add_box", {{"size", kernel::Vec3{40, 20, 10}}});
+    auto made = CommandRegistry::builtin().create("drawing.add_sheet", {}, *doc);
+    REQUIRE(made.ok());
+    REQUIRE(doc->execute(std::move(made.command)).empty());
+    for (const auto& [name, args] :
+         {std::pair<std::string, Args>{"drawing.move_parts_list", {{"at", sketch::Point2{20, 20}}}},
+          std::pair<std::string, Args>{"drawing.move_balloon", {{"part", std::string("Block")}}}}) {
+        made = CommandRegistry::builtin().create(name, args, *doc);
+        REQUIRE(made.ok());
+        const auto issues = doc->execute(std::move(made.command));
+        REQUIRE_FALSE(issues.empty());
+        CHECK(issues.front().code == "drawing.assembly");
+    }
+}

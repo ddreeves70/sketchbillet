@@ -166,14 +166,17 @@ void printSheets(const model::Document& doc, const model::RebuildReport& report,
             }
             for (const auto& b : w.balloons)
                 if (const auto* part = doc.findPart(b.part))
-                    std::printf("      balloon %d: %s (%s)\n", b.item, part->name().c_str(),
-                                b.component.c_str());
+                    std::printf("      balloon %d: %s (%s)%s\n", b.item, part->name().c_str(),
+                                b.component.c_str(), b.moved ? " (moved)" : "");
         }
         if (drawn.partsList) {
             std::string rows;
             for (const auto& r : drawn.partsList->rows)
                 rows += (rows.empty() ? "" : ", ") + std::to_string(r.item) + " " + r.name + " x" +
                         std::to_string(r.count);
+            if (drawn.partsList->moved)
+                rows += " (moved to " + mm(drawn.partsList->box.min.x) + ", " +
+                        mm(drawn.partsList->box.min.y) + ")";
             std::printf("    parts list: %s\n", rows.c_str());
         }
         std::string removed;

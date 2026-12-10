@@ -461,14 +461,17 @@ in from the design, `-` if there's nothing to fill it with), and each view:
   and says what it measures, like `(picked, horizontal)`; `(red: its edges are
   gone)` means the part no longer has the edges it measured;
 - under an assembly's view with the balloons, each balloon: its item number,
-  the part, and the component it points at, like `balloon 2: Wheel (Wheel 1)`.
+  the part, and the component it points at, like `balloon 2: Wheel (Wheel 1)`,
+  and `(moved)` if you [dragged it](commands.md#drawingmove_balloon).
 
 For an assembly, the list starts with the parts its sections never cut, or
 always cut, where you've said so with
 [`drawing.set_part_cut`](commands.md#drawingset_part_cut). After the views, a
 sheet lists the sizes you removed, and says if its sizes
 show parameter names or it has no center marks. An assembly's sheet then lists
-its parts list: each part's item number, name and count, like `2 Wheel x2`. Last come its warnings, like a
+its parts list: each part's item number, name and count, like `2 Wheel x2`,
+and where its bottom left corner is if you
+[moved it](commands.md#drawingmove_parts_list), like `(moved to 10, 172)`. Last come its warnings, like a
 picked size that can't be drawn on its view (`drawing.size_picked`) or whose
 edges are gone (`drawing.size_gone`).
 

@@ -136,6 +136,20 @@ struct SizeChange {
     bool operator==(const SizeChange& other) const;
 };
 
+/// A balloon on an assembly's sheet the student dragged somewhere. The others
+/// are placed by themselves each time the sheet is drawn (see drawSheet()).
+struct BalloonMove {
+    DocId part{};  ///< Its part (Document::findPart()).
+    /// Where its circle's middle is, in mm on the paper from the middle of the
+    /// view it's on, so it moves with the view.
+    kernel::Point2 at{};
+
+    /// Compares two moves, for tests and undo.
+    /// @param other The other move.
+    /// @return True if both fields are the same.
+    bool operator==(const BalloonMove& other) const;
+};
+
 /// What a size the student picked measures.
 enum class PickedKind {
     Horizontal,  ///< A length across the paper: between two edges, or along one.
@@ -228,6 +242,13 @@ struct Sheet {
     /// For an assembly's sheet: shows a balloon for each part, with its item
     /// number in the parts list, on one view (see drawSheet()).
     bool balloons = true;
+    /// For an assembly's sheet: the balloons the student dragged, one per part
+    /// at most, in the order they first did.
+    std::vector<BalloonMove> balloonMoves;
+    /// For an assembly's sheet: where the student dragged the parts list
+    /// table, its bottom left corner in mm from the paper's. None: on the title
+    /// block, where the views leave room for it.
+    std::optional<kernel::Point2> partsListAt;
 
     /// Finds the change to a size.
     /// @param key The size's key (DrawnSize::key).

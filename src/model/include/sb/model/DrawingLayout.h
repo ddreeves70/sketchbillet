@@ -148,16 +148,17 @@ struct DrawnBalloon {
     /// Where its leader ends, on one of the component's lines (mm), with a dot
     /// 1.5 mm across.
     kernel::Point2 on{};
+    bool moved = false;            ///< True if the student dragged it (Sheet::balloonMoves).
     std::vector<SheetLine> lines;  ///< Its circle and its leader (Pen::Size).
     SheetText text;                ///< Its item number, in the middle of its circle.
 };
 
-/// An assembly sheet's parts list table, as it's drawn: above the title block,
-/// as wide as it, with a heading row at the bottom and the items going up from
-/// it (ASME Y14.34). Its lines are in DrawnSheet::frame, its texts in
-/// DrawnSheet::texts.
+/// An assembly sheet's parts list table, as it's drawn: above the title block
+/// (or where the student dragged it), as wide as it, with a heading row at the bottom and the items going up
+/// from it (ASME Y14.34). Its lines are in DrawnSheet::frame, its texts in DrawnSheet::texts.
 struct DrawnPartsList {
     SheetBox box;                    ///< Where it is.
+    bool moved = false;              ///< True if the student dragged it (Sheet::partsListAt).
     std::vector<PartsListRow> rows;  ///< Its rows, from model::partsList().
 };
 
