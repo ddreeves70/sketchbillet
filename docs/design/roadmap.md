@@ -110,9 +110,9 @@ Phase 2 started Oct 31, 2026, with the parameter table.
 
 - Multi-component documents, joints (rigid, revolute, slider), interference check, exploded view. (Planned on [Assemblies](assemblies.md), drafted Nov 13, 2026: parts inside the assembly or linked to their own files, joints placed exactly along chains, loops later.)
 - Groups of bodies that move together, as parts placed in an assembly ([Make Parts from Bodies](assemblies.md#9-parts-from-bodies)).
-- Drawings: base/projected/section views, dimensions, BOM, PDF and DXF export. (Planned on [Drawings](drawings.md), drafted Nov 29, 2026: drawings saved inside the design's own file, the projection from the computer's country, our own PDF and DXF writers, and sizes added by themselves, decided Nov 30, 2026.)
+- Drawings: base/projected/section views, dimensions, BOM, PDF and DXF export. (Planned on [Drawings](drawings.md), drafted Nov 29, 2026: drawings saved inside the design's own file, the projection from the computer's country, our own PDF and DXF writers, and sizes added by themselves, decided Nov 30, 2026. Built Dec 10, 2026: views, sizes added by themselves and picked, section views, an assembly's sheet with an exploded view, parts list and balloons, a sheet for each part, print and PDF and DXF export; tested by reference drawings.)
 - More features: sweep, loft, draft, rib, thread.
-- **Gate:** a multi-part project goes from model to printed drawing.
+- **Gate:** a multi-part project goes from model to printed drawing. (Met for drawings Dec 10, 2026: [Tutorial 12](../tutorials/12-car-drawings.md) takes the toy car from Tutorial 10 to a printed set of drawings.)
 
 ### Phase 5: API and community (alongside Phase 4)
 

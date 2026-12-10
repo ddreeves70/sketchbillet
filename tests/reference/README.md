@@ -125,3 +125,72 @@ design, never from SketchBillet's output. Positions, masses and gaps are checked
 the 2 decimals `sketchbillet_cli` prints, directions to its 3 significant digits.
 `tools/reference/test_check_assemblies.py` (`reference.assembly_checker`) checks how
 the output is read.
+
+# Reference drawings
+
+Phase 4's drawings test: drawing sheets in `drawings/`, each made on a reference
+part or assembly and checked against values worked out by hand. CTest runs each
+one as `reference.drawing.<name>` through `tools/reference/check_drawings.py`,
+which:
+
+1. builds the reference part (its `steps`, into `part.sb`) or assembly (its
+   `commands`), then runs the drawing's own `commands`. A command that fails
+   fails it;
+2. lists the sheets with `open --sheets` and checks each sheet's scale and the
+   part it draws, its views (no more, no fewer), each view's size on the paper
+   (mm), the text of each of its sizes (no more, no fewer), its balloons, and
+   the parts list;
+3. makes the `change`, and checks everything again with the changed numbers.
+
+| Drawing | What it shows |
+| --- | --- |
+| `l-bracket` | Lengths, roundings (R) and counted holes (2x dia) on the views where they're true size, at 1:2; a deeper base makes two views deeper |
+| `motor-plate` | Rounded corners and holes counted (4x), a sketch's radius, a section across the top view; a bigger bore changes one size |
+| `flanged-spacer` | A turned part's sketch sizes, a section through its middle; a wider flange widens every view until it no longer fits at 2:1 |
+| `toy-car` | Tutorial 12: the car pulled apart with balloons and the parts list, and a sheet for each part; bigger wheels change the car's sheet and the wheel's |
+
+## File format
+
+```json
+{
+  "title": "L bracket",
+  "about": "What it shows.",
+  "part": "l-bracket",                    // or "assembly": "toy-car"; its numbers come with it
+  "file": "part.sb",                      // the design with the sheets: part.sb for a part
+  "numbers": {"k": 2},                    // more numbers the formulas use (optional)
+  "commands": ["run --open part.sb --save part.sb drawing.add_sheet projection=third paper=a4 date=2026-12-10"],
+  "expect": {
+    "sheets": {
+      "Sheet 1": {
+        "scale": "1:2",
+        "part": "Wheel",                  // for an assembly's sheet for one of its parts (optional)
+        "parts_list": [[1, "Body", 1]],   // item, part, count (optional)
+        "views": {
+          "Front": {
+            "size": ["W*s", "H*s"],        // on the paper, mm; s is the sheet's scale. null for an iso view
+            "how": "from Top, cut through", // what follows its side, from the start (optional)
+            "sizes": {"Base.distance": "{t}", "Bracket.diameter": "2x dia {hd} through"},
+            "balloons": [[1, "Body", "Body 1"]]   // item, part, component (optional)
+          }
+        }
+      }
+    }
+  },
+  "change": {
+    "commands": ["run --open part.sb --save part.sb sketch.set_value sketch=BaseSketch constraint=Depth value=55"],
+    "numbers": {"D": 55},                 // the numbers that change
+    "expect": {"sheets": {"Sheet 1": {"scale": "1:1"}}},  // anything expected that changes too (optional)
+    "about": "what the change does"
+  }
+}
+```
+
+A size's text is matched word for word, with each `{formula}` worked out and
+compared with the number printed in its place, to the 2 decimals
+`sketchbillet_cli` prints. Pin `projection`, `paper` and `date`, so the sheets
+don't depend on the computer's country or today's date. To see what a drawing
+prints while writing it, use
+`python3 tools/reference/check_drawings.py --sketchbillet-cli <path> --show <name>`;
+then work every value out by hand, never from that output.
+`tools/reference/test_check_drawings.py` (`reference.drawing_checker`) checks how
+the output is read.

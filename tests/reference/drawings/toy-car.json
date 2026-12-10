@@ -1,0 +1,68 @@
+{
+  "title": "Toy car",
+  "about": "The reference toy car's drawings, as Tutorial 12 makes them: the car on letter paper at 1:2, pulled apart in its iso view with a balloon for each part and the parts list, and a sheet for each part with its sizes. Bigger wheels make the car taller on its sheet, and change only the wheel's own sheet.",
+  "assembly": "toy-car",
+  "file": "Car.sb",
+  "commands": [
+    "run --open Car.sb --save Car.sb explode.add name=Apart",
+    "run --open Car.sb --save Car.sb explode.add_step view=Apart \"components=Wheel 1, Wheel 3\" direction=0,-1,0 distance=20",
+    "run --open Car.sb --save Car.sb explode.add_step view=Apart \"components=Wheel 2, Wheel 4\" direction=0,1,0 distance=20",
+    "run --open Car.sb --save Car.sb drawing.add_sheet projection=third paper=letter date=2026-12-10",
+    "run --open Car.sb --save Car.sb drawing.add_part_sheets paper=letter date=2026-12-10"
+  ],
+  "expect": {
+    "sheets": {
+      "Sheet 1": {
+        "scale": "1:2",
+        "parts_list": [[1, "Body", 1], [2, "Axle", 2], [3, "Wheel", 4]],
+        "views": {
+          "Front": {"size": ["L*s", "2*R*s"]},
+          "Top": {"size": ["L*s", "(W + 2*off)*s"]},
+          "Right": {"size": ["(W + 2*off)*s", "2*R*s"]},
+          "Iso": {
+            "size": null,
+            "how": "exploded (Apart)",
+            "balloons": [[1, "Body", "Body 1"], [2, "Axle", "Axle 1"], [3, "Wheel", "Wheel 1"]]
+          }
+        }
+      },
+      "Body": {
+        "scale": "1:1",
+        "part": "Body",
+        "views": {
+          "Front": {
+            "size": ["L*s", "H*s"],
+            "sizes": {"Chassis.size_x": "{L}", "FrontHole.radius": "dia {2*rh}", "BackHole.radius": "dia {2*rh}"}
+          },
+          "Top": {"size": ["L*s", "W*s"], "sizes": {"Chassis.size_y": "{W}"}},
+          "Right": {"size": ["W*s", "H*s"], "sizes": {"Chassis.size_z": "{H}"}}
+        }
+      },
+      "Axle": {
+        "scale": "1:1",
+        "part": "Axle",
+        "views": {
+          "Front": {"size": ["2*ra*s", "la*s"], "sizes": {"Axle.height": "{la}"}},
+          "Top": {"size": ["2*ra*s", "2*ra*s"], "sizes": {"Axle.radius": "dia {2*ra}"}},
+          "Right": {"size": ["2*ra*s", "la*s"]}
+        }
+      },
+      "Wheel": {
+        "scale": "2:1",
+        "part": "Wheel",
+        "views": {
+          "Front": {"size": ["2*R*s", "T*s"], "sizes": {"Tire.height": "{T}"}},
+          "Top": {"size": ["2*R*s", "2*R*s"], "sizes": {"Tire.radius": "dia {2*R}", "AxleHole.radius": "dia {2*ra}"}},
+          "Right": {"size": ["2*R*s", "T*s"]}
+        }
+      }
+    }
+  },
+  "change": {
+    "commands": [
+      "run --open Wheel.sb --save Wheel.sb feature.set_value feature=Tire setting=radius value=15"
+    ],
+    "numbers": {"R": 15},
+    "about": "the wheels made 30 mm across"
+  }
+}

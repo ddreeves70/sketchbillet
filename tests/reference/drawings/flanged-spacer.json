@@ -1,0 +1,43 @@
+{
+  "title": "Flanged spacer",
+  "about": "The reference flanged spacer, turned from a sketch: its sketch's sizes on the front view, the screw hole on the top, at 2:1 on A4, and a section through its middle in place of the right view. A wider flange makes every view wider, until it no longer fits at 2:1.",
+  "part": "flanged-spacer",
+  "file": "part.sb",
+  "commands": [
+    "run --open part.sb --save part.sb drawing.add_sheet projection=third paper=a4 date=2026-12-10",
+    "run --open part.sb --save part.sb drawing.delete_view view=Right",
+    "run --open part.sb --save part.sb drawing.add_section from=Front side=right"
+  ],
+  "expect": {
+    "sheets": {
+      "Sheet 1": {
+        "scale": "2:1",
+        "views": {
+          "Front": {
+            "size": ["2*(ri + fw)*s", "H*s"],
+            "sizes": {
+              "ProfileSketch.Flange": "{fw}",
+              "ProfileSketch.FlangeThickness": "{tf}",
+              "ProfileSketch.Wall": "{tw}",
+              "ProfileSketch.Height": "{H}"
+            }
+          },
+          "Top": {
+            "size": ["2*(ri + fw)*s", "2*(ri + fw)*s"],
+            "sizes": {"Screw.diameter": "dia {d} through", "overall.y": "{2*(ri + fw)}"}
+          },
+          "Section A-A": {
+            "size": ["2*(ri + fw)*s", "H*s"],
+            "how": "from Front, cut through the middle"
+          }
+        }
+      }
+    }
+  },
+  "change": {
+    "commands": ["run --open part.sb --save part.sb sketch.set_value sketch=ProfileSketch constraint=Flange value=11.4"],
+    "numbers": {"fw": 11.4},
+    "expect": {"sheets": {"Sheet 1": {"scale": "1:1"}}},
+    "about": "the flange made 28 mm across, too big for 2:1 now"
+  }
+}

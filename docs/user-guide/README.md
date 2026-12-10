@@ -38,8 +38,8 @@ works in either.
 | Check a part is ready to print: closed all round, no walls too thin | Overhang checks |
 | Measure a face, edge or point, or between two: sizes, distances, angles, hole spacing, in the app (Inspect > Measure) or with `sketchbillet_cli` | |
 | Import parts from other programs: STEP, STL and 3MF files, kept inside the design, with Reload from file | |
-| Drawings: front, top, side and iso views of a part on a sheet, with a title block, laid out third- or first-angle; drag views around; print, or export as PDF or DXF | Sizes on the drawing, section views, assembly drawings |
-| Assemblies: put parts together, more than one of a part, each placed and turned, one grounded; with `sketchbillet_cli` | Assemblies in the app; joints that hold parts together and move them |
+| Drawings: front, top, side and iso views on sheets with a title block, laid out third- or first-angle; sizes added by themselves and picked; section views; an assembly's sheet pulled apart, with a parts list and balloons, and a sheet for each part; print, or export as PDF or DXF | Detail views, tolerances and hole tables |
+| Assemblies: put parts together, in the app or with `sketchbillet_cli`; joints that hold parts together and turn them; overlap checks; exploded views; a parts list | Sub-assemblies, more kinds of joints, motion studies |
 | Add plugins | |
 
 ## Contents

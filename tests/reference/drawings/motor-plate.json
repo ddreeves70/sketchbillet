@@ -1,0 +1,43 @@
+{
+  "title": "Motor plate",
+  "about": "The reference motor plate on A4 at 1:2: rounded corners and four screw holes counted (4x), the bore's radius from its sketch, and a section across the top view through the bore. A bigger bore changes its size and nothing else.",
+  "part": "motor-plate",
+  "file": "part.sb",
+  "commands": [
+    "run --open part.sb --save part.sb drawing.add_sheet projection=third paper=a4 date=2026-12-10",
+    "run --open part.sb --save part.sb drawing.delete_view view=Right",
+    "run --open part.sb --save part.sb drawing.add_section from=Top side=front"
+  ],
+  "expect": {
+    "sheets": {
+      "Sheet 1": {
+        "scale": "1:2",
+        "views": {
+          "Front": {
+            "size": ["W*s", "t*s"],
+            "sizes": {"Plate.distance": "{t}"}
+          },
+          "Top": {
+            "size": ["W*s", "W*s"],
+            "sizes": {
+              "PlateSketch.Width": "{W}",
+              "PlateSketch.Height": "{W}",
+              "Corners.radius": "4x R{rc}",
+              "BoreSketch.Bore": "R{rb}",
+              "MotorPlate.diameter": "4x dia {hd} through"
+            }
+          },
+          "Section A-A": {
+            "size": ["W*s", "t*s"],
+            "how": "from Top, cut through the middle"
+          }
+        }
+      }
+    }
+  },
+  "change": {
+    "commands": ["run --open part.sb --save part.sb sketch.set_value sketch=BoreSketch constraint=Bore value=12"],
+    "numbers": {"rb": 12},
+    "about": "the bore made 24 mm across"
+  }
+}
