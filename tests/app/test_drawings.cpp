@@ -10,6 +10,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QImage>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QPageLayout>
@@ -960,4 +961,42 @@ TEST_CASE("an assembly's sheet is painted with its balloons and parts list", "[a
     CHECK(c->drawn()->partsList->moved);
     sendDouble(c->toScreen({c->drawn()->partsList->box.min.x + 5, c->drawn()->partsList->box.min.y + 3}));
     CHECK_FALSE(app.doc().drawings().sheets[0].partsListAt);
+}
+
+TEST_CASE("Add Sheets for Parts adds a sheet for each of an assembly's parts", "[app][drawing]") {
+    App app;
+    // Only for an assembly.
+    CHECK_FALSE(app.shell->action("sb.drawings.add_part_sheets")->isEnabled());
+    auto assembly = std::make_unique<model::Document>(model::DocKind::Part, "Pinned");
+    REQUIRE(assembly->execute(std::make_unique<model::MakeAssemblyCommand>()).empty());
+    for (const auto& [name, size] : {std::pair<std::string, kernel::Vec3>{"Plate", {40, 20, 4}},
+                                     std::pair<std::string, kernel::Vec3>{"Pin", {4, 4, 30}}}) {
+        auto part = std::make_unique<model::Document>(model::DocKind::Part, name);
+        REQUIRE(part->execute(std::make_unique<model::AddFeatureCommand>(
+                                  std::make_unique<model::BoxFeature>("Box1", kernel::Vec3{}, size)))
+                    .empty());
+        REQUIRE(assembly->execute(std::make_unique<model::InsertPartCommand>(std::move(part), 1)).empty());
+    }
+    const DocId id = app.host.documents().add(std::move(assembly));
+    REQUIRE(app.host.documents().setActive(id));
+    settle();
+    app.trigger("sb.drawings.add_part_sheets");
+    REQUIRE(app.tabs()->count() == 2);
+    CHECK(app.tabs()->tabText(0) == "Plate");
+    CHECK(app.tabs()->tabText(1) == "Pin");
+    // The first one added is shown: the plate, by itself.
+    REQUIRE(app.canvas()->drawn());
+    CHECK(app.canvas()->drawn()->title.title == "Plate");
+    auto* draws = field<QLabel>(app, "draws");
+    REQUIRE(draws);
+    CHECK(draws->text() == "The part Plate, by itself");
+    CHECK(app.drawnView("Front").size.x / app.canvas()->drawn()->scale.factor() == Catch::Approx(40));
+    app.canvas()->grab();
+    // Sizes can be picked on it; and every part has a sheet now.
+    CHECK(app.shell->action("sb.drawings.add_size")->isEnabled());
+    CHECK_FALSE(app.shell->action("sb.drawings.add_part_sheets")->isEnabled());
+    // One undo takes both away.
+    REQUIRE(app.host.documents().undo(id));
+    settle();
+    CHECK(app.doc().drawings().sheets.empty());
 }

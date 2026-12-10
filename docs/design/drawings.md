@@ -28,7 +28,7 @@ This page covers what the student gets, in the order it gets built:
 | 4. In the app | Sheets as page tabs in the design's tab: placing and dragging views, printing | Done |
 | 5. Dimensions | Sizes added by themselves from the model's own numbers, more picked on the views, all following the model when it changes; center marks | Done |
 | 6. Section views | A view cut through the part, with the cut faces hatched | Done |
-| 7. Assembly drawings | Assembly and exploded views, a parts list table and balloons | In progress |
+| 7. Assembly drawings | Assembly and exploded views, a parts list table and balloons, sheets for parts | Done |
 | 8. Guides | The user's guide, a tutorial, and reference drawings | Planned |
 
 ## Words
@@ -514,7 +514,7 @@ Each step is one or a few pull requests, with tests and guides as it goes:
       with `drawing.set_part_cut` or a section's side column, and saved as
       `partCuts`. Fixed on the way: an assembly view's center marks were
       placed round the wrong middle, off their circles.
-7. **Assembly drawings**, in two pull requests:
+7. **Assembly drawings**, in three pull requests:
    1. On the sheet (done): a view can show one of the assembly's exploded
       views (`views[].exploded`, set with `drawing.set_view exploded` or
       **Pulled apart** in the side column); a new assembly sheet gets an iso
@@ -537,8 +537,16 @@ Each step is one or a few pull requests, with tests and guides as it goes:
       the paper). The views keep clear of a moved table: they get the biggest
       part of their area left below, above, left or right of it. Dragged in
       the app; double-clicking one, or **Arrange Sizes**, puts it back.
-   3. **Add Sheets for Parts**: a sheet in the assembly for each of its
-      parts, with its sizes added by itself.
+   3. Sheets for parts (done): `Sheet::part` makes an assembly's sheet draw
+      one of its parts, built as the assembly built it, as the part's own
+      sheet would (its sizes, title and material; no parts list or balloons),
+      in the assembly's projection, numbered with the assembly's sheets.
+      `drawing.add_sheet part=` adds one, named after the part;
+      `drawing.add_part_sheets` (**Add Sheets for Parts**) adds one for each
+      part that hasn't one, in one undo. Sizes on it are named, moved and
+      picked by the part's steps (`sheetDesign()`); in the CLI a step of a
+      part is named `Step` or `Part.Step`. A sheet whose part is gone draws
+      empty, with drawing.part_gone.
 8. **Guides:** the Drawings page, Tutorial 12, reference drawings.
 
 ## Tested by

@@ -579,6 +579,12 @@ double textWidth(const std::string& text, double height) {
     return units / 1000 * height / 0.718;
 }
 
+const Document& sheetDesign(const Document& doc, const Sheet& sheet) {
+    if (!sheet.part || doc.kind() != DocKind::Assembly) return doc;
+    const auto* part = doc.findPart(*sheet.part);
+    return part ? *part : doc;
+}
+
 std::string sizeName(const Document& doc, const std::string& key) {
     for (const auto& sheet : doc.drawings().sheets)
         if (const auto* p = sheet.findPicked(key)) return p->name;
@@ -788,13 +794,16 @@ void partsTable(DrawnSheet& s, const DrawnPartsList& t) {
     }
 }
 
-DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::IKernel& kernel,
-                     const Sheet& sheet) {
+namespace {
+
+// sheets: all the sheets of the design the sheet is in, for its number.
+DrawnSheet drawOne(const Document& doc, const RebuildReport& report, kernel::IKernel& kernel,
+                   const Sheet& sheet, Projection projection, const std::vector<Sheet>& sheets) {
     DrawnSheet out;
     out.id = sheet.id;
     out.name = sheet.name;
     out.size = sheetSize(sheet);
-    out.projection = doc.drawings().projection.value_or(drawingDefaults().projection);
+    out.projection = projection;
     out.border = {{kSheetMargin, kSheetMargin}, {out.size.x - kSheetMargin, out.size.y - kSheetMargin}};
     out.titleBlock = {{out.border.max.x - kTitleBlockWidth, out.border.min.y},
                       {out.border.max.x, out.border.min.y + kTitleBlockHeight}};
@@ -1274,7 +1283,6 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
     }
 
     // The sheet's own lines and texts.
-    const auto& sheets = doc.drawings().sheets;
     out.count = static_cast<int>(std::max<std::size_t>(sheets.size(), 1));
     for (std::size_t i = 0; i < sheets.size(); ++i)
         if (sheets[i].id == sheet.id) out.number = static_cast<int>(i) + 1;
@@ -1295,6 +1303,32 @@ DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::I
                              2.5,
                              "Sizes are in " + std::string(unitSymbol(doc.lengthUnit())) + ".",
                              TextAlign::Left});
+    return out;
+}
+
+}  // namespace
+
+DrawnSheet drawSheet(const Document& doc, const RebuildReport& report, kernel::IKernel& kernel,
+                     const Sheet& sheet) {
+    const Projection projection = doc.drawings().projection.value_or(drawingDefaults().projection);
+    const auto& sheets = doc.drawings().sheets;
+    if (!sheet.part || doc.kind() != DocKind::Assembly)
+        return drawOne(doc, report, kernel, sheet, projection, sheets);
+    // A sheet for one of an assembly's parts: the part, as its own sheet would draw it.
+    const auto* part = doc.findPart(*sheet.part);
+    const auto* built = part ? report.part(*sheet.part) : nullptr;
+    Sheet own = sheet;
+    own.part.reset();
+    if (part && built) return drawOne(*part, *built, kernel, own, projection, sheets);
+    // Its part is gone: an empty sheet that says so.
+    Document none(DocKind::Part, sheet.name);
+    auto out = drawOne(none, RebuildReport{}, kernel, own, projection, sheets);
+    out.issues.push_back({"drawing.part_gone",
+                          Severity::Warning,
+                          sheet.name + " draws a part " + doc.name() +
+                              " doesn't have any more. Delete the sheet, or make a new one with "
+                              "drawing.add_sheet part=<name>.",
+                          {}});
     return out;
 }
 

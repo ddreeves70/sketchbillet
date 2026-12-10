@@ -210,6 +210,18 @@ void SheetSide::buildForm() {
         layout->addRow(tr("Name"), lineEdit("name", sheetName, {}, [this, sheetName](const std::string& now) {
                            run("drawing.set_sheet", {{"sheet", sheetName}, {"name", now}});
                        }));
+        // A sheet for one of an assembly's parts: which.
+        if (sheet->part) {
+            const auto* part = doc->findPart(*sheet->part);
+            auto* draws = field(new QLabel(part ? tr("The part %1, by itself").arg(qs(part->name()))
+                                                : tr("A part that's gone: delete this sheet"),
+                                           form_),
+                                "draws");
+            draws->setToolTip(
+                tr("Change the part in its own file; here you can move, remove and pick its "
+                   "sizes."));
+            layout->addRow(tr("Draws"), draws);
+        }
         auto* paper = static_cast<QComboBox*>(field(new QComboBox(form_), "paper"));
         for (const auto p : {model::PaperSize::Letter, model::PaperSize::A4, model::PaperSize::Tabloid,
                              model::PaperSize::A3}) {
@@ -264,7 +276,7 @@ void SheetSide::buildForm() {
         });
         layout->addRow(tr("Center marks"), marks);
         // An assembly's parts list and balloons.
-        if (doc->kind() == model::DocKind::Assembly) {
+        if (doc->kind() == model::DocKind::Assembly && !sheet->part) {
             auto* list = static_cast<QCheckBox*>(
                 field(new QCheckBox(tr("A table of the parts"), form_), "parts_list"));
             list->setChecked(sheet->partsList);
@@ -380,7 +392,7 @@ void SheetSide::buildForm() {
                                                 {{"sheet", sheetName}, {"view", viewName}, {"label", now}});
                                         }));
                 // An assembly's parts: cut by their shape (a pin isn't), always, or never.
-                if (doc->kind() == model::DocKind::Assembly) {
+                if (doc->kind() == model::DocKind::Assembly && !sheet->part) {
                     auto* parts = new QLabel(tr("Cut these parts:"), form_);
                     parts->setToolTip(
                         tr("By its shape: a long round part (a pin, an axle, a round screw) "
@@ -416,7 +428,8 @@ void SheetSide::buildForm() {
                                     }));
         }
         // An assembly's view can show it pulled apart, as one of its exploded views.
-        if (doc->kind() == model::DocKind::Assembly && !doc->explodedViews().empty() && !view->section) {
+        if (doc->kind() == model::DocKind::Assembly && !sheet->part && !doc->explodedViews().empty() &&
+            !view->section) {
             auto* box = static_cast<QComboBox*>(field(new QComboBox(form_), "exploded"));
             box->addItem(tr("No, put together"), QStringLiteral("none"));
             for (const auto& e : doc->explodedViews()) {

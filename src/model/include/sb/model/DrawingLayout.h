@@ -235,6 +235,14 @@ struct DrawnSheet {
     Diagnostics issues;  ///< Views that couldn't be drawn, or that don't fit.
 };
 
+/// Gives the design a sheet draws: for an assembly's sheet for one of its
+/// parts (Sheet::part), that part, whose steps its sizes come from; otherwise
+/// the design itself.
+/// @param doc The design the sheet is in.
+/// @param sheet One of its sheets.
+/// @return The part, or doc (also if the part's gone).
+const Document& sheetDesign(const Document& doc, const Sheet& sheet);
+
 /// Says what the student calls a size: "<step>.<number>", like "Box1.size_x"
 /// or "Hole1.diameter"; "<sketch>.<dimension>", like "Sketch1.Length1";
 /// "overall.x" (y or z); or a picked size's own name, like "Size1".
@@ -305,6 +313,12 @@ inline constexpr double kSizeTextHeight = 3.5;
 /// and the letter at each end. A projected view whose place around its base
 /// view is taken (a section of the front seen from the top, beside a top
 /// view) goes the next place out.
+///
+/// An assembly's sheet for one of its parts (Sheet::part) draws that part,
+/// built as the assembly built it, just as the part's own sheet would: its
+/// sizes, its name and material in the title block, no parts list or balloons.
+/// It uses the assembly's projection. If the part's gone, the sheet has no
+/// views and a warning, drawing.part_gone.
 /// @code
 /// const auto drawn = drawSheet(doc, report, kernel, doc.drawings().sheets.front());
 /// for (const auto& v : drawn.views) std::printf("%s at %g, %g mm\n", v.name.c_str(), v.at.x, v.at.y);

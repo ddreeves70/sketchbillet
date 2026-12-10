@@ -82,11 +82,11 @@ void printDrawingIssues(const model::Document& doc, const model::RebuildReport& 
     for (const auto& s : doc.drawings().sheets) {
         const bool sections = std::any_of(s.views.begin(), s.views.end(),
                                           [](const model::DrawingView& v) { return v.section; });
-        if (s.picked.empty() && !sections) continue;
+        if (s.picked.empty() && !sections && !s.part) continue;
         Diagnostics issues;
         for (const auto& d : model::drawSheet(doc, report, kernel, s).issues)
             if (d.code == "drawing.size_gone" || d.code == "drawing.size_picked" ||
-                d.code == "drawing.section_missed")
+                d.code == "drawing.section_missed" || d.code == "drawing.part_gone")
                 issues.push_back(d);
         printIssues(issues);
     }
@@ -108,9 +108,15 @@ void printSheets(const model::Document& doc, const model::RebuildReport& report,
     if (!always.empty()) std::printf("  sections always cut: %s\n", always.c_str());
     for (const auto& s : d.sheets) {
         const auto drawn = model::drawSheet(doc, report, kernel, s);
-        std::printf("  %s: %s %s, %s x %s mm, scale %s%s\n", s.name.c_str(), model::paperName(s.paper),
-                    s.portrait ? "portrait" : "landscape", mm(drawn.size.x).c_str(), mm(drawn.size.y).c_str(),
-                    model::scaleText(drawn.scale).c_str(), drawn.scalePicked ? " (picked by itself)" : "");
+        std::string what;  // a sheet for one of an assembly's parts
+        if (s.part) {
+            const auto* part = doc.findPart(*s.part);
+            what = "the part " + (part ? part->name() : std::string("that's gone")) + ", ";
+        }
+        std::printf("  %s: %s%s %s, %s x %s mm, scale %s%s\n", s.name.c_str(), what.c_str(),
+                    model::paperName(s.paper), s.portrait ? "portrait" : "landscape",
+                    mm(drawn.size.x).c_str(), mm(drawn.size.y).c_str(), model::scaleText(drawn.scale).c_str(),
+                    drawn.scalePicked ? " (picked by itself)" : "");
         const auto& t = drawn.title;
         const auto line = [](const std::string& text) { return text.empty() ? std::string("-") : text; };
         std::printf("    title block: %s, %s, drawn by %s, class %s, teacher %s, date %s\n",
@@ -181,7 +187,8 @@ void printSheets(const model::Document& doc, const model::RebuildReport& report,
         }
         std::string removed;
         for (const auto& c : s.sizes)
-            if (c.removed) removed += (removed.empty() ? "" : ", ") + model::sizeName(doc, c.key);
+            if (c.removed)
+                removed += (removed.empty() ? "" : ", ") + model::sizeName(model::sheetDesign(doc, s), c.key);
         if (!removed.empty()) std::printf("    removed sizes: %s\n", removed.c_str());
         if (s.names) std::printf("    sizes show parameter names\n");
         if (!s.centerMarks) std::printf("    no center marks\n");

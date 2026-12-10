@@ -314,6 +314,27 @@ Tips:
 - A part that can't be built shows `-` for its mass. Fix it in its own tab,
   and the table fills in.
 
+### A sheet for each part
+
+To make the parts, each one needs a drawing of its own, with its sizes. Click
+**Add Sheets for Parts** in the Drawing menu: the assembly gets a sheet for
+each of its parts that hasn't one yet, named after the part. Each one draws the
+part by itself, as its own sheet would: front, top and side views, the part's
+sizes, and its name and material in the title block. They're numbered with
+the assembly's sheets (**Sheet 2 of 4**), so the whole set prints, or saves as
+one PDF, together.
+
+![The toy car's Body sheet: the body by itself with its sizes, 80.00 mm long and two 3.50 mm holes, Sheet 2 of 4](images/app-drawing-part-sheet.png)
+
+On a part's sheet you can move and remove its sizes, and pick sizes of your own
+with the **Size** tool, just as on the part's own drawing. To change the part
+itself, open it: the sheet follows.
+
+With `sketchbillet_cli`, use
+[`drawing.add_part_sheets`](../cli/commands.md#drawingadd_part_sheets), or
+[`drawing.add_sheet`](../cli/commands.md#drawingadd_sheet) with `part` for one
+part.
+
 ## Tips
 
 - **Hidden lines** are dashed: edges you couldn't see from that side, like a

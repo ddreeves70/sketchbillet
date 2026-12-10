@@ -223,6 +223,9 @@ struct Sheet {
     std::string name;                     ///< Its name on its page tab, like "Sheet 1". No two share one.
     PaperSize paper = PaperSize::Letter;  ///< Its paper size.
     bool portrait = false;                ///< True for taller than wide.
+    /// For an assembly's sheet: the part it draws by itself, as the part's own
+    /// sheet would, with its sizes (Document::findPart()). None: the assembly.
+    std::optional<DocId> part;
     /// The views' scale; none to pick the largest standard one (scales()) at which
     /// the views fit, each time it's drawn, until the student sets one.
     std::optional<DrawingScale> scale;

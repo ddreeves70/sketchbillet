@@ -28,6 +28,18 @@ class Document;
 ///         block's names from drawingDefaults().
 Sheet newSheet(const Document& doc, Projection projection, PaperSize paper, std::string date);
 
+/// Makes a new sheet in an assembly for one of its parts: the part's own new
+/// sheet (newSheet()), drawing only that part, named after it.
+/// @param assembly The assembly the sheet goes in.
+/// @param part One of its parts (Document::parts()).
+/// @param projection Where the views go round the front.
+/// @param paper Its paper size.
+/// @param date The date for the title block, like 2026-11-30.
+/// @return The sheet, with new ids and Sheet::part set, named like "Wheel", or
+///         "Wheel 2" if the assembly has a sheet called that.
+Sheet partSheet(const Document& assembly, const Document& part, Projection projection, PaperSize paper,
+                std::string date);
+
 /// Checks a design's drawings could be in it: names of their own, scales and
 /// sizes that make sense, each projected view made from a view on its sheet
 /// before it, of a side next to that one, and each picked size on a view of its

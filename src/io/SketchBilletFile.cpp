@@ -1333,6 +1333,7 @@ json drawingsJson(const model::Drawings& drawings) {
                  {"name", sheet.name},
                  {"paper", model::paperName(sheet.paper)},
                  {"portrait", sheet.portrait}};
+        if (sheet.part) one["part"] = sheet.part->toString();            // none: the whole assembly
         if (sheet.scale) one["scale"] = model::scaleText(*sheet.scale);  // none: picked by itself
         one["title"] = {{"title", t.title},     {"material", t.material}, {"drawn_by", t.drawnBy},
                         {"class", t.className}, {"teacher", t.teacher},   {"date", t.date}};
@@ -1435,6 +1436,14 @@ std::optional<model::Drawings> drawingsFromJson(const json& j, std::string& why)
         sheet.name = *name;
         sheet.paper = *paper;
         sheet.portrait = sj.value("portrait", false);
+        if (sj.contains("part")) {
+            const auto part = text(sj, "part") ? DocId::parse(*text(sj, "part")) : std::nullopt;
+            if (!part) {
+                why = "sheet " + *name + " draws a part that can't be read";
+                return std::nullopt;
+            }
+            sheet.part = *part;
+        }
         if (const auto scale = text(sj, "scale")) {
             sheet.scale = model::parseScale(*scale);
             if (!sheet.scale) {

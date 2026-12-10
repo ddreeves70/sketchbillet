@@ -679,6 +679,7 @@ sheets the next time it saves.
 | `partsList` | For an assembly: `false` to leave out the parts list table. Left out: `true`. |
 | `balloons` | For an assembly: `false` to leave out the balloons. Left out: `true`. |
 | `balloonMoves` | For an assembly: the balloons the student dragged, each `{"part": <part id>, "at": [x, y]}`, where its circle's middle is in mm on the paper from the middle of the view it's on. Left out: none. |
+| `part` | For an assembly: the id of the part the sheet draws by itself, with its sizes. Left out: the whole assembly. A part that isn't one of the assembly's is drawn as an empty sheet, with a warning. |
 | `partsListAt` | For an assembly: where the student dragged the parts list, its bottom left corner as `[x, y]` in mm from the paper's. Left out: on the title block. |
 | `picked` | The sizes the student picked on the views (`drawing.add_size`), in the order they were added. Left out when there are none. |
 | `picked[].id`, `name` | Its UUID and name, like `"Size1"`. No two sizes in the design share a name, and a name has no dot. |
@@ -692,7 +693,7 @@ view is missing its id, name, paper or side, a size has no key or an `out` or
 a view that isn't before it on its sheet, or of a side that isn't next to it.
 It's damaged too if `partCuts` isn't a list, or one has no part or no `cut`;
 if a view's `exploded` isn't an id; if `balloonMoves` isn't a list, or one has
-no part or no `at` of two numbers; if `partsListAt` isn't two numbers;
+no part or no `at` of two numbers; if `partsListAt` isn't two numbers; if a sheet's `part` isn't an id;
 if a section has no letter (or one that isn't one or two
 capitals, or is taken), an `at` that isn't a number, or is on a base view or an
 iso view; or if a picked size is missing its id, name, view, kind or edges,

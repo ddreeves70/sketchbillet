@@ -79,6 +79,7 @@ volumes and sketch lengths in the design's unit. Positions and sizes are written
 | [`part.relink`](#partrelink) | Links a part to its file where it is now |
 | [`part.make_inside`](#partmake_inside) | Makes a linked part an inside part |
 | [`part.save_as`](#partsave_as) | Saves a part to its own file, and links it |
+| [`drawing.add_part_sheets`](#drawingadd_part_sheets) | Adds a sheet to an assembly for each of its parts that hasn't one |
 | [`drawing.add_sheet`](#drawingadd_sheet) | Adds a drawing sheet: the front, top and side views, lined up, with their sizes, and a title block |
 | [`drawing.set_sheet`](#drawingset_sheet) | Renames a sheet, or changes its paper |
 | [`drawing.delete_sheet`](#drawingdelete_sheet) | Takes a sheet out |
@@ -3902,6 +3903,7 @@ A4 everywhere else.
 | `projection` | `third` or `first` | no | Only for the design's first sheet. Default from your computer's country |
 | `scale` | text | no | Its scale, like `1:2` for half size. Default picked by itself |
 | `date` | text | no | The date in its title block. Default today, like `2026-11-30` |
+| `part` | text | no | For an assembly: one of its parts, like `Wheel`, to draw by itself with its sizes, on a sheet named after it. See [`drawing.add_part_sheets`](#drawingadd_part_sheets). Default the whole assembly |
 
 A bracket, and a sheet of it. `--projection third` asks for third-angle,
 whatever country the computer is in (the examples here use it so they come out
@@ -4284,6 +4286,11 @@ from an angle's corner as its arc). [`drawing.remove_size`](#drawingremove_size)
 deletes it. In the desktop app, the **Size** tool on the Drawing tab adds them
 by clicking lines on a view (see
 [the user's guide](../user-guide/drawings.md#add-sizes-of-your-own)).
+
+Sizes are picked on a part's sheets: in the part, or on an assembly's
+[sheet for the part](#drawingadd_part_sheets). There, `body` is one of the
+part's steps: its name, or the part's and the step's, like `Wheel.Tire`, if
+another part has a step called that.
 
 | Setting | Kind | Needed | Meaning |
 | --- | --- | --- | --- |
@@ -4746,4 +4753,120 @@ Mass in all: 46.41 g (weighs 0.455 N)
 Balance point: 40, 16.23, 4.71 mm
 Drawings, third-angle projection: Sheet 1 (5 views)
 wrote Car.sb
+```
+
+## drawing.add_part_sheets
+
+Adds a drawing sheet to an assembly for each of its parts that hasn't one yet.
+Each sheet draws its part by itself, as the part's own new sheet would: the
+front, top and side views, the part's sizes, and its name and material in the
+title block, with no parts list or balloons. It's named after the part, like
+`Wheel`, and numbered with the assembly's other sheets, so the assembly and
+every part print as one set. One undo takes them all back. For one part, use
+[`drawing.add_sheet`](#drawingadd_sheet) with `part`.
+
+The part is drawn as the assembly has it: a part linked to its own file shows
+what that file had when the assembly last read it. Change a part's sizes in
+its own file; on its sheet here you can move, remove and
+[pick](#drawingadd_size) sizes.
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `paper` | `letter`, `a4`, `tabloid` or `a3` | no | Their paper size. Default the one your computer's country uses |
+| `date` | text | no | The date in their title blocks. Default today, like `2026-11-30` |
+
+A sheet each for the car's body and wheel:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Car.sb --save Car.sb drawing.add_part_sheets paper=a4 date=2026-12-09
+Car: assembly, 3 components, 2 parts
+  Body 1       Body       grounded at 0, 0, 0 mm
+  Wheel 1      Wheel      free     at 10, -6, 0 mm
+  Wheel 2      Wheel      free     at 70, -6, 0 mm
+Exploded views:
+  Wheels off: 1 step
+    1. Wheel 1, Wheel 2: 30 mm along 0, -1, 0
+Parts:
+  Body         1 step   ok        mass 39.68 g (PLA), 1 in the assembly
+    linked to Body.sb
+  Wheel        1 step   ok        mass 3.37 g (PLA), 2 in the assembly
+    linked to Wheel.sb
+Mass in all: 46.41 g (weighs 0.455 N)
+Balance point: 40, 16.23, 4.71 mm
+Drawings, third-angle projection: Sheet 1 (5 views), Body (3 views), Wheel (3 views)
+wrote Car.sb
+$ sketchbillet_cli open Car.sb --sheets
+Car: assembly, 3 components, 2 parts
+  Body 1       Body       grounded at 0, 0, 0 mm
+  Wheel 1      Wheel      free     at 10, -6, 0 mm
+  Wheel 2      Wheel      free     at 70, -6, 0 mm
+Exploded views:
+  Wheels off: 1 step
+    1. Wheel 1, Wheel 2: 30 mm along 0, -1, 0
+Parts:
+  Body         1 step   ok        mass 39.68 g (PLA), 1 in the assembly
+    linked to Body.sb
+  Wheel        1 step   ok        mass 3.37 g (PLA), 2 in the assembly
+    linked to Wheel.sb
+Mass in all: 46.41 g (weighs 0.455 N)
+Balance point: 40, 16.23, 4.71 mm
+Drawings, third-angle projection:
+  sections never cut: Wheel
+  Sheet 1: a4 landscape, 297 x 210 mm, scale 1:2 (picked by itself)
+    title block: Car, -, drawn by -, class -, teacher -, date 2026-12-08
+    Front      front, at 51, 55.5 mm (placed by itself), 42 x 5 mm, 12 lines, 2 hidden
+    Top        top, from Front, at 51, 92.5 mm (placed by itself), 42 x 29 mm, 6 lines, 2 hidden
+    Right      right, from Front, at 106.5, 55.5 mm (placed by itself), 29 x 5 mm, 7 lines, 2 hidden
+    Iso        iso, at 204, 134 mm (placed by itself), 47.01 x 31.22 mm, 15 lines
+      balloon 1: Body (Body 1)
+      balloon 2: Wheel (Wheel 1)
+    Section A-A top, from Front, cut through the middle, 11 hatch lines, at 51, 142.5 mm (placed by itself), 42 x 29 mm, 6 lines
+    parts list: 1 Body x1, 2 Wheel x2
+  Body: the part Body, a4 landscape, 297 x 210 mm, scale 1:1 (picked by itself)
+    title block: Body, PLA, drawn by -, class -, teacher -, date 2026-12-09
+    Front      front, at 119.75, 90.9 mm (placed by itself), 80 x 10 mm, 4 lines, 0 hidden
+      size Box1.size_x:     80.00
+    Top        top, from Front, at 119.75, 146.1 mm (placed by itself), 80 x 40 mm, 4 lines, 0 hidden
+      size Box1.size_y:     40.00
+    Right      right, from Front, at 199.75, 90.9 mm (placed by itself), 40 x 10 mm, 4 lines, 0 hidden
+      size Box1.size_z:     10.00
+  Wheel: the part Wheel, a4 landscape, 297 x 210 mm, scale 2:1 (picked by itself)
+    title block: Wheel, PLA, drawn by -, class -, teacher -, date 2026-12-09
+    Front      front, at 108.76, 87 mm (placed by itself), 48 x 12 mm, 4 lines, 0 hidden
+      size Cylinder1.height: 6.00
+    Top        top, from Front, at 108.76, 138 mm (placed by itself), 48 x 48 mm, 1 line, 0 hidden
+      size Cylinder1.radius: dia 24.00
+    Right      right, from Front, at 195.74, 87 mm (placed by itself), 48 x 12 mm, 4 lines, 0 hidden
+```
+
+The wheel's sizes are moved and picked like a part's, with the wheel's steps:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open Car.sb --save Car.sb drawing.move_size sheet=Wheel size=Cylinder1.height out=-15
+Car: assembly, 3 components, 2 parts
+  Body 1       Body       grounded at 0, 0, 0 mm
+  Wheel 1      Wheel      free     at 10, -6, 0 mm
+  Wheel 2      Wheel      free     at 70, -6, 0 mm
+Exploded views:
+  Wheels off: 1 step
+    1. Wheel 1, Wheel 2: 30 mm along 0, -1, 0
+Parts:
+  Body         1 step   ok        mass 39.68 g (PLA), 1 in the assembly
+    linked to Body.sb
+  Wheel        1 step   ok        mass 3.37 g (PLA), 2 in the assembly
+    linked to Wheel.sb
+Mass in all: 46.41 g (weighs 0.455 N)
+Balance point: 40, 16.23, 4.71 mm
+Drawings, third-angle projection: Sheet 1 (5 views), Body (3 views), Wheel (3 views)
+wrote Car.sb
+```
+
+Every part has a sheet now:
+
+<!-- cli-example exit=1 -->
+```console
+$ sketchbillet_cli run --open Car.sb drawing.add_part_sheets
+error [drawing.part_sheet]: Every part of Car has a sheet already. Delete one with drawing.delete_sheet to make it again.
 ```
