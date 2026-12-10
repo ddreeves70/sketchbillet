@@ -29,7 +29,7 @@ This page covers what the student gets, in the order it gets built:
 | 5. Dimensions | Sizes added by themselves from the model's own numbers, more picked on the views, all following the model when it changes; center marks | Done |
 | 6. Section views | A view cut through the part, with the cut faces hatched | Done |
 | 7. Assembly drawings | Assembly and exploded views, a parts list table and balloons, sheets for parts | Done |
-| 8. Guides | The user's guide, a tutorial, and reference drawings | In progress |
+| 8. Guides | The user's guide, a tutorial, and reference drawings | Done |
 
 ## Words
 
@@ -551,7 +551,11 @@ Each step is one or a few pull requests, with tests and guides as it goes:
    1. Tutorial 12 (done): the toy car's drawings, going on in Tutorial 10's
       folder (`<!-- cli-after: 10-toy-car.md -->` runs that page's examples
       first). Pictures of a drawing sheet pick its tab with the app's `--tab`.
-   2. Reference drawings, and a last pass over the Drawings page.
+   2. Reference drawings (done): `tests/reference/drawings/`, sheets of the
+      L bracket, motor plate, flanged spacer and toy car, checked by
+      `tools/reference/check_drawings.py` against values worked out by hand
+      (scale, every view's size, every size's text, balloons, parts list),
+      before and after a change to the model.
 
 ## Tested by
 

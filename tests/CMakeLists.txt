@@ -132,6 +132,18 @@ if(TARGET sketchbillet_cli)
     endforeach()
     add_test(NAME reference.assembly_checker
       COMMAND Python3::Interpreter -I ${PROJECT_SOURCE_DIR}/tools/reference/test_check_assemblies.py)
+    # The reference drawings (Phase 4): sheets of reference parts and assemblies, each
+    # scale, view size, size, balloon and parts list row matching values worked out by
+    # hand, before and after a change to the model.
+    file(GLOB SB_REFERENCE_DRAWINGS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/reference/drawings/*.json")
+    foreach(drawing_file IN LISTS SB_REFERENCE_DRAWINGS)
+      get_filename_component(drawing_name "${drawing_file}" NAME_WE)
+      add_test(NAME "reference.drawing.${drawing_name}"
+        COMMAND Python3::Interpreter -I ${PROJECT_SOURCE_DIR}/tools/reference/check_drawings.py
+                --sketchbillet-cli $<TARGET_FILE:sketchbillet_cli> ${drawing_name})
+    endforeach()
+    add_test(NAME reference.drawing_checker
+      COMMAND Python3::Interpreter -I ${PROJECT_SOURCE_DIR}/tools/reference/test_check_drawings.py)
     # The PDF and DXF exports, read back by outside programs (pypdf, ezdxf, and
     # qpdf if it's there). Skipped where they aren't installed; CI installs them.
     add_test(NAME drawings.exports

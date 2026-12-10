@@ -1,0 +1,35 @@
+{
+  "title": "L bracket",
+  "about": "The reference L bracket on A4: lengths, roundings and holes, each on the view where it's true size, at 1:2. Making the base deeper moves the upright back: the top and right views get deeper.",
+  "part": "l-bracket",
+  "file": "part.sb",
+  "commands": [
+    "run --open part.sb --save part.sb drawing.add_sheet projection=third paper=a4 date=2026-12-10"
+  ],
+  "expect": {
+    "sheets": {
+      "Sheet 1": {
+        "scale": "1:2",
+        "views": {
+          "Front": {
+            "size": ["W*s", "H*s"],
+            "sizes": {"Base.distance": "{t}", "Bracket.diameter": "2x dia {hd} through"}
+          },
+          "Top": {
+            "size": ["W*s", "(D + t)*s"],
+            "sizes": {"BaseSketch.Width": "{W}", "BaseSketch.Depth": "{D}", "BaseScrews.diameter": "2x dia {hd} through"}
+          },
+          "Right": {
+            "size": ["(D + t)*s", "H*s"],
+            "sizes": {"Upright.distance": "{t}", "Inside.radius": "R{ri}", "Outside.radius": "R{ro}"}
+          }
+        }
+      }
+    }
+  },
+  "change": {
+    "commands": ["run --open part.sb --save part.sb sketch.set_value sketch=BaseSketch constraint=Depth value=55"],
+    "numbers": {"D": 55},
+    "about": "the base made 55 mm deep"
+  }
+}
