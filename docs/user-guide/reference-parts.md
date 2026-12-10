@@ -523,6 +523,27 @@ Then, to make the change:
 $ sketchbillet_cli run --open part.sb --save part.sb sketch.set_value sketch=Round constraint=Thickness value=5
 ```
 
+### Compression spring
+
+![A coil spring of round wire, standing up, six coils tall](images/ref-compression-spring.png)
+
+A coil spring for a pen or a latch: wire 1.6 mm thick, coiled 6 times round, 17.6 mm across the outside, 5 mm from one coil to the next. A circle on a standing plane is swept up a helix round the sketch's y axis.
+
+**Uses:** sketch, dimensions, sweep along a helix. **Try:** give it 9 coils instead of 6 (Spring's Turns): it grows 15 mm taller, and the wire stays the same.
+
+```console
+$ sketchbillet_cli run --save part.sb feature.add_sketch plane=xz name=Wire
+$ sketchbillet_cli run --open part.sb --save part.sb sketch.add_circle sketch=Wire center=8,0 radius=0.8
+$ sketchbillet_cli run --open part.sb --save part.sb sketch.constrain sketch=Wire kind=radius on=Circle1 value=0.8 name=Thickness
+$ sketchbillet_cli run --open part.sb --save part.sb feature.add_sweep sketch=Wire pitch=5 turns=6 name=Spring
+```
+
+Then, to make the change:
+
+```console
+$ sketchbillet_cli run --open part.sb --save part.sb feature.set_value feature=Spring setting=turns value=9
+```
+
 ## Mounts
 
 ### Motor plate

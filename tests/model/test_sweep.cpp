@@ -247,3 +247,127 @@ TEST_CASE("Sweep saves and opens with its sketches and body", "[model][sweep][oc
     REQUIRE(report.ok());
     CHECK(d.kernel->massProps(*report.shapeOf(handle)).volume == Approx(before));
 }
+
+// --- Along a helix --------------------------------------------------------------------
+
+namespace {
+
+// A spring's wire: a circle of radius 1, 10 mm out from the front sketch's y axis (z).
+FeatureId wire(Design& d) {
+    d.run("feature.add_sketch", {{"plane", std::string("xz")}, {"name", std::string("Wire")}});
+    const auto s = d.last();
+    d.run("sketch.add_circle", {{"sketch", s}, {"center", sketch::Point2{10, 0}}, {"radius", 1.0}});
+    return s;
+}
+
+}  // namespace
+
+TEST_CASE("Sweep along a helix round the sketch's axis makes a spring", "[model][sweep][helix][occt]") {
+    Design d;
+    const auto w = wire(d);
+    d.run("feature.add_sweep",
+          {{"sketch", w}, {"pitch", 5.0}, {"turns", 3.0}, {"name", std::string("Spring")}});
+    const auto spring = d.last();
+    const auto& step = static_cast<const SweepFeature&>(*d.doc.find(spring));
+    REQUIRE(step.helix());
+    CHECK(step.path().isNil());
+    CHECK(step.helix()->axis.kind == RevolveAxis::Kind::Y);  // the sketch's y axis, by default
+    CHECK(step.sketchInputs() == std::vector<FeatureId>{w});
+    auto report = d.rebuild();
+    REQUIRE(report.ok());
+    // Its area, times 2 pi times 10 mm, times 3 turns.
+    CHECK(d.volume(report, spring) == Approx(kPi * 2 * kPi * 10 * 3).epsilon(1e-4));
+    CHECK(d.kernel->bounds(*report.shapeOf(spring)).max.z == Approx(16).margin(1e-3));
+    // Its side is named along its helix.
+    const auto& names = report.result(spring)->names->faces;
+    const auto side = std::find_if(names.begin(), names.end(),
+                                   [](const std::string& n) { return n.find(":helix") != n.npos; });
+    REQUIRE(side != names.end());
+    CHECK(describeElement(d.doc, kernel::TopoKind::Face, *side) ==
+          "side from Circle1 of Wire, along its helix (Spring)");
+    // Its pitch and turns are numbers like any step's: the same faces, by name.
+    auto before = names;
+    std::sort(before.begin(), before.end());
+    d.run("feature.set_value", {{"feature", spring}, {"setting", std::string("turns")}, {"value", 4.5}});
+    d.run("feature.set_value", {{"feature", spring}, {"setting", std::string("pitch")}, {"value", 6.0}});
+    report = d.rebuild();
+    REQUIRE(report.ok());
+    CHECK(d.volume(report, spring) == Approx(kPi * 2 * kPi * 10 * 4.5).epsilon(1e-4));
+    CHECK(d.kernel->bounds(*report.shapeOf(spring)).max.z == Approx(6 * 4.5 + 1).margin(1e-3));
+    auto after = report.result(spring)->names->faces;
+    std::sort(after.begin(), after.end());
+    CHECK(after == before);
+}
+
+TEST_CASE("Sweep's helix: a height, the other hand, and an axis by name", "[model][sweep][helix][occt]") {
+    Design d;
+    const auto w = wire(d);
+    // 15 mm high at a pitch of 5: 3 turns.
+    d.run("feature.add_sweep",
+          {{"sketch", w}, {"pitch", 5.0}, {"height", 15.0}, {"hand", std::string("left")}});
+    const auto& left = static_cast<const SweepFeature&>(*d.doc.find(d.last()));
+    CHECK(left.helix()->turns == Approx(3));
+    CHECK(left.helix()->leftHanded);
+    // Round a helper line instead: x = 20, up the sketch.
+    d.run("sketch.add_line", {{"sketch", w},
+                              {"from", sketch::Point2{20, -5}},
+                              {"to", sketch::Point2{20, 5}},
+                              {"construction", true}});
+    d.run("feature.add_sweep", {{"sketch", w}, {"pitch", 5.0}, {"turns", 1.0}});
+    const auto round = d.last();
+    const auto& helper = static_cast<const SweepFeature&>(*d.doc.find(round));
+    CHECK(helper.helix()->axis.kind == RevolveAxis::Kind::Line);  // its only helper line, by default
+    const auto report = d.rebuild();
+    REQUIRE(report.ok());
+    // 10 mm from the line at x = 20, so it goes round between x = 9 and 31.
+    const auto b = d.kernel->bounds(*report.shapeOf(round));
+    CHECK(b.min.x == Approx(9).margin(1e-3));
+    CHECK(b.max.x == Approx(31).margin(1e-3));
+}
+
+TEST_CASE("Sweep's helix explains what's wrong", "[model][sweep][helix][occt]") {
+    Design d;
+    const auto w = wire(d);
+    // The wire is 2 mm tall: a 1.5 mm pitch would run the coils into each other.
+    d.run("feature.add_sweep",
+          {{"sketch", w}, {"pitch", 1.5}, {"turns", 3.0}, {"name", std::string("Tight")}});
+    const auto report = d.rebuild();
+    const auto* r = report.result(d.last());
+    REQUIRE(r);
+    REQUIRE_FALSE(r->issues.empty());
+    CHECK(r->issues[0].code == "kernel.helix.coils");
+    CHECK(r->issues[0].message.find(
+              "Tight: The coils would run into each other: the shape is 2.00 mm tall") == 0);
+    // A helix's settings with a path, both turns and height, and an axis it hasn't got.
+    d.run("feature.add_sketch", {{"plane", std::string("xy")}, {"name", std::string("P")}});
+    const auto p = d.last();
+    auto issues = d.tryRun("feature.add_sweep", {{"sketch", w}, {"path", p}, {"pitch", 5.0}});
+    REQUIRE(issues.size() == 1);
+    CHECK(issues[0].code == "sweep.helix");
+    issues = d.tryRun("feature.add_sweep", {{"sketch", w}, {"turns", 2.0}, {"height", 10.0}});
+    REQUIRE(issues.size() == 1);
+    CHECK(issues[0].code == "sweep.helix");
+    issues = d.tryRun("feature.add_sweep", {{"sketch", w}, {"axis", std::string("Line9")}});
+    REQUIRE(issues.size() == 1);
+    CHECK(issues[0].code == "sweep.axis");
+}
+
+TEST_CASE("Sweep's helix saves and opens", "[model][sweep][helix][occt][file]") {
+    Design d;
+    const auto w = wire(d);
+    d.run("feature.add_sweep", {{"sketch", w},
+                                {"axis", std::string("x")},
+                                {"pitch", 4.0},
+                                {"turns", 2.5},
+                                {"hand", std::string("left")}});
+    const auto spring = d.last();
+    const auto file = std::filesystem::temp_directory_path() / "sb-test-helix.sb";
+    REQUIRE(io::saveFile(d.doc, file).empty());
+    auto opened = io::openFile(file);
+    std::filesystem::remove(file);
+    REQUIRE(opened.ok());
+    const auto& step = static_cast<const SweepFeature&>(*opened.document->find(spring));
+    REQUIRE(step.helix());
+    CHECK(*step.helix() == *static_cast<const SweepFeature&>(*d.doc.find(spring)).helix());
+    CHECK(step.path().isNil());
+}

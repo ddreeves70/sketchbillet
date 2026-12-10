@@ -1,0 +1,34 @@
+{
+  "title": "Compression spring",
+  "group": "Knobs",
+  "order": 7,
+  "about": "A coil spring for a pen or a latch: wire 1.6 mm thick, coiled 6 times round, 17.6 mm across the outside, 5 mm from one coil to the next. A circle on a standing plane is swept up a helix round the sketch's y axis.",
+  "uses": [
+    "sketch",
+    "dimensions",
+    "sweep along a helix"
+  ],
+  "picture_alt": "A coil spring of round wire, standing up, six coils tall",
+  "numbers": {
+    "r": 0.8,
+    "R": 8,
+    "n": 6
+  },
+  "steps": [
+    "feature.add_sketch plane=xz name=Wire",
+    "sketch.add_circle sketch=Wire center=8,0 radius=0.8",
+    "sketch.constrain sketch=Wire kind=radius on=Circle1 value=0.8 name=Thickness",
+    "feature.add_sweep sketch=Wire pitch=5 turns=6 name=Spring"
+  ],
+  "expect": {
+    "Spring": "pi*r**2*2*pi*R*n"
+  },
+  "change": {
+    "command": "feature.set_value feature=Spring setting=turns value=9",
+    "numbers": {
+      "n": 9
+    },
+    "about": "give it 9 coils instead of 6 (Spring's Turns): it grows 15 mm taller, and the wire stays the same."
+  },
+  "show": "Spring"
+}

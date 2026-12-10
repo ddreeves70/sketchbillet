@@ -437,6 +437,44 @@ RevolveFeature::RevolveFeature(FeatureId id, std::string name, FeatureId sketch,
                                double angle)
     : Feature(id, std::move(name)), sketch_(sketch), axis_(axis), angle_(angle) {}
 
+namespace {
+
+// The line a step turns about (a sketch axis, or a line of the sketch), in the
+// design: a point on it and its direction. Or nothing, with `failure` saying why
+// ("<verb>.no_axis").
+std::optional<std::pair<kernel::Vec3, kernel::Vec3>> axisLine(const RevolveAxis& axis,
+                                                              const SketchShapes& shapes,
+                                                              const std::string& name,
+                                                              const std::string& verb,
+                                                              const std::string& does, Built& failure) {
+    sketch::Point2 from{0, 0}, to{0, 1};
+    if (axis.kind == RevolveAxis::Kind::X) {
+        to = {1, 0};
+    } else if (axis.kind == RevolveAxis::Kind::Line) {
+        const auto* e = shapes.solved.find(axis.line);
+        const auto* line = e ? std::get_if<sketch::LineShape>(&e->shape) : nullptr;
+        if (!line) {
+            failure =
+                extrudeFailed(verb + ".no_axis", name + " can't find the line it " + does +
+                                                     ": it was deleted from the sketch. Pick an axis for "
+                                                     "it in Properties.");
+            return std::nullopt;
+        }
+        from = line->start;
+        to = line->end;
+        if (std::hypot(to.x - from.x, to.y - from.y) < 1e-9) {
+            failure = extrudeFailed(verb + ".no_axis", name + "'s axis, " + e->name +
+                                                           ", has no length, so it has no direction. Pick "
+                                                           "another axis in Properties.");
+            return std::nullopt;
+        }
+    }
+    const kernel::Vec3 p = toDesign(shapes.axes, from), q = toDesign(shapes.axes, to);
+    return std::make_pair(p, kernel::Vec3{q.x - p.x, q.y - p.y, q.z - p.z});
+}
+
+}  // namespace
+
 Built RevolveFeature::build(kernel::IKernel& kernel, const ResultLookup& earlier) const {
     constexpr double kFull = 2 * std::numbers::pi;
     if (!(angle_ > 0) || angle_ > kFull + 1e-9) {
@@ -448,30 +486,12 @@ Built RevolveFeature::build(kernel::IKernel& kernel, const ResultLookup& earlier
     const auto shapes = shapesOf(earlier, sketch_, "revolve", "Revolve");
     if (shapes.failure) return *shapes.failure;
 
-    // The line, in the sketch, then in the design.
-    sketch::Point2 from{0, 0}, to{0, 1};
-    if (axis_.kind == RevolveAxis::Kind::X) {
-        to = {1, 0};
-    } else if (axis_.kind == RevolveAxis::Kind::Line) {
-        const auto* e = shapes.solved.find(axis_.line);
-        const auto* line = e ? std::get_if<sketch::LineShape>(&e->shape) : nullptr;
-        if (!line) {
-            return extrudeFailed("revolve.no_axis",
-                                 name() +
-                                     " can't find the line it turns about: it was deleted from the sketch. "
-                                     "Pick an axis for it in Properties.");
-        }
-        from = line->start;
-        to = line->end;
-        if (std::hypot(to.x - from.x, to.y - from.y) < 1e-9) {
-            return extrudeFailed("revolve.no_axis", name() + "'s axis, " + e->name +
-                                                        ", has no length, so it has no direction. Pick "
-                                                        "another axis in Properties.");
-        }
-    }
+    Built failure;
+    const auto line = axisLine(axis_, shapes, name(), "revolve", "turns about", failure);
+    if (!line) return failure;
     const PlaneAxes& axes = shapes.axes;
-    const kernel::Vec3 p = toDesign(axes, from), q = toDesign(axes, to);
-    kernel::Vec3 dir{q.x - p.x, q.y - p.y, q.z - p.z};
+    const kernel::Vec3 p = line->first;
+    kernel::Vec3 dir = line->second;
     if (side_ == ExtrudeSide::Flip) dir = {-dir.x, -dir.y, -dir.z};
 
     // For both ways, the sketch's plane is turned back half the angle first (the
@@ -513,22 +533,61 @@ SweepFeature::SweepFeature(std::string name, FeatureId sketch, FeatureId path)
 SweepFeature::SweepFeature(FeatureId id, std::string name, FeatureId sketch, FeatureId path)
     : Feature(id, std::move(name)), sketch_(sketch), path_(path) {}
 
+SweepFeature::SweepFeature(std::string name, FeatureId sketch, SweepHelix helix)
+    : Feature(std::move(name)), sketch_(sketch), helix_(helix) {}
+
+std::vector<StepNumber> SweepFeature::numbers() const {
+    if (!helix_) return {};
+    return {{"pitch", kLength, true}, {"turns", kPlainNumber, true}};
+}
+
+std::optional<double> SweepFeature::number(std::string_view key) const {
+    if (!helix_) return std::nullopt;
+    if (key == "pitch") return helix_->pitch;
+    if (key == "turns") return helix_->turns;
+    return std::nullopt;
+}
+
+bool SweepFeature::setNumber(std::string_view key, double value) {
+    if (!helix_) return false;
+    if (key == "pitch") {
+        helix_->pitch = value;
+    } else if (key == "turns") {
+        helix_->turns = value;
+    } else {
+        return false;
+    }
+    return true;
+}
+
 Built SweepFeature::build(kernel::IKernel& kernel, const ResultLookup& earlier) const {
     const auto shapes = shapesOf(earlier, sketch_, "sweep", "Sweep");
     if (shapes.failure) return *shapes.failure;
 
-    // The path: the other sketch's pieces, joined end to end.
-    const FeatureResult* r = earlier.resultOf(path_);
-    if (!r || !r->sketch || !r->sketch->ok() || !r->plane)
-        return extrudeFailed("sweep.sketch", "Sweep needs a path sketch that solved. Fix the sketch first.");
-    const sketch::Sketch drawn{r->sketch->entities, {}};
-    const auto found = sketch::findPath(drawn);
-    if (!found.issues.empty())
-        return extrudeFailed("sweep.path", name() + "'s path: " + found.issues.front().message);
+    // Along a helix round an axis of the shapes' own sketch; or a path: the other
+    // sketch's pieces, joined end to end.
+    std::optional<kernel::Helix> helix;
+    sketch::Path found;
     std::vector<EntityId> pathCurves;
-    const sketch::Loop chain{found.edges, 0};
-    kernel::SweepPath path{
-        {r->plane->origin, r->plane->x, r->plane->y}, toKernel(chain, drawn, pathCurves), found.closed};
+    kernel::SweepPath path;
+    if (helix_) {
+        Built failure;
+        const auto line = axisLine(helix_->axis, shapes, name(), "sweep", "coils round", failure);
+        if (!line) return failure;
+        helix = kernel::Helix{line->first, line->second, helix_->pitch, helix_->turns, helix_->leftHanded};
+    } else {
+        const FeatureResult* r = earlier.resultOf(path_);
+        if (!r || !r->sketch || !r->sketch->ok() || !r->plane)
+            return extrudeFailed("sweep.sketch",
+                                 "Sweep needs a path sketch that solved. Fix the sketch first.");
+        const sketch::Sketch drawn{r->sketch->entities, {}};
+        found = sketch::findPath(drawn);
+        if (!found.issues.empty())
+            return extrudeFailed("sweep.path", name() + "'s path: " + found.issues.front().message);
+        const sketch::Loop chain{found.edges, 0};
+        path = {
+            {r->plane->origin, r->plane->x, r->plane->y}, toKernel(chain, drawn, pathCurves), found.closed};
+    }
     // Drawn from the other end: the same path, the other way round.
     const auto backwards = [&] {
         // A reversed copy, not std::reverse: swapping the curves in place sets off
@@ -549,8 +608,8 @@ Built SweepFeature::build(kernel::IKernel& kernel, const ResultLookup& earlier) 
         for (const auto& hole : shape.holes) profile.holes.push_back(toKernel(hole, shapes.solved, curves));
         auto face = kernel.makeFace(profile, plane);
         if (!face.ok()) return {face, nullptr};
-        auto solid = kernel.sweep(face.shape, path);
-        if (!solid.ok() && !found.closed && !solid.issues.empty() &&
+        auto solid = helix ? kernel.sweepHelix(face.shape, *helix) : kernel.sweep(face.shape, path);
+        if (!helix && !solid.ok() && !found.closed && !solid.issues.empty() &&
             solid.issues.front().code == "kernel.sweep.start") {
             backwards();
             solid = kernel.sweep(face.shape, path);
@@ -578,8 +637,12 @@ Built SweepFeature::build(kernel::IKernel& kernel, const ResultLookup& earlier) 
                         const auto c = static_cast<std::size_t>(face.history.edges[at].front().index);
                         if (c < curves.size()) curve = shortId(curves[c].toString());
                     }
-                    if (o.kind == kernel::OriginKind::Path && at < pathCurves.size())
-                        along = shortId(pathCurves[at].toString());
+                    if (o.kind == kernel::OriginKind::Path) {
+                        if (helix)
+                            along = "helix";
+                        else if (at < pathCurves.size())
+                            along = shortId(pathCurves[at].toString());
+                    }
                 }
             }
             if (!curve.empty() && !along.empty()) name = me + "/side:" + curve + ":" + along;

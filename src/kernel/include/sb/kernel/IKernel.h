@@ -195,6 +195,22 @@ public:
     ///         Start (the face) and End.
     virtual OpResult sweep(const ShapeHandle& face, const SweepPath& path) = 0;
 
+    /// Sweeps a flat face along a helix round an axis in its plane, making a coil:
+    /// a circle beside the axis makes a spring, a thread's profile makes a thread.
+    /// The face turns about the axis (the right-hand way, unless left-handed) and
+    /// climbs one pitch each turn; its volume is its area times 2 pi times its
+    /// middle's distance from the axis, times the turns.
+    /// @param face A flat face, from makeFace(), without holes, in a plane through
+    ///        the axis, all on one side of it.
+    /// @param helix The axis, the pitch and how many turns.
+    /// @return The solid, or diagnostics if the axis isn't in the face's plane, the
+    ///         face crosses it, the face has holes, or the coils would run into
+    ///         each other (the face is as tall as the pitch, along the axis, or
+    ///         taller). Its history: each side face from the Edge of the face
+    ///         (input 0) it was swept from and Path piece 0; the two ends from
+    ///         Start (the face) and End.
+    virtual OpResult sweepHelix(const ShapeHandle& face, const Helix& helix) = 0;
+
     /// Reflects a copy of a shape across a plane, as in a mirror: a left-hand
     /// part becomes a right-hand one. The shape itself isn't changed.
     /// @param shape The shape to reflect.

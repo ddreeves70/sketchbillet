@@ -107,6 +107,18 @@ struct SweepPath {
     bool closed = false;          ///< True if the path ends where it starts, making a ring.
 };
 
+/// A coil a sweep can follow, like a spring's: round an axis, climbing one pitch
+/// each turn. The face swept along it lies in a plane through the axis and stays
+/// in one (it turns about the axis as it climbs), so a thread's profile stays a
+/// thread's profile.
+struct Helix {
+    Point3 point{};           ///< A point on the axis (mm).
+    Vec3 direction{0, 0, 1};  ///< Which way the axis goes, and the coil climbs. Not 0, 0, 0.
+    double pitch = 1;         ///< How far it climbs each turn (mm): more than 0.
+    double turns = 1;         ///< How many turns: more than 0; need not be whole.
+    bool leftHanded = false;  ///< True to turn the left-hand way about the direction (a left-hand thread).
+};
+
 /// An axis-aligned bounding box, in millimeters.
 struct Box3 {
     Point3 min;  ///< Corner with the smallest x, y and z.

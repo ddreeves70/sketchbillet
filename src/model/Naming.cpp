@@ -347,6 +347,7 @@ std::string describeFace(const Document& doc, std::string_view name) {
         // curve it runs along ("<curve>:<path curve>"), from its second sketch.
         const auto split = from.find(':');
         const auto named = [&](std::size_t which, std::string_view id8) {
+            if (which == 1 && id8 == "helix") return std::string("its helix");
             std::string curve = "a deleted line";
             const auto sketches = step ? step->sketchInputs() : std::vector<FeatureId>{};
             if (which < sketches.size()) {

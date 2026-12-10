@@ -39,7 +39,7 @@ volumes and sketch lengths in the design's unit. Positions and sizes are written
 | [`sketch.delete`](#sketchdelete) | Deletes something from a sketch |
 | [`feature.add_extrude`](#featureadd_extrude) | Turns a sketch's closed shapes into a solid |
 | [`feature.add_revolve`](#featureadd_revolve) | Turns a sketch's closed shapes around a line into a solid |
-| [`feature.add_sweep`](#featureadd_sweep) | Carries a sketch's closed shapes along a path drawn in another sketch |
+| [`feature.add_sweep`](#featureadd_sweep) | Carries a sketch's closed shapes along a path drawn in another sketch, or round a helix |
 | [`feature.add_hole`](#featureadd_hole) | Drills holes for screws: simple, counterbored or countersunk |
 | [`feature.add_pattern`](#featureadd_pattern) | Repeats holes, joins and cuts, or copies a body, in a row, a grid or round a circle |
 | [`feature.add_mirror`](#featureadd_mirror) | A mirror image of holes, joins and cuts, or of a body, across a plane |
@@ -2122,12 +2122,20 @@ sketch's lines, arcs and splines joined end to end (helper lines are left out),
 or one circle for a ring. It starts on the shapes' sketch plane, usually at the
 shapes, and leaves it; it may be drawn from either end. (A path that starts
 beside the shapes carries them along its shape from where they are.) The shapes keep their angle to
-the path as it bends. See [Sweep](../user-guide/sweep.md).
+the path as it bends. Without a `path`, the shapes climb round a helix
+instead, like a spring: round an axis in their sketch, the way
+[`feature.add_revolve`](#featureadd_revolve) turns them, and up it by `pitch`
+each turn. See [Sweep](../user-guide/sweep.md).
 
 | Setting | Kind | Needed | Meaning |
 | --- | --- | --- | --- |
 | `sketch` | step name | yes | The sketch with the shape to sweep |
-| `path` | step name | yes | The sketch with the path, on another plane |
+| `path` | step name | no | The sketch with the path, on another plane. Leave it out for a helix |
+| `axis` | `x`, `y` or a line's name | no | Helix: the line it coils round, as for [`feature.add_revolve`](#featureadd_revolve). Default the sketch's only helper line, or its `y` axis if it has none |
+| `pitch` | number (mm) | no | Helix: how far it climbs each turn. Default `10` |
+| `turns` | number | no | Helix: how many times it goes round. Default `5` |
+| `height` | number (mm) | no | Helix: how far it climbs in all, instead of `turns` (turns = height ÷ pitch) |
+| `hand` | `right` or `left` | no | Helix: which way it winds. Default `right`, like most screws |
 | `operation` | `new`, `join` or `cut` | no | `new`: a body of its own; `join`: added to a body; `cut`: taken out of a body (a groove). Default `join` for a shape sketched on a [face](#featureadd_sketch) of a body, otherwise `new` |
 | `body` | step name | no | For `join` or `cut`: the body. Default the body the shape's sketch is on |
 | `name` | text | no | Step name. Default `Sweep1`, `Sweep2`, ... |
@@ -2220,6 +2228,47 @@ cane: 5 steps
   Away         ok  1 line, 0 constraints, free to move 4 ways
   Off          failed
     error [kernel.sweep.start]: Off: The path must start on the shape's sketch plane. Move the path's end onto that plane, or sketch the shape where the path starts.
+```
+
+A spring: a circle of radius 1, 10 mm out from the front plane's y axis, round
+it 3 times, 5 mm apart. Its volume is the circle's area times how far its
+middle goes round, π × 1² × 2π × 10 × 3 = 592.18 mm³:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --save coil.sb feature.add_sketch plane=xz name=Wire
+coil: 1 step
+  Wire         ok  empty
+wrote coil.sb
+$ sketchbillet_cli run --open coil.sb --save coil.sb sketch.add_circle sketch=Wire center=10,0 radius=1
+coil: 1 step
+  Wire         ok  1 circle, 0 constraints, free to move 3 ways
+wrote coil.sb
+$ sketchbillet_cli run --open coil.sb --save coil.sb feature.add_sweep sketch=Wire pitch=5 turns=3 name=Spring
+coil: 2 steps
+  Wire         ok  1 circle, 0 constraints, free to move 3 ways
+  Spring       ok  volume 592.18 mm^3  mass 0.73 g (PLA)
+wrote coil.sb
+$ sketchbillet_cli open coil.sb --faces Spring
+coil: 2 steps
+  Wire         ok  1 circle, 0 constraints, free to move 3 ways
+  Spring       ok  volume 592.18 mm^3  mass 0.73 g (PLA)
+faces of Spring: 3
+   1  flat          3.14 mm^2  at 10.00,0.00,0.00  start of Spring
+   2  spline     1186.23 mm^2  at 0.00,0.00,7.50  side from Circle1 of Wire, along its helix (Spring)
+   3  flat          3.14 mm^2  at 10.00,0.00,15.00  end of Spring
+```
+
+A pitch smaller than the wire is thick runs the coils into each other:
+
+<!-- cli-example exit=1 -->
+```console
+$ sketchbillet_cli run --open coil.sb feature.add_sweep sketch=Wire pitch=1.5 turns=3 name=Tight
+coil: 3 steps
+  Wire         ok  1 circle, 0 constraints, free to move 3 ways
+  Spring       ok  volume 592.18 mm^3  mass 0.73 g (PLA)
+  Tight        failed
+    error [kernel.helix.coils]: Tight: The coils would run into each other: the shape is 2.00 mm tall along the axis, so each turn must climb more than that. Make the pitch bigger, or the shape shorter.
 ```
 
 ## feature.add_hole

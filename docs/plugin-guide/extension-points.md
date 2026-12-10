@@ -82,6 +82,19 @@ ctx.addAction({.id = "sb.modeling.cut", .text = "Cut", .menu = "Model/Combine",
                .tip = "Cut the second selected body out of the first."});
 ```
 
+To let fewer steps be picked, set `fromSelectionAtLeast` to the fewest: the
+arguments after the ones picked are left out. **Sweep** takes the shape's
+sketch, and the path's sketch if a second one is picked (with one, it follows a
+helix):
+
+```cpp
+ctx.addAction({.id = "sb.modeling.sweep", .text = "Sweep", .menu = "Model/Create",
+               .command = "feature.add_sweep",
+               .fromSelection = {"sketch", "path"},
+               .fromSelectionAtLeast = 1,
+               .tip = "Carry the picked sketch's shapes along the second sketch, or a helix."});
+```
+
 **All the selected steps.** For a command that works on any number of steps,
 give a `FeatureList` argument's name in `fromSelectionList`. SketchBillet fills it with
 every selected step, in the order they were picked, and enables the item when one

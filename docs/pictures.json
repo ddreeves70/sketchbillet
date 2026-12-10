@@ -2596,6 +2596,11 @@
       "out": "docs/user-guide/images/ref-drawer-pull.png",
       "part": "drawer-pull",
       "size": "480x320"
+    },
+    {
+      "out": "docs/user-guide/images/ref-compression-spring.png",
+      "part": "compression-spring",
+      "size": "480x320"
     }
   ]
 }
