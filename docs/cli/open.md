@@ -436,7 +436,9 @@ In Exploded 1:
 `--sheets` lists the design's drawing sheets (see
 [`drawing.add_sheet`](commands.md#drawingadd_sheet)) as they're drawn: the
 projection they all use, then each sheet's paper and scale (and whether it was
-picked by itself), its title block as it will show (a line left empty is filled
+picked by itself; an assembly's sheet for one of its parts first says which,
+like `the part Wheel`, see
+[`drawing.add_part_sheets`](commands.md#drawingadd_part_sheets)), its title block as it will show (a line left empty is filled
 in from the design, `-` if there's nothing to fill it with), and each view:
 
 - the side it looks at, and the view it's made from; for a

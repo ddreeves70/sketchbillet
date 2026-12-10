@@ -21,6 +21,7 @@ loaded   sb.modeling 0.1.0  Modeling (built in)
            command component.place
            command component.rename
            command document.set_units
+           command drawing.add_part_sheets
            command drawing.add_projected_view
            command drawing.add_section
            command drawing.add_sheet

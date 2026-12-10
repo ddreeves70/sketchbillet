@@ -2836,7 +2836,15 @@ CreateResult CommandRegistry::create(std::string_view name, const Args& args, co
                     error("command.arg_choice", argName + " must be one of: " + joined(spec->choices) + "."));
             }
         }
-        if (spec->type == ArgType::FeatureRef && !doc.find(std::get<FeatureId>(value))) {
+        // A drawing sheet in an assembly can draw one of its parts: a step of that part is fine
+        // there (the command checks it's the sheet's).
+        const auto inPart = [&](const FeatureId& id) {
+            if (name.rfind("drawing.", 0) != 0) return false;
+            const auto parts = doc.parts();
+            return std::any_of(parts.begin(), parts.end(), [&](const Document* p) { return p->find(id); });
+        };
+        if (spec->type == ArgType::FeatureRef && !doc.find(std::get<FeatureId>(value)) &&
+            !inPart(std::get<FeatureId>(value))) {
             result.issues.push_back(
                 error("command.arg_feature", argName + " points to a step that isn't in the design."));
         }

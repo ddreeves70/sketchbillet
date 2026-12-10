@@ -187,13 +187,32 @@ std::optional<model::ArgValue> parseArg(const model::ArgSpec& spec, const std::s
                 from = slash + 1;
             }
         }
-        case ArgType::FeatureRef:
+        case ArgType::FeatureRef: {
             for (std::size_t i = 0; i < doc.featureCount(); ++i) {
                 if (doc.featureAt(i).name() == text) return doc.featureAt(i).id();
             }
             if (auto id = FeatureId::parse(text)) return *id;
+            // In an assembly: a step of one of its parts, as Part.Step (like Wheel.Tire)
+            // or just Step if only one part has one called that.
+            std::vector<FeatureId> found;
+            const auto dot = text.find('.');
+            for (const auto* part : doc.parts())
+                for (std::size_t i = 0; i < part->featureCount(); ++i) {
+                    const auto& f = part->featureAt(i);
+                    if (f.name() == text ||
+                        (dot != std::string::npos && part->name() == text.substr(0, dot) &&
+                         f.name() == text.substr(dot + 1)))
+                        found.push_back(f.id());
+                }
+            if (found.size() == 1) return found.front();
+            if (found.size() > 1) {
+                why = "more than one of " + doc.name() + "'s parts has a step called " + text +
+                      ": say which, like Part." + text;
+                return std::nullopt;
+            }
             why = spec.name + " must be the name of a step in the design, like Box1";
             return std::nullopt;
+        }
         case ArgType::FolderRef:
             if (const auto* folder = doc.findFolder(std::string_view(text))) return folder->id;
             if (auto id = FolderId::parse(text)) return *id;
@@ -525,14 +544,22 @@ bool geometryArgs(const model::CommandInfo& info, model::Args& values, const mod
                 return false;
             }
         }
+        // In an assembly, the body may be one of its parts' steps.
+        const model::Document* owner = &doc;
         const auto* step = doc.find(body);
+        for (const auto* part : doc.parts())
+            if (!step && part->find(body)) {
+                owner = part;
+                step = part->find(body);
+            }
         if (!step) {
             std::fprintf(stderr, "error: say which body %s %s on, with body=, like body=Extrude1.\n",
                          spec.name.c_str(), faces ? "is" : "are");
             return false;
         }
         const auto report = doc.regenerate(kernel, &solver);
-        const auto* r = report.result(body);
+        const auto* built = owner == &doc ? &report : report.part(owner->id());
+        const auto* r = built ? built->result(body) : nullptr;
         if (!r || !r->names) {
             std::fprintf(stderr, "error: %s has no body to pick %s on: it's a sketch, or has a problem.\n",
                          step->name().c_str(), spec.name.c_str());

@@ -263,6 +263,18 @@ TEST_CASE("an assembly's sheet keeps its exploded views and its switches", "[io]
     REQUIRE(sheet.partsListAt);
     CHECK(sheet.partsListAt->y == 160.25);
     CHECK(opened.document->drawings() == doc->drawings());
+
+    // A sheet for one of its parts.
+    run(*doc, "drawing.add_part_sheets", {});
+    REQUIRE(io::writeBytes(*doc, bytes).empty());
+    json = readZip(bytes).at("drawings.json");
+    CHECK(json.find(R"("part")") != std::string::npos);
+    opened = io::readBytes(bytes, "Shelf.sb");
+    REQUIRE(opened.ok());
+    REQUIRE(opened.document->drawings().sheets.size() == 2);
+    CHECK(opened.document->drawings().sheets[1].part == doc->drawings().sheets[1].part);
+    CHECK_FALSE(opened.document->drawings().sheets[0].part);
+    CHECK(opened.document->drawings() == doc->drawings());
 }
 
 TEST_CASE("damaged drawings say what's wrong", "[io][drawing]") {
@@ -330,7 +342,10 @@ TEST_CASE("damaged drawings say what's wrong", "[io][drawing]") {
               "paper": "letter", "views": [], "balloonMoves": 3}]})",
          // A parts list place that isn't two numbers.
          R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
-              "paper": "letter", "views": [], "partsListAt": [1]}]})"}) {
+              "paper": "letter", "views": [], "partsListAt": [1]}]})",
+         // A sheet for a part that can't be read.
+         R"({"projection": "third", "sheets": [{"id": "00000000-0000-4000-8000-000000000001", "name": "Sheet 1",
+              "paper": "letter", "views": [], "part": 7}]})"}) {
         INFO(broken);
         auto r = open(broken);
         REQUIRE_FALSE(r.ok());

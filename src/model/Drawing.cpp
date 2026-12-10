@@ -76,8 +76,8 @@ const DrawingView* Sheet::findView(std::string_view viewName) const {
 }
 
 bool Sheet::operator==(const Sheet& o) const {
-    return id == o.id && name == o.name && paper == o.paper && portrait == o.portrait && scale == o.scale &&
-           title == o.title && views == o.views && sizes == o.sizes && names == o.names &&
+    return id == o.id && name == o.name && paper == o.paper && portrait == o.portrait && part == o.part &&
+           scale == o.scale && title == o.title && views == o.views && sizes == o.sizes && names == o.names &&
            centerMarks == o.centerMarks && picked == o.picked && partsList == o.partsList &&
            balloons == o.balloons && balloonMoves == o.balloonMoves && sameAt(partsListAt, o.partsListAt);
 }
@@ -376,6 +376,18 @@ void setDrawingDefaults(DrawingDefaults defaults) {
 }
 
 // ---- Making them -----------------------------------------------------------------
+
+Sheet partSheet(const Document& assembly, const Document& part, Projection projection, PaperSize paper,
+                std::string date) {
+    Sheet sheet = newSheet(part, projection, paper, std::move(date));
+    sheet.part = part.id();
+    // Named after the part, like "Wheel", or "Wheel 2" if that's taken.
+    for (int n = 1;; ++n) {
+        sheet.name = n == 1 ? part.name() : part.name() + " " + std::to_string(n);
+        if (!assembly.drawings().findSheet(std::string_view(sheet.name))) break;
+    }
+    return sheet;
+}
 
 Sheet newSheet(const Document& doc, Projection projection, PaperSize paper, std::string date) {
     Sheet sheet;

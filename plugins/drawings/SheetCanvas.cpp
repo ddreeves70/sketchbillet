@@ -299,6 +299,15 @@ void SheetCanvas::openStep(const model::DrawnSize& size) {
     auto* ui = ctx_.service<ui::UiRegistry>();
     const auto* doc = ctx_.documents().find(ctx_.documents().activeDesign());
     const auto* step = doc && !size.step.isNil() ? doc->find(size.step) : nullptr;
+    // A sheet for one of an assembly's parts: its steps are in the part.
+    const auto* sheet = sheetData();
+    if (!step && sheet && sheet->part && doc) {
+        if (const auto* part = doc->findPart(*sheet->part); part && ui)
+            ui->showMessage(tr("This size is %1's: open %1 and change its steps there, and this drawing "
+                               "follows.")
+                                .arg(QString::fromStdString(part->name())));
+        return;
+    }
     if (!step) {
         if (ui)
             ui->showMessage(
@@ -490,6 +499,8 @@ void SheetCanvas::placeSize(const QPointF& screen) {
     auto& docs = ctx_.documents();
     const DocId file = docs.activeDesign();
     const auto* report = docs.lastRebuild(file);
+    // A sheet for one of an assembly's parts: its bodies were built as the part.
+    if (report && sheet && sheet->part) report = report->part(*sheet->part);
     auto* ui = ctx_.service<ui::UiRegistry>();
     const auto say = [&](const QString& text) {
         if (ui) ui->showMessage(text);

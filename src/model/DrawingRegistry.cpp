@@ -27,6 +27,14 @@ std::unique_ptr<Command> problem(std::string code, std::string message) {
     return std::make_unique<ProblemCommand>(error(std::move(code), std::move(message)));
 }
 
+// An assembly has no part called name: what it has.
+std::unique_ptr<Command> unknownPart(const Document& doc, const std::string& name, std::string code) {
+    std::string names;
+    for (const auto* p : doc.parts()) names += (names.empty() ? "" : ", ") + p->name();
+    return problem(std::move(code),
+                   doc.name() + " has no part called " + name + ". Its parts are: " + names + ".");
+}
+
 std::unique_ptr<Command> change(Drawings drawings, std::string label) {
     return std::make_unique<SetDrawingsCommand>(std::move(drawings), std::move(label));
 }
@@ -164,12 +172,22 @@ void addDrawingCommands(CommandRegistry& r) {
            "a design's first sheet: default the one your computer's country uses.",
            false, kProjections},
           {"scale", ArgType::Text, "Its scale, like 1:2 for half size. Default picked by itself.", false, {}},
-          {"date",
+          {"date", ArgType::Text, "The date in its title block. Default today, like 2026-11-30.", false, {}},
+          {"part",
            ArgType::Text,
-           "The date in its title block. Default today, like 2026-11-30.",
+           "For an assembly: one of its parts, by name, like Wheel, to draw by itself, with its sizes. The "
+           "sheet is named after it. Default the whole assembly.",
            false,
            {}}}},
         [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
+            const Document* part = nullptr;
+            if (a.count("part")) {
+                if (doc.kind() != DocKind::Assembly)
+                    return problem("drawing.part_sheet",
+                                   "Only an assembly has parts to draw by themselves. Leave part out.");
+                part = doc.findPart(argText(a, "part"));
+                if (!part) return unknownPart(doc, argText(a, "part"), "drawing.part_sheet");
+            }
             Drawings d = doc.drawings();
             const auto& defaults = drawingDefaults();
             if (a.count("projection")) {
@@ -182,7 +200,9 @@ void addDrawingCommands(CommandRegistry& r) {
             }
             if (!d.projection) d.projection = defaults.projection;
             const PaperSize paper = a.count("paper") ? *parsePaper(argText(a, "paper")) : defaults.paper;
-            Sheet sheet = newSheet(doc, *d.projection, paper, a.count("date") ? argText(a, "date") : today());
+            const auto date = a.count("date") ? argText(a, "date") : today();
+            Sheet sheet = part ? partSheet(doc, *part, *d.projection, paper, date)
+                               : newSheet(doc, *d.projection, paper, date);
             if (a.count("name")) sheet.name = argText(a, "name");
             sheet.portrait = argBool(a, "portrait", false);
             if (a.count("scale")) {
@@ -194,6 +214,51 @@ void addDrawingCommands(CommandRegistry& r) {
             const std::string label = "Add " + sheet.name;
             d.sheets.push_back(std::move(sheet));
             return change(std::move(d), label);
+        });
+
+    r.add(
+        {"drawing.add_part_sheets",
+         "Add sheets for parts",
+         "Adds a drawing sheet to an assembly for each of its parts that hasn't one yet: the part by itself, "
+         "with its sizes, named after it. One undo takes them all back.",
+         {{"paper", ArgType::Choice, "Their paper size. Default the one your computer's country uses.", false,
+           kPapers},
+          {"date",
+           ArgType::Text,
+           "The date in their title blocks. Default today, like 2026-11-30.",
+           false,
+           {}}}},
+        [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
+            if (doc.kind() != DocKind::Assembly)
+                return problem("drawing.part_sheet",
+                               "Only an assembly has parts to draw by themselves. Add a sheet with "
+                               "drawing.add_sheet.");
+            Drawings d = doc.drawings();
+            if (!d.projection) d.projection = drawingDefaults().projection;
+            const PaperSize paper =
+                a.count("paper") ? *parsePaper(argText(a, "paper")) : drawingDefaults().paper;
+            const auto date = a.count("date") ? argText(a, "date") : today();
+            // Each named after its part, and not like a sheet added before it.
+            std::vector<std::string> added;
+            for (const auto* part : doc.parts()) {
+                if (std::any_of(d.sheets.begin(), d.sheets.end(),
+                                [&](const Sheet& s) { return s.part == part->id(); }))
+                    continue;
+                Sheet sheet = partSheet(doc, *part, *d.projection, paper, date);
+                for (int n = 1;; ++n) {
+                    sheet.name = n == 1 ? part->name() : part->name() + " " + std::to_string(n);
+                    if (!d.findSheet(std::string_view(sheet.name))) break;
+                }
+                added.push_back(sheet.name);
+                d.sheets.push_back(std::move(sheet));
+            }
+            if (added.empty())
+                return problem("drawing.part_sheet", "Every part of " + doc.name() +
+                                                         " has a sheet already. Delete one with "
+                                                         "drawing.delete_sheet to make it again.");
+            return change(std::move(d), added.size() == 1
+                                            ? "Add a sheet for " + added.front()
+                                            : "Add sheets for " + std::to_string(added.size()) + " parts");
         });
 
     r.add({"drawing.set_sheet",
@@ -289,12 +354,7 @@ void addDrawingCommands(CommandRegistry& r) {
                     doc.name() + " has no drawing sheets yet. Add one with drawing.add_sheet first.");
             const auto name = argText(a, "part");
             const auto* part = doc.findPart(name);
-            if (!part) {
-                std::string names;
-                for (const auto* p : doc.parts()) names += (names.empty() ? "" : ", ") + p->name();
-                return problem("drawing.part_cut", doc.name() + " has no part called " + name +
-                                                       ". Its parts are: " + names + ".");
-            }
+            if (!part) return unknownPart(doc, name, "drawing.part_cut");
             Drawings d = doc.drawings();
             const auto id = part->id();
             std::erase_if(d.partCuts, [&](const PartCut& c) { return c.part == id; });
@@ -314,6 +374,14 @@ void addDrawingCommands(CommandRegistry& r) {
                                                    ". Open the assembly the part is in.");
         auto [k, bad] = sheetOf(doc, a);
         if (bad) return std::move(bad);
+        const auto& sheet = doc.drawings().sheets[k];
+        if (sheet.part) {
+            const auto* part = doc.findPart(*sheet.part);
+            return problem("drawing.assembly", sheet.name + " draws only " +
+                                                   (part ? part->name() : std::string("one part")) +
+                                                   ", so it has no " + std::string(what) +
+                                                   ". Use a sheet of the whole assembly.");
+        }
         i = k;
         return nullptr;
     };
@@ -336,12 +404,7 @@ void addDrawingCommands(CommandRegistry& r) {
             if (auto bad = assemblySheet(doc, a, "balloons", i)) return bad;
             const auto name = argText(a, "part");
             const auto* part = doc.findPart(name);
-            if (!part) {
-                std::string names;
-                for (const auto* p : doc.parts()) names += (names.empty() ? "" : ", ") + p->name();
-                return problem("drawing.balloon", doc.name() + " has no part called " + name +
-                                                      ". Its parts are: " + names + ".");
-            }
+            if (!part) return unknownPart(doc, name, "drawing.balloon");
             Drawings d = doc.drawings();
             auto& moves = d.sheets[i].balloonMoves;
             const auto id = part->id();
@@ -610,7 +673,7 @@ void addDrawingCommands(CommandRegistry& r) {
                 const auto name = argText(a, "exploded");
                 if (name == "none") {
                     v.exploded.reset();
-                } else if (doc.kind() != DocKind::Assembly) {
+                } else if (doc.kind() != DocKind::Assembly || sheet.part) {
                     return problem(
                         "drawing.exploded",
                         "Only an assembly has exploded views. Use exploded=none, or draw the assembly.");
@@ -736,7 +799,12 @@ void addDrawingCommands(CommandRegistry& r) {
         }
         std::string why;
         f.name = argText(a, "size");
-        const auto key = sizeKey(doc, f.name, why);
+        // A size the student picked, by its name; or one of the steps of the design the sheet draws.
+        std::optional<std::string> key;
+        for (const auto& s : doc.drawings().sheets)
+            for (const auto& p : s.picked)
+                if (!key && p.name == f.name) key = p.key();
+        if (!key) key = sizeKey(sheetDesign(doc, doc.drawings().sheets[i]), f.name, why);
         if (!key) {
             f.bad = problem("drawing.no_size", why);
             return f;
@@ -802,12 +870,13 @@ void addDrawingCommands(CommandRegistry& r) {
            false,
            {}}}},
         [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
-            if (doc.kind() != DocKind::Part)
-                return problem("drawing.size_part",
-                               "Sizes are picked on a part's drawing. Open the part, or make a sheet for it "
-                               "there.");
             auto [i, bad] = sheetOf(doc, a);
             if (bad) return std::move(bad);
+            if (doc.kind() != DocKind::Part && !doc.drawings().sheets[i].part)
+                return problem(
+                    "drawing.size_part",
+                    "Sizes are picked on a part's drawing. Use a sheet for the part: make one with "
+                    "drawing.add_sheet part=<its name>.");
             Drawings d = doc.drawings();
             auto& sheet = d.sheets[i];
             auto [j, noView] = viewOf(sheet, a);
@@ -824,6 +893,11 @@ void addDrawingCommands(CommandRegistry& r) {
                     sheet.views[j].name +
                         " is a section: sizes can't go on one yet. Pick the size on a view of the whole "
                         "part, like Front.");
+            // The body is one of the steps of the design the sheet draws.
+            const auto& design = sheetDesign(doc, sheet);
+            if (!design.find(argFeature(a, "body")))
+                return problem("drawing.size_part", "That body isn't in " + design.name() + ", which " +
+                                                        sheet.name + " draws. Pick one of its steps.");
             PickedSize p;
             p.view = sheet.views[j].id;
             p.kind = *parsePickedKind(argText(a, "kind"));

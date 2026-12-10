@@ -96,17 +96,20 @@ public:
 
     SheetCanvas* canvas() const { return canvas_; }
 
-    // Adds a sheet to the open design, and shows it.
-    void addSheet() {
+    // Adds a sheet to the open design (or, with drawing.add_part_sheets, one
+    // for each of an assembly's parts), and shows the first one added.
+    void addSheet(const std::string& command = "drawing.add_sheet") {
         auto& docs = ctx_.documents();
         const DocId file = docs.activeDesign();
-        const auto problems = docs.run(file, "drawing.add_sheet", {});
+        const auto* before = docs.find(file);
+        const std::size_t had = before ? before->drawings().sheets.size() : 0;
+        const auto problems = docs.run(file, command, {});
         if (!problems.empty()) {
             if (auto* ui = ctx_.service<ui::UiRegistry>()) ui->showProblems(problems);
             return;
         }
-        if (const auto* doc = docs.find(file); doc && !doc->drawings().sheets.empty())
-            canvas_->showSheet(doc->drawings().sheets.back().id);
+        if (const auto* doc = docs.find(file); doc && doc->drawings().sheets.size() > had)
+            canvas_->showSheet(doc->drawings().sheets[had].id);
         sync();
     }
 
@@ -286,6 +289,32 @@ void registerDrawings(plugin::PluginContext& ctx) {
          .tip = "Add a drawing sheet, with the front, top and side views, lined up, and a title block.",
          .run = addSheet});
     ctx.addAction(
+        {.id = "sb.drawings.add_part_sheets",
+         .text = "Add Sheets for Parts",
+         .menu = "Drawing/Sheet",
+         .tip = "Add a sheet for each of the assembly's parts that hasn't one: the part by itself, with its "
+                "sizes, named after it.",
+         .run =
+             [&ctx, ui] {
+                 if (panel()) {
+                     if (ui) ui->showPanel(kPanelId);
+                     panel()->addSheet("drawing.add_part_sheets");
+                 } else {
+                     run(ctx, "drawing.add_part_sheets", {});
+                 }
+             },
+         .enabled =
+             [&ctx] {
+                 const auto* doc = openDesign(ctx);
+                 if (!doc || doc->kind() != model::DocKind::Assembly) return false;
+                 const auto& sheets = doc->drawings().sheets;
+                 for (const auto* part : doc->parts())
+                     if (std::none_of(sheets.begin(), sheets.end(),
+                                      [&](const model::Sheet& s) { return s.part == part->id(); }))
+                         return true;
+                 return false;
+             }});
+    ctx.addAction(
         {.id = "sb.drawings.new_sheet_model",
          .text = "New drawing sheet",
          .menu = "Model/Make",
@@ -402,8 +431,11 @@ void registerDrawings(plugin::PluginContext& ctx) {
                  const auto* s = shownSheet(ctx);
                  const auto* doc = openDesign(ctx);
                  if (const auto key = pickedSize(); s && doc && !key.empty()) {
+                     const auto* picked = s->findPicked(key);
                      run(ctx, "drawing.remove_size",
-                         {{"sheet", s->name}, {"size", model::sizeName(*doc, key)}});
+                         {{"sheet", s->name},
+                          {"size",
+                           picked ? picked->name : model::sizeName(model::sheetDesign(*doc, *s), key)}});
                      return;
                  }
                  const auto* v = pickedView(ctx);
@@ -428,7 +460,7 @@ void registerDrawings(plugin::PluginContext& ctx) {
              [&ctx] {
                  const auto* doc = ctx.documents().find(ctx.documents().activeDesign());
                  const auto* s = shownSheet(ctx);
-                 return doc && doc->kind() == model::DocKind::Part && s &&
+                 return doc && (doc->kind() == model::DocKind::Part || (s && s->part)) && s &&
                         std::any_of(s->views.begin(), s->views.end(), [](const model::DrawingView& v) {
                             return v.side != model::ViewSide::Iso;
                         });

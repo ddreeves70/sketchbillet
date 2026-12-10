@@ -343,3 +343,134 @@ TEST_CASE("A part's sheet has no balloons or parts list to move", "[model][drawi
         CHECK(issues.front().code == "drawing.assembly");
     }
 }
+
+TEST_CASE("A sheet for one of an assembly's parts draws the part, with its sizes", "[model][drawing][occt]") {
+    Pinned d;
+    d.run("drawing.add_sheet", {{"part", std::string("Pin")}, {"paper", std::string("a4")}});
+    const auto& sheets = d.doc.drawings().sheets;
+    REQUIRE(sheets.size() == 2);
+    const auto& sheet = sheets[1];
+    CHECK(sheet.name == "Pin");
+    REQUIRE(sheet.part);
+    CHECK(*sheet.part == d.doc.findPart(std::string_view("Pin"))->id());
+    REQUIRE(sheet.views.size() == 3);  // a part's sheet: no iso view
+    const auto report = d.doc.regenerate(*d.k);
+    const auto s = drawSheet(d.doc, report, *d.k, sheet);
+    CHECK(s.issues.empty());
+    // The pin, by itself: 4 mm across and 30 mm long, not where it's placed.
+    CHECK(view(s, "Front").size.x / s.scale.factor() == Approx(4));
+    CHECK(view(s, "Front").size.y / s.scale.factor() == Approx(30));
+    // Its sizes, its title, no parts list or balloons, and it's the second of two sheets.
+    std::vector<std::string> sizes;
+    for (const auto& v : s.views)
+        for (const auto& z : v.sizes) sizes.push_back(z.name);
+    std::sort(sizes.begin(), sizes.end());
+    CHECK(sizes == std::vector<std::string>{"Cylinder1.height", "Cylinder1.radius"});
+    CHECK(s.title.title == "Pin");
+    CHECK_FALSE(s.partsList);
+    for (const auto& v : s.views) CHECK(v.balloons.empty());
+    CHECK(s.number == 2);
+    CHECK(s.count == 2);
+    // Its sizes are named by the part's steps.
+    d.run("drawing.move_size",
+          {{"sheet", std::string("Pin")}, {"size", std::string("Cylinder1.height")}, {"out", -20.0}});
+    CHECK(d.doc.drawings().sheets[1].sizes.size() == 1);
+    // Another one for the pin is "Pin 2".
+    d.run("drawing.add_sheet", {{"part", std::string("Pin")}});
+    CHECK(d.doc.drawings().sheets[2].name == "Pin 2");
+    // A part it hasn't got; a part's own sheet can't have one.
+    CHECK(d.refused("drawing.add_sheet", {{"part", std::string("Nut")}}) == "drawing.part_sheet");
+}
+
+TEST_CASE("A part's sheet in an assembly has no balloons, parts list or exploded views",
+          "[model][drawing][occt]") {
+    Pinned d;
+    d.run("explode.add", {{"name", std::string("Apart")}});
+    d.run("drawing.add_sheet", {{"part", std::string("Block")}});
+    CHECK(d.refused("drawing.move_balloon", {{"sheet", std::string("Block")},
+                                             {"part", std::string("Block")},
+                                             {"at", sketch::Point2{0, 0}}}) == "drawing.assembly");
+    CHECK(d.refused("drawing.move_parts_list",
+                    {{"sheet", std::string("Block")}, {"at", sketch::Point2{0, 0}}}) == "drawing.assembly");
+    CHECK(d.refused("drawing.set_view", {{"sheet", std::string("Block")},
+                                         {"view", std::string("Front")},
+                                         {"exploded", std::string("Apart")}}) == "drawing.exploded");
+}
+
+TEST_CASE("Sizes are picked on a part's sheet in an assembly, on that part", "[model][drawing][occt]") {
+    Pinned d;
+    d.run("drawing.add_sheet", {{"part", std::string("Block")}, {"scale", std::string("1:1")}});
+    const auto* block = d.doc.findPart(std::string_view("Block"));
+    const auto* pin = d.doc.findPart(std::string_view("Pin"));
+    const FeatureId box = block->featureAt(0).id();
+    // The block's front bottom and top edges, as the assembly built it.
+    const auto report = d.doc.regenerate(*d.k);
+    const auto& names = *report.part(block->id())->result(box)->names;
+    std::vector<GeometryRef> edges;
+    for (std::size_t i = 0; i < names.elements.edges.size(); ++i) {
+        const auto& c = names.elements.edges[i].center;
+        if (std::abs(c.x - 20) < 1e-9 && std::abs(c.y) < 1e-9)
+            edges.push_back(referTo(names, kernel::TopoKind::Edge, static_cast<int>(i)));
+    }
+    REQUIRE(edges.size() == 2);
+    const Args args{{"sheet", std::string("Block")},
+                    {"view", std::string("Front")},
+                    {"kind", std::string("vertical")},
+                    {"body", box},
+                    {"edges", edges},
+                    {"name", std::string("Thick")}};
+    d.run("drawing.add_size", args);
+    const auto drawn = drawSheet(d.doc, d.doc.regenerate(*d.k), *d.k, d.doc.drawings().sheets[1]);
+    CHECK(drawn.issues.empty());
+    bool found = false;
+    for (const auto& z : view(drawn, "Front").sizes)
+        if (z.name == "Thick") {
+            found = true;
+            CHECK(z.value == Approx(10));
+        }
+    CHECK(found);
+    // Not with the pin's body, and not on the assembly's own sheet.
+    Args other = args;
+    other["body"] = pin->featureAt(0).id();
+    other["name"] = std::string("Other");
+    CHECK(d.refused("drawing.add_size", other) == "drawing.size_part");
+    Args whole = args;
+    whole["sheet"] = std::string("Sheet 1");
+    whole["name"] = std::string("Whole");
+    CHECK(d.refused("drawing.add_size", whole) == "drawing.size_part");
+}
+
+TEST_CASE("Sheets for an assembly's parts are added at once", "[model][drawing][occt]") {
+    Pinned d;
+    d.run("drawing.add_sheet", {{"part", std::string("Pin")}});
+    d.run("drawing.add_part_sheets", {{"paper", std::string("a4")}});
+    const auto& sheets = d.doc.drawings().sheets;
+    REQUIRE(sheets.size() == 3);  // the assembly's, the pin's, and now the block's
+    CHECK(sheets[2].name == "Block");
+    CHECK(sheets[2].paper == PaperSize::A4);
+    // One undo takes it back.
+    REQUIRE(d.doc.undo());
+    CHECK(d.doc.drawings().sheets.size() == 2);
+    REQUIRE(d.doc.redo());
+    // Every part has one now.
+    CHECK(d.refused("drawing.add_part_sheets", {}) == "drawing.part_sheet");
+    // Only an assembly has parts to draw.
+    auto part = partOf("Block", "feature.add_box", {{"size", kernel::Vec3{40, 20, 10}}});
+    auto made = CommandRegistry::builtin().create("drawing.add_part_sheets", {}, *part);
+    REQUIRE(made.ok());
+    const auto issues = part->execute(std::move(made.command));
+    REQUIRE_FALSE(issues.empty());
+    CHECK(issues.front().code == "drawing.part_sheet");
+}
+
+TEST_CASE("A sheet for a part that's gone says so", "[model][drawing][occt]") {
+    Pinned d;
+    Sheet sheet = d.doc.drawings().sheets[0];
+    sheet.name = "Lost";
+    sheet.part = DocId::generate();
+    const auto s = drawSheet(d.doc, d.doc.regenerate(*d.k), *d.k, sheet);
+    REQUIRE_FALSE(s.issues.empty());
+    CHECK(s.issues.back().code == "drawing.part_gone");
+    CHECK(s.views.size() == sheet.views.size());
+    for (const auto& v : s.views) CHECK(v.visible.empty());
+}

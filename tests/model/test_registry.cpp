@@ -41,6 +41,7 @@ TEST_CASE("The built-in registry lists its commands sorted by name", "[model][re
                                               "component.place",
                                               "component.rename",
                                               "document.set_units",
+                                              "drawing.add_part_sheets",
                                               "drawing.add_projected_view",
                                               "drawing.add_section",
                                               "drawing.add_sheet",
