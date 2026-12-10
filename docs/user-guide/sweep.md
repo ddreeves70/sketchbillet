@@ -3,7 +3,9 @@
 **Sweep** carries a [sketch](sketches.md)'s closed shapes along a **path**
 drawn in another sketch, making a solid that bends the way the path does: a
 bent rod, a cane, a drawer handle, a pipe, a ring. Draw the shape's cross
-section in one sketch, and the line it follows in another.
+section in one sketch, and the line it follows in another. Or leave out the
+path, and the shape climbs round a **helix** instead: a
+[spring or a coil](#along-a-helix).
 
 ![A cane swept from a circle along a path that goes up, curves over and goes along](images/sweep-cane.png)
 
@@ -28,15 +30,17 @@ sweep rebuilds to match.
    or **YZ**.
 3. In the feature tree, pick the shape's sketch, then **Ctrl-click** the path's
    sketch: the shape's first.
-4. Click **Sweep** on the toolbar, or **Create > Sweep**. It's grey unless
-   exactly two sketches are picked.
+4. Click **Sweep** on the toolbar, or **Create > Sweep**. It's grey unless one
+   or two sketches are picked. With just one, the shape follows a
+   [helix](#along-a-helix).
 
 SketchBillet adds `Sweep1`. Pick it to see it in **Properties**:
 
 | Setting | What it does |
 | --- | --- |
 | **Sketch** | The shape's sketch. |
-| **Path** | The path's sketch. |
+| **Path** | The path's sketch, or **A helix**. |
+| **Axis**, **Pitch**, **Turns**, **Hand** | For a helix: see [Along a helix](#along-a-helix). |
 | **Operation** | **New body**, **Join** (added to a body) or **Cut** (taken out of a body, like a groove). It works like [Extrude's](extrude.md#join-and-cut). |
 | **Body** | For Join or Cut: which body. |
 
@@ -86,6 +90,63 @@ wrote cane.sb
 
 Its volume is the circle's area times the path's length: π × 4² × (40 + 7.5π +
 45) = 5456.92 mm³.
+
+## Along a helix
+
+A **helix** is the shape of a spring: it goes round and round a line, the
+**axis**, and climbs a little each time. Sweep a circle along one and you get
+a coil spring; sweep a triangle and you get the ridge of a screw thread.
+
+![A coil spring of round wire, standing up, six coils tall](images/ref-compression-spring.png)
+
+You don't draw a helix. Sketch just the shape, on a plane that the axis lies
+in, beside the axis, and pick only that sketch when you click **Sweep**. The
+shape goes round the axis the way [Revolve](revolve.md) turns it, and climbs as
+it goes. How far the shape is from the axis sets how wide the coil is.
+
+| Setting | What it does |
+| --- | --- |
+| **Axis** | The line it coils round: the sketch's **x** or **y** axis, or a helper line you drew in the sketch. Default: the only helper line, if there's one; otherwise the sketch's y axis. |
+| **Pitch** | How far it climbs in one turn, in mm: the gap from one coil to the next. Default 10 mm. |
+| **Turns** | How many times it goes round. It needn't be whole: 2.5 is two and a half turns. Default 5. |
+| **Hand** | **Right** (like most screws: turned clockwise, as seen from the end it climbs to, it goes away from you) or **Left**. Default right. |
+
+A coil spring 17.6 mm across, of wire 1.6 mm thick, 6 coils 5 mm apart: a
+circle of radius 0.8 mm, 8 mm out from the y axis of the front plane:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --save spring.sb feature.add_sketch plane=xz name=Wire
+spring: 1 step
+  Wire         ok  empty
+wrote spring.sb
+$ sketchbillet_cli run --open spring.sb --save spring.sb sketch.add_circle sketch=Wire center=8,0 radius=0.8
+spring: 1 step
+  Wire         ok  1 circle, 0 constraints, free to move 3 ways
+wrote spring.sb
+$ sketchbillet_cli run --open spring.sb --save spring.sb feature.add_sweep sketch=Wire pitch=5 turns=6 name=Spring
+spring: 2 steps
+  Wire         ok  1 circle, 0 constraints, free to move 3 ways
+  Spring       ok  volume 606.39 mm^3  mass 0.75 g (PLA)
+wrote spring.sb
+```
+
+Its volume is the circle's area times how far its middle goes round: π × 0.8²
+× 2π × 8 × 6 = 606.39 mm³. The spring is 5 × 6 = 30 mm tall, plus the wire's
+1.6 mm.
+
+With `sketchbillet_cli`, give `height` instead of `turns` and it works the turns
+out: `pitch=5 height=30` is 6 turns.
+
+### Tips for a helix
+
+- **Keep the coils apart.** The pitch must be more than the shape is tall
+  along the axis, or each coil runs into the next. SketchBillet says so: make
+  the pitch bigger, or the shape smaller.
+- **Keep the shape off the axis.** A shape that touches or crosses the axis
+  would go through itself; move it out.
+- **Print springs standing up,** with supports off. A plastic spring of PLA is
+  stiff and snaps if squeezed flat: use thicker wire and wider coils, or PETG.
 
 ## Join and cut
 

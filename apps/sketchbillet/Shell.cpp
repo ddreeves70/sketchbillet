@@ -771,7 +771,10 @@ void Shell::refreshActions() {
             ok = ok && sel.doc() == activeDesign() && sel.components().size() == 1;
         }
         if (!spec.fromSelection.empty()) {
-            ok = ok && sel.doc() == activeDesign() && sel.features().size() == spec.fromSelection.size();
+            const std::size_t fewest =
+                spec.fromSelectionAtLeast ? spec.fromSelectionAtLeast : spec.fromSelection.size();
+            ok = ok && sel.doc() == activeDesign() && sel.features().size() >= fewest &&
+                 sel.features().size() <= spec.fromSelection.size();
         }
         if (!spec.fromSelectionList.empty()) {
             ok = ok && sel.doc() == activeDesign() && !sel.features().empty();
@@ -849,7 +852,10 @@ void Shell::runAction(const plugin::ActionSpec& spec) {
     model::Args args = spec.args;
     const auto& picked = host_.selection().features();
     if (!spec.fromSelection.empty()) {
-        if (picked.size() != spec.fromSelection.size() || host_.selection().doc() != doc) {
+        const std::size_t fewest =
+            spec.fromSelectionAtLeast ? spec.fromSelectionAtLeast : spec.fromSelection.size();
+        if (picked.size() < fewest || picked.size() > spec.fromSelection.size() ||
+            host_.selection().doc() != doc) {
             showProblems({{"action.selection",
                            Severity::Error,
                            tr("%1 needs %2 steps picked in the feature tree, in order.")

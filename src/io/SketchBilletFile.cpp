@@ -778,8 +778,20 @@ json featureToJson(const Feature& f) {
         case FeatureType::Sweep: {
             const auto& w = static_cast<const model::SweepFeature&>(f);
             j["type"] = "Sweep";
-            j["inputs"] = {{"sketch", w.sketch().toString()}, {"path", w.path().toString()}};
+            j["inputs"] = {{"sketch", w.sketch().toString()}};
             j["params"] = json::object();
+            if (const auto& h = w.helix()) {
+                // Along a helix: its axis as a Revolve's, pitch (mm), turns and hand.
+                j["params"]["helix"] = {{"axis", h->axis.kind == model::RevolveAxis::Kind::X ? json("x")
+                                                 : h->axis.kind == model::RevolveAxis::Kind::Y
+                                                     ? json("y")
+                                                     : json({{"line", h->axis.line.toString()}})},
+                                        {"pitch", h->pitch},
+                                        {"turns", h->turns},
+                                        {"hand", h->leftHanded ? "left" : "right"}};
+            } else {
+                j["inputs"]["path"] = w.path().toString();
+            }
             if (w.operation() != model::ExtrudeOp::NewBody) {
                 j["params"]["operation"] = w.operation() == model::ExtrudeOp::Join ? "join" : "cut";
                 j["inputs"]["body"] = w.body().toString();
@@ -1232,10 +1244,39 @@ std::unique_ptr<Feature> stepFromJson(const json& j, const FeatureId& id, std::s
                        : std::nullopt;
         };
         const auto sketch = input("sketch");
-        const auto path = input("path");
         if (!sketch) return bad("input sketch");
-        if (!path) return bad("input path");
-        auto step = std::make_unique<model::SweepFeature>(id, name, *sketch, *path);
+        auto step = std::make_unique<model::SweepFeature>(id, name, *sketch, FeatureId{});
+        if (params.contains("helix")) {
+            const json& h = params["helix"];
+            if (!h.is_object()) return bad("helix");
+            model::SweepHelix helix;
+            const json a = h.value("axis", json());
+            if (a == "x") {
+                helix.axis.kind = model::RevolveAxis::Kind::X;
+            } else if (a == "y") {
+                helix.axis.kind = model::RevolveAxis::Kind::Y;
+            } else if (a.is_object() && a.contains("line") && a["line"].is_string()) {
+                const auto line = EntityId::parse(a["line"].get<std::string>());
+                if (!line) return bad("helix axis");
+                helix.axis = {model::RevolveAxis::Kind::Line, *line};
+            } else {
+                return bad("helix axis");
+            }
+            const auto pitch = readNumber(h.value("pitch", json()));
+            const auto turns = readNumber(h.value("turns", json()));
+            const std::string hand = h.value("hand", std::string("right"));
+            if (!pitch) return bad("helix pitch");
+            if (!turns) return bad("helix turns");
+            if (hand != "right" && hand != "left") return bad("helix hand");
+            helix.pitch = *pitch;
+            helix.turns = *turns;
+            helix.leftHanded = hand == "left";
+            step->setHelix(helix);
+        } else {
+            const auto path = input("path");
+            if (!path) return bad("input path");
+            step->setPath(*path);
+        }
         const std::string op = params.value("operation", std::string("new"));
         if (op == "join" || op == "cut") {
             const auto body = input("body");

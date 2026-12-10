@@ -61,6 +61,7 @@
 #include "sb/model/Mirror.h"
 #include "sb/model/Pattern.h"
 #include "sb/model/Shell.h"
+#include "sb/model/Sweep.h"
 #include "sb/plugin/PluginHost.h"
 #include "sb/plugins/Axes.h"
 #include "sb/plugins/FeatureTree.h"
@@ -1806,7 +1807,7 @@ TEST_CASE("Create > Sweep carries the first sketch picked along the second", "[a
     REQUIRE(sweep);
     CHECK_FALSE(sweep->isEnabled());  // nothing picked
     app.pickRows({0});
-    CHECK_FALSE(sweep->isEnabled());  // one sketch: it needs a path too
+    CHECK(sweep->isEnabled());  // one sketch: it follows a helix (its own test)
     app.pickRows({0, 1});
     REQUIRE(sweep->isEnabled());
     app.click("sb.modeling.sweep");
@@ -1820,6 +1821,47 @@ TEST_CASE("Create > Sweep carries the first sketch picked along the second", "[a
     CHECK(app.field<QLabel>("sketch")->text() == QStringLiteral("Round"));
     CHECK(app.field<QLabel>("path")->text() == QStringLiteral("Up"));
     REQUIRE(app.field<QComboBox>("operation"));
+}
+
+TEST_CASE("Create > Sweep with one sketch picked follows a helix: a spring", "[app][sweep][helix]") {
+    App app;
+    auto& docs = app.host.documents();
+    const auto doc = app.shell->activeDesign();
+    // A wire 2 mm thick, 10 mm out from the front sketch's y axis (z).
+    REQUIRE(docs.run(doc, "feature.add_sketch", {{"plane", std::string("xz")}, {"name", std::string("Wire")}})
+                .empty());
+    const auto w = app.doc().featureAt(0).id();
+    REQUIRE(docs.run(doc, "sketch.add_circle",
+                     {{"sketch", w}, {"center", sketch::Point2{10, 0}}, {"radius", 1.0}})
+                .empty());
+    settle();
+    app.pickRows({0});
+    auto* sweep = app.shell->action("sb.modeling.sweep");
+    REQUIRE(sweep->isEnabled());
+    app.click("sb.modeling.sweep");
+    REQUIRE(app.doc().featureCount() == 2);
+    const auto id = app.doc().featureAt(1).id();
+    const auto volume = [&] { return docs.kernel()->massProps(*docs.lastRebuild(doc)->shapeOf(id)).volume; };
+    // 5 turns of pitch 10, by default.
+    CHECK(volume() == Approx(std::numbers::pi * 2 * std::numbers::pi * 10 * 5).epsilon(1e-4));
+    // Properties: a helix, its axis, pitch, turns and hand.
+    CHECK(app.field<QLabel>("path")->text() == QStringLiteral("A helix"));
+    REQUIRE(app.field<QComboBox>("axis"));
+    CHECK(app.field<QComboBox>("axis")->currentText() == QStringLiteral("Sketch's y axis"));
+    REQUIRE(app.field<QDoubleSpinBox>("pitch"));
+    CHECK(app.field<QDoubleSpinBox>("pitch")->value() == Approx(10));
+    auto* turns = app.field<QDoubleSpinBox>("turns");
+    REQUIRE(turns);
+    CHECK(turns->value() == Approx(5));
+    turns->setValue(2);
+    settle();
+    CHECK(volume() == Approx(std::numbers::pi * 2 * std::numbers::pi * 10 * 2).epsilon(1e-4));
+    auto* hand = app.field<QComboBox>("hand");
+    REQUIRE(hand);
+    hand->setCurrentIndex(1);
+    emit hand->activated(1);
+    settle();
+    CHECK(static_cast<const model::SweepFeature&>(app.doc().featureAt(1)).helix()->leftHanded);
 }
 
 TEST_CASE("Create > Revolve turns the picked sketch; Properties changes its axis, angle and side",

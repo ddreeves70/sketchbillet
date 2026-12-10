@@ -121,6 +121,12 @@ public:
         if (path.pieces.empty()) return fail();
         return make(volumeOf(face) * static_cast<double>(path.pieces.size()));
     }
+    // A helix sweep's volume is the face's area times the turns.
+    kernel::OpResult sweepHelix(const kernel::ShapeHandle& face, const kernel::Helix& h) override {
+        ++calls;
+        if (!(h.pitch > 0) || !(h.turns > 0)) return fail();
+        return make(volumeOf(face) * h.turns);
+    }
     kernel::OpResult mirror(const kernel::ShapeHandle& shape, const kernel::Point3&,
                             const kernel::Vec3& n) override {
         ++calls;

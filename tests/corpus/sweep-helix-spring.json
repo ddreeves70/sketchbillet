@@ -1,0 +1,105 @@
+{
+  "name": "sweep-helix-spring",
+  "description": "A 2 mm square wire, 9 to 11 mm out from the z axis on the front plane, carried up 3 turns of a helix with a pitch of 5 mm. By Pappus, the volume is its area times the distance its middle travels round: 4 x 2 pi 10 x 3 = 240 pi = 753.982237 mm^3. The area is the outside and inside, bands of a cylinder 2 mm tall and 3 turns round (132 pi and 108 pi), plus the top and bottom, each a strip of a helicoid, 6 pi times the integral from 9 to 11 of sqrt(r^2 + (5 / 2 pi)^2) dr, plus the two 4 mm^2 ends: 1518.355960 mm^2. It ends 15 mm up, so it reaches z = 16, and reaches 11 mm out all round (the kernel's helix is a close fit, within 0.00004 mm). Four long faces and the two ends; four edges round each end, and four along the coils.",
+  "steps": [
+    {
+      "id": "wire",
+      "op": "face",
+      "plane": {
+        "origin": [
+          0,
+          0,
+          0
+        ],
+        "x": [
+          1,
+          0,
+          0
+        ],
+        "y": [
+          0,
+          0,
+          1
+        ]
+      },
+      "outer": [
+        {
+          "line": [
+            [
+              9,
+              -1
+            ],
+            [
+              11,
+              -1
+            ]
+          ]
+        },
+        {
+          "line": [
+            [
+              11,
+              -1
+            ],
+            [
+              11,
+              1
+            ]
+          ]
+        },
+        {
+          "line": [
+            [
+              11,
+              1
+            ],
+            [
+              9,
+              1
+            ]
+          ]
+        },
+        {
+          "line": [
+            [
+              9,
+              1
+            ],
+            [
+              9,
+              -1
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "spring",
+      "op": "helix",
+      "face": "wire",
+      "pitch": 5,
+      "turns": 3
+    }
+  ],
+  "expect": {
+    "valid": true,
+    "volume": 753.98174,
+    "area": 1518.355225,
+    "bounds": [
+      [
+        -11.000035,
+        -11.000034,
+        -1.0
+      ],
+      [
+        11.000035,
+        11.000034,
+        16.0
+      ]
+    ],
+    "solids": 1,
+    "faces": 6,
+    "edges": 12,
+    "vertices": 8
+  }
+}

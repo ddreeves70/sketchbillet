@@ -242,7 +242,9 @@ class PluginContext;
 /// draws a sheet for one of an assembly's parts.
 /// Version 90 adds the Sweep step (SweepFeature, FeatureType::Sweep), IKernel::sweep(),
 /// kernel::SweepPath, OriginKind::Path and sketch::findPath().
-inline constexpr int kPluginApiVersion = 90;
+/// Version 91 adds sweeps along a helix (kernel::Helix, IKernel::sweepHelix(),
+/// model::SweepHelix and SweepFeature's helix()) and ActionSpec::fromSelectionAtLeast.
+inline constexpr int kPluginApiVersion = 91;
 
 /// The function every plugin provides. SketchBillet calls it once, at start, to let the
 /// plugin add its commands and start listening to events.

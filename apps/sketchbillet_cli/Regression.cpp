@@ -226,6 +226,17 @@ Outcome build(IKernel& k, const json& c, const std::filesystem::path& dir) {
             path.pieces = loop2(step.at("path"));
             path.closed = step.value("closed", false);
             r = k.sweep(shapes.at(step.at("face").get<std::string>()), path);
+        } else if (op == "helix") {
+            // A face carried round and up a helix: `about` a point on its axis (default
+            // 0, 0, 0), `axis` its direction (default up), `pitch` mm per turn, `turns`,
+            // and `hand` "left" for a left-handed one.
+            kernel::Helix helix;
+            helix.point = vec3(step.value("about", json::array({0, 0, 0})));
+            helix.direction = vec3(step.value("axis", json::array({0, 0, 1})));
+            helix.pitch = step.at("pitch").get<double>();
+            helix.turns = step.at("turns").get<double>();
+            helix.leftHanded = step.value("hand", std::string("right")) == "left";
+            r = k.sweepHelix(shapes.at(step.at("face").get<std::string>()), helix);
         } else if (op == "fillet" || op == "chamfer") {
             // Edges by where their middles are (not by number, which a kernel
             // version may change): each must be within 1e-6 mm of exactly one edge.

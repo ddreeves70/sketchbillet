@@ -27,19 +27,23 @@
 #include <BRepLib.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepOffsetAPI_MakePipe.hxx>
+#include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepPrimAPI_MakeRevol.hxx>
+#include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
 #include <Geom2d_Curve.hxx>
+#include <Geom2d_Line.hxx>
 #include <GeomFill_Trihedron.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
+#include <Geom_CylindricalSurface.hxx>
 #include <Geom_Plane.hxx>
 #include <Interface_Static.hxx>
 #include <Message.hxx>
@@ -103,6 +107,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <numbers>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -1050,6 +1055,136 @@ public:
             return out;
         } catch (const Standard_Failure& e) {
             return failed("kernel.sweep.failed", "The shape couldn't be swept along the path.", describe(e));
+        }
+    }
+
+    OpResult sweepHelix(const ShapeHandle& face, const Helix& helix) override {
+        const TopoDS_Shape* s = unwrap(face);
+        if (!s || s->ShapeType() != TopAbs_FACE)
+            return failed("kernel.helix.input", "A helix sweep needs a flat face.");
+        const Vec3& d = helix.direction;
+        const double length = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+        if (length < 1e-9) {
+            return failed("kernel.helix.axis",
+                          "The helix's axis can't have the direction 0, 0, 0. Pick a line for the axis.");
+        }
+        if (!(helix.pitch > 1e-9)) {
+            return failed("kernel.helix.pitch",
+                          "A helix needs a pitch, how far it climbs each turn, of more than 0 mm, like 5.");
+        }
+        if (!(helix.turns > 1e-9)) {
+            return failed("kernel.helix.turns", "A helix needs more than 0 turns, like 5.");
+        }
+        try {
+            const TopoDS_Face f = TopoDS::Face(*s);
+            Handle(Geom_Plane) plane = Handle(Geom_Plane)::DownCast(BRep_Tool::Surface(f));
+            if (plane.IsNull()) return failed("kernel.helix.input", "A helix sweep needs a flat face.");
+            int wires = 0;
+            for (TopExp_Explorer ex(f, TopAbs_WIRE); ex.More(); ex.Next()) ++wires;
+            if (wires > 1) {
+                return failed(
+                    "kernel.helix.holes",
+                    "A shape with a hole in it can't follow a helix yet. Sweep the shape without its "
+                    "hole, then sweep the hole's shape and cut it out.");
+            }
+            const gp_Pln pln = plane->Pln();
+            const gp_Pnt p(helix.point.x, helix.point.y, helix.point.z);
+            const gp_Dir dir(d.x, d.y, d.z);
+            if (std::abs(dir.Dot(pln.Axis().Direction())) > 1e-9 || pln.Distance(p) > 1e-6) {
+                return failed(
+                    "kernel.helix.axis",
+                    "The helix's axis must lie in the shape's sketch plane. Pick a line in the sketch, "
+                    "or the sketch's x or y axis.");
+            }
+            // All of it on one side of the axis, and how tall it is along it.
+            const gp_Vec side = gp_Vec(pln.Axis().Direction()).Crossed(gp_Vec(dir));
+            double low = 0, high = 0, bottom = 1e300, top = -1e300;
+            for (TopExp_Explorer x(f, TopAbs_EDGE); x.More(); x.Next()) {
+                BRepAdaptor_Curve c(TopoDS::Edge(x.Current()));
+                constexpr int kSamples = 64;
+                for (int k = 0; k <= kSamples; ++k) {
+                    const double t =
+                        c.FirstParameter() + (c.LastParameter() - c.FirstParameter()) * k / kSamples;
+                    const gp_Vec v(p, c.Value(t));
+                    low = std::min(low, v.Dot(side));
+                    high = std::max(high, v.Dot(side));
+                    bottom = std::min(bottom, v.Dot(gp_Vec(dir)));
+                    top = std::max(top, v.Dot(gp_Vec(dir)));
+                }
+            }
+            if ((low < -1e-7 && high > 1e-7) || (high < 1e-7 && low > -1e-7)) {
+                return failed("kernel.helix.crosses",
+                              "The shape must be all on one side of the helix's axis, away from it. Move the "
+                              "shape beside the axis, or pick another axis.");
+            }
+            if (top - bottom > helix.pitch - 1e-7) {
+                char tall[32];
+                std::snprintf(tall, sizeof tall, "%.2f", top - bottom);
+                return failed("kernel.helix.coils",
+                              std::string("The coils would run into each other: the shape is ") + tall +
+                                  " mm tall along the axis, so each turn must climb more than that. Make the "
+                                  "pitch bigger, or the shape shorter.");
+            }
+            // The helix: on a cylinder round the axis through the face's middle,
+            // starting at the middle, as a line on the cylinder unrolled flat.
+            GProp_GProps area;
+            BRepGProp::SurfaceProperties(f, area);
+            const gp_Vec toMiddle(p, area.CentreOfMass());
+            const double up = toMiddle.Dot(gp_Vec(dir));
+            const gp_Vec out = toMiddle - gp_Vec(dir) * up;
+            const double radius = out.Magnitude();
+            const gp_Ax3 frame(p.Translated(gp_Vec(dir) * up), dir, gp_Dir(out));
+            Handle(Geom_CylindricalSurface) cylinder = new Geom_CylindricalSurface(frame, radius);
+            const double way = helix.leftHanded ? -1 : 1;
+            constexpr double kTurn = 2 * std::numbers::pi;
+            const gp_Dir2d slope(way * kTurn, helix.pitch);
+            Handle(Geom2d_Line) unrolled = new Geom2d_Line(gp_Pnt2d(0, 0), slope);
+            const double along = helix.turns * std::hypot(kTurn, helix.pitch);
+            TopoDS_Edge coil = BRepBuilderAPI_MakeEdge(unrolled, cylinder, 0, along).Edge();
+            BRepLib::BuildCurves3d(coil);
+            const TopoDS_Wire spine = BRepBuilderAPI_MakeWire(coil).Wire();
+
+            // Swept with the axis as the binormal: the face stays in a plane through the axis.
+            BRepOffsetAPI_MakePipeShell mk(spine);
+            mk.SetMode(dir);
+            const TopoDS_Wire outline = BRepTools::OuterWire(f);
+            mk.Add(outline, Standard_False, Standard_False);
+            mk.Build();
+            const auto bad = [] {
+                return failed("kernel.helix.failed", "The shape couldn't be swept along the helix.");
+            };
+            if (!mk.IsDone() || !mk.MakeSolid()) return bad();
+            TopoDS_Shape made = mk.Shape();
+            if (volumeOf(made) < 0) made.Reverse();
+            if (!BRepCheck_Analyzer(made).IsValid() || !(volumeOf(made) > 1e-9) ||
+                !BRepAlgoAPI_Check(made, Standard_True, Standard_True).IsValid())
+                return bad();
+
+            OpResult result{wrap(made), {}, {}};
+            const Maps res(made);
+            const Maps in(f);
+            result.history.faces.resize(static_cast<std::size_t>(res.faces.Extent()));
+            for (int i = 1; i <= in.edges.Extent(); ++i) {
+                for (const auto& g : mk.Generated(in.edges(i))) {
+                    for (TopExp_Explorer ex(g, TopAbs_FACE); ex.More(); ex.Next()) {
+                        const int at = res.faces.FindIndex(ex.Current());
+                        if (at > 0)
+                            result.history.faces[static_cast<std::size_t>(at - 1)] = {
+                                {0, OriginKind::Edge, i - 1}, {1, OriginKind::Path, 0}};
+                    }
+                }
+            }
+            for (const auto& [end, kind] : {std::pair{mk.FirstShape(), OriginKind::Start},
+                                            std::pair{mk.LastShape(), OriginKind::End}}) {
+                if (end.IsNull()) continue;
+                for (TopExp_Explorer ex(end, TopAbs_FACE); ex.More(); ex.Next()) {
+                    const int at = res.faces.FindIndex(ex.Current());
+                    if (at > 0) result.history.faces[static_cast<std::size_t>(at - 1)] = {{0, kind, -1}};
+                }
+            }
+            return result;
+        } catch (const Standard_Failure& e) {
+            return failed("kernel.helix.failed", "The shape couldn't be swept along the helix.", describe(e));
         }
     }
 

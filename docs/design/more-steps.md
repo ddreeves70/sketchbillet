@@ -2,7 +2,7 @@
 
 > **Draft, for review.** Phase 4's last item (see the [roadmap](roadmap.md)),
 > after [Assemblies](assemblies.md) and [Drawings](drawings.md): "More features:
-> sweep, loft, draft, rib, thread." Part 1 is built (see
+> sweep, loft, draft, rib, thread." Parts 1 and 2 are built (see
 > [Building it](#building-it)). The five questions were settled on Dec 10,
 > 2026, when this plan was merged as drafted (see [Choices](#choices)). Changes
 > to `sb_model`, `sb_kernel`, naming and the file format need a line-by-line
@@ -24,7 +24,7 @@ This page plans five new kinds of step for them, in the order they get built:
 | Part | What the student gets | Status |
 | --- | --- | --- |
 | 1. Sweep | A sketch's shape swept along a path: a sketch's lines, arcs and splines | Done |
-| 2. Helix | A sweep along a coil: springs, spirals, and what threads are made of | Planned |
+| 2. Helix | A sweep along a coil: springs, spirals, and what threads are made of | Done |
 | 3. Loft | A solid that blends from one sketch's shape to the next, through two or more | Planned |
 | 4. Rib | A thin wall from a sketch line, grown until it meets the body | Planned |
 | 5. Draft | Faces tilted a few degrees from a pull direction; and an extrude that tapers | Planned |
@@ -112,9 +112,17 @@ cylindrical surface, as OCCT's own bottle example makes its thread).
 
 **Naming:** `side:<curve>:helix`, `start:<curve>`, `end:<curve>`.
 
-**Volume, worked out by hand:** a profile swept along a helix sweeps a volume
-of its area times the length of the helix (`turns * sqrt((2*pi*R)^2 + p^2)`)
-when it doesn't touch itself, which the reference parts use.
+**Volume, worked out by hand:** the profile stays in a plane through the axis
+as it climbs (it doesn't tip along the coil), so the climb doesn't change the
+volume: like a revolve, it is the profile's area times the distance its
+centroid goes round, `area * 2*pi*R * turns`, when it doesn't touch itself.
+(Not the area times the helix's length, which would count each slanted slice
+as if it were square to the coil.)
+
+**As built (Dec 2026):** the helix's radius is where the profile is, so it
+isn't a setting; its axis is the sketch's x or y axis or a helper line, as for
+Revolve. `turns` or `height` can be given. The **taper** (a cone-shaped spiral)
+is in [Not yet](#not-yet).
 
 ## 3. Loft
 
@@ -280,7 +288,9 @@ thread (part 6) is a sweep along a helix.
    **Sweep** button, `sketch::findPath()`, the drawer pull reference part and
    the `sweep-bent-rod` corpus case. Paths of a body's edges, and twist, are in
    [Not yet](#not-yet).
-2. Helix paths.
+2. Helix paths (done, Dec 10, 2026): `IKernel::sweepHelix`, `feature.add_sweep`
+   without a path, **Sweep** with one sketch picked, the compression spring
+   reference part and the `sweep-helix-spring` corpus case.
 3. Loft.
 4. Rib.
 5. Draft, and Extrude's taper.
@@ -333,6 +343,8 @@ And from the start:
   planned for part 1 and left for later.
 - Sweeps with guide curves, and lofts along a path or with guide rails.
 - Variable sections (a sweep whose profile changes along the path).
+- A tapered helix (a cone-shaped spiral), and a helix round an edge or a round
+  face's axis of a body.
 - Surface sweeps and lofts (open shapes); see the basic surfaces question on
   the roadmap, after the planned phases.
 - Cosmetic threads alone (drawn but not modeled), and inch threads (UNC/UNF),

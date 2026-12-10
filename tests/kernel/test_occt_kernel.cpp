@@ -592,6 +592,92 @@ TEST_CASE("sweeps that can't be made say why", "[kernel][occt][sweep]") {
     CHECK(k->sweep(wide.shape, tight).issues.at(0).code == "kernel.sweep.folds");
 }
 
+// --- Helix --------------------------------------------------------------------------
+
+TEST_CASE("a circle swept along a helix makes a spring", "[kernel][occt][helix]") {
+    auto k = sb::kernel::makeOcctKernel();
+    // A circle of radius 1 on the front plane, 10 mm out from the z axis.
+    const auto wire = k->makeFace({Loop2{Edge2{Circle2{{10, 0}, 1}}}, {}}, kFront);
+    REQUIRE(wire.ok());
+    const auto spring = k->sweepHelix(wire.shape, Helix{{0, 0, 0}, {0, 0, 1}, 5, 3, false});
+    REQUIRE(spring.ok());
+    CHECK(k->validate(spring.shape).empty());
+    // Its area, times 2 pi times its middle's distance from the axis, times the turns.
+    CHECK(k->massProps(spring.shape).volume == Approx(kPi * 1 * 2 * kPi * 10 * 3).epsilon(1e-4));
+    const auto b = k->bounds(spring.shape);
+    CHECK(b.min.z == Approx(-1).margin(1e-3));
+    CHECK(b.max.z == Approx(16).margin(1e-3));
+    CHECK(b.max.x == Approx(11).margin(1e-3));
+    // The sides come from the circle, along the helix; and its two ends.
+    int sides = 0, ends = 0;
+    for (const auto& from : spring.history.faces) {
+        REQUIRE_FALSE(from.empty());
+        if (from[0].kind == OriginKind::Edge) {
+            ++sides;
+            REQUIRE(from.size() == 2);
+            CHECK(from[1].kind == OriginKind::Path);
+        } else {
+            ++ends;
+        }
+    }
+    CHECK(sides >= 1);
+    CHECK(ends == 2);
+}
+
+TEST_CASE("a helix turns the right-hand way unless it's left-handed", "[kernel][occt][helix]") {
+    auto k = sb::kernel::makeOcctKernel();
+    const auto wire = k->makeFace({Loop2{Edge2{Circle2{{10, 0}, 1}}}, {}}, kFront);
+    // A quarter turn about +z: the right-hand way takes +x towards +y.
+    for (const bool left : {false, true}) {
+        const auto quarter = k->sweepHelix(wire.shape, Helix{{0, 0, 0}, {0, 0, 1}, 8, 0.25, left});
+        REQUIRE(quarter.ok());
+        const auto b = k->bounds(quarter.shape);
+        if (left) {
+            CHECK(b.min.y == Approx(-11).margin(1e-3));
+            CHECK(b.max.y == Approx(0).margin(1e-3));  // it starts flat in y = 0
+        } else {
+            CHECK(b.max.y == Approx(11).margin(1e-3));
+            CHECK(b.min.y == Approx(0).margin(1e-3));
+        }
+        CHECK(b.max.z == Approx(2 + 1).margin(1e-3));  // a quarter of the 8 mm pitch, plus the radius
+    }
+}
+
+TEST_CASE("a triangle beside an axis swept along a helix makes a thread's ridge", "[kernel][occt][helix]") {
+    auto k = sb::kernel::makeOcctKernel();
+    // A triangle 1 mm deep and 1.6 mm tall, on a 5 mm rod's surface; pitch 2 mm, 4 turns.
+    const Loop2 tooth{Edge2{Line2{{5, 0}, {6, 0.8}}}, Edge2{Line2{{6, 0.8}, {5, 1.6}}},
+                      Edge2{Line2{{5, 1.6}, {5, 0}}}};
+    const auto face = k->makeFace({tooth, {}}, kFront);
+    REQUIRE(face.ok());
+    const auto ridge = k->sweepHelix(face.shape, Helix{{0, 0, 0}, {0, 0, 1}, 2, 4, false});
+    REQUIRE(ridge.ok());
+    CHECK(k->validate(ridge.shape).empty());
+    // Area 0.8 mm^2, its middle 5 + 1/3 mm out.
+    CHECK(k->massProps(ridge.shape).volume == Approx(0.8 * 2 * kPi * (5 + 1.0 / 3) * 4).epsilon(1e-4));
+}
+
+TEST_CASE("helix sweeps that can't be made say why", "[kernel][occt][helix]") {
+    auto k = sb::kernel::makeOcctKernel();
+    const auto wire = k->makeFace({Loop2{Edge2{Circle2{{10, 0}, 1}}}, {}}, kFront);
+    const auto code = [&](const sb::kernel::ShapeHandle& f, Helix h) {
+        const auto r = k->sweepHelix(f, h);
+        REQUIRE_FALSE(r.ok());
+        return r.issues.at(0).code;
+    };
+    CHECK(code(wire.shape, Helix{{0, 0, 0}, {0, 0, 1}, 1.5, 3, false}) == "kernel.helix.coils");  // 2 mm tall
+    CHECK(code(wire.shape, Helix{{0, 0, 0}, {0, 1, 0}, 5, 3, false}) ==
+          "kernel.helix.axis");  // not in its plane
+    CHECK(code(wire.shape, Helix{{0, 0, 0}, {0, 0, 0}, 5, 3, false}) == "kernel.helix.axis");
+    CHECK(code(wire.shape, Helix{{0, 0, 0}, {0, 0, 1}, 0, 3, false}) == "kernel.helix.pitch");
+    CHECK(code(wire.shape, Helix{{0, 0, 0}, {0, 0, 1}, 5, 0, false}) == "kernel.helix.turns");
+    CHECK(code(wire.shape, Helix{{10, 0, 0}, {0, 0, 1}, 5, 3, false}) == "kernel.helix.crosses");
+    const Loop2 hole{Edge2{Circle2{{10, 0}, 0.5}, true}};
+    const auto ring = k->makeFace({Loop2{Edge2{Circle2{{10, 0}, 1}}}, {hole}}, kFront);
+    REQUIRE(ring.ok());
+    CHECK(code(ring.shape, Helix{{0, 0, 0}, {0, 0, 1}, 5, 3, false}) == "kernel.helix.holes");
+}
+
 // --- Revolve ------------------------------------------------------------------------
 
 TEST_CASE("a rectangle beside an axis turns into a tube, or part of one", "[kernel][occt][revolve]") {

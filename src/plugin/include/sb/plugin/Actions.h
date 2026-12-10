@@ -51,7 +51,11 @@ struct ActionSpec {
     model::Args args{};                        ///< Fixed arguments for the command.
     std::vector<std::string> fromSelection{};  ///< Arguments filled from the selected steps, in order.
                                                ///< The action is only enabled when exactly this many
-                                               ///< steps are selected.
+                                               ///< steps are selected (see fromSelectionAtLeast).
+    /// With `fromSelection`: fewer steps may be selected, down to this many (0: all
+    /// of them); the arguments after the ones picked are left out. A Sweep takes the
+    /// shape's sketch and, if it's picked, the path's.
+    std::size_t fromSelectionAtLeast = 0;
     /// An argument filled with every selected step, in the order picked (an
     /// ArgType::FeatureList argument). The action is enabled when one or more
     /// steps are selected. Use this or `fromSelection`, not both.

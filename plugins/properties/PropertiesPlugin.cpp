@@ -1358,23 +1358,85 @@ private:
         path->setToolTip(tr("The sketch whose lines, arcs and splines the shape follows."));
         form->addRow(tr("Path"), path);
         updaters_.push_back([this, path](const model::Feature& g) {
+            const auto& w = static_cast<const model::SweepFeature&>(g);
+            if (w.helix()) {
+                path->setText(tr("A helix"));
+                return;
+            }
             const auto* d = design();
-            const auto* s = d ? d->find(static_cast<const model::SweepFeature&>(g).path()) : nullptr;
+            const auto* s = d ? d->find(w.path()) : nullptr;
             path->setText(s ? QString::fromStdString(s->name()) : tr("(missing)"));
         });
+        if (const auto* w = dynamic_cast<const model::SweepFeature*>(selected()); w && w->helix()) {
+            using Sweep = model::SweepFeature;
+            // Edits the step's helix.
+            const auto helix = [](std::function<void(model::SweepHelix&)> change) {
+                return [change](model::Feature& g) {
+                    auto& step = static_cast<Sweep&>(g);
+                    auto h = *step.helix();
+                    change(h);
+                    step.setHelix(h);
+                };
+            };
+            addAxis(
+                form,
+                tr("The line the helix coils round: the sketch's x or y axis, or a line of the sketch. The "
+                   "shape "
+                   "must be beside it, not across it."),
+                [](const model::Feature& g) { return static_cast<const Sweep&>(g).sketch(); },
+                [](const model::Feature& g) { return static_cast<const Sweep&>(g).helix()->axis; },
+                [helix](model::Feature& g, model::RevolveAxis a) {
+                    helix([a](model::SweepHelix& h) { h.axis = a; })(g);
+                });
+            addNumber(
+                form, QStringLiteral("pitch"), tr("Pitch"),
+                [](const model::Feature& g) { return static_cast<const Sweep&>(g).helix()->pitch; },
+                [helix](model::Feature& g, double v) {
+                    helix([v](model::SweepHelix& h) { h.pitch = v; })(g);
+                });
+            // Turns: a plain number.
+            auto* turns = new ui::FormulaBox(form_);
+            turns->setObjectName(QStringLiteral("turns"));
+            turns->setDecimals(2);
+            turns->setRange(0.01, 10000.0);
+            turns->setKeyboardTracking(false);
+            turns->setAccelerated(true);
+            turns->setToolTip(tr("How many times the helix goes round: 2.5 is two and a half turns."));
+            form->addRow(tr("Turns"), turns);
+            connect(turns, &QDoubleSpinBox::valueChanged, this, [this, helix](double v) {
+                edit(QStringLiteral("turns"), helix([v](model::SweepHelix& h) { h.turns = v; }));
+            });
+            updaters_.push_back([turns](const model::Feature& g) {
+                turns->setValue(static_cast<const Sweep&>(g).helix()->turns);
+            });
+            auto* hand = new QComboBox(form_);
+            hand->setObjectName(QStringLiteral("hand"));
+            hand->addItem(tr("Right-hand (the usual)"), false);
+            hand->addItem(tr("Left-hand"), true);
+            hand->setToolTip(tr("Which way it coils: right-hand like most screws, or left-hand."));
+            form->addRow(tr("Hand"), hand);
+            connect(hand, &QComboBox::activated, this, [this, hand, helix](int index) {
+                const bool left = hand->itemData(index).toBool();
+                edit(QStringLiteral("hand"), helix([left](model::SweepHelix& h) { h.leftHanded = left; }));
+            });
+            updaters_.push_back([hand](const model::Feature& g) {
+                hand->setCurrentIndex(static_cast<const Sweep&>(g).helix()->leftHanded ? 1 : 0);
+            });
+        }
         addOperation<model::SweepFeature>(form, tr("(a groove)"));
     }
 
-    void addRevolve(QFormLayout* form) {
-        addSketchName<model::RevolveFeature>(form);
-        // The axis: the sketch's x or y axis, or one of its lines.
+    // A line in a step's sketch, to turn or coil round: the sketch's x or y axis,
+    // or one of its lines.
+    void addAxis(QFormLayout* form, const QString& tip,
+                 std::function<FeatureId(const model::Feature&)> sketchOf,
+                 std::function<model::RevolveAxis(const model::Feature&)> get,
+                 std::function<void(model::Feature&, model::RevolveAxis)> set) {
         auto* axis = new QComboBox(form_);
         axis->setObjectName(QStringLiteral("axis"));
-        axis->setToolTip(
-            tr("The line the shape turns about: the sketch's x or y axis, or a line of the sketch. The shape "
-               "may touch it but not cross it."));
+        axis->setToolTip(tip);
         form->addRow(tr("Axis"), axis);
-        connect(axis, &QComboBox::activated, this, [this, axis](int index) {
+        connect(axis, &QComboBox::activated, this, [this, axis, set](int index) {
             const QString key = axis->itemData(index).toString();
             model::RevolveAxis a;
             if (key == QLatin1String("x")) {
@@ -1384,30 +1446,41 @@ private:
                 if (!line) return;
                 a = {model::RevolveAxis::Kind::Line, *line};
             }
-            edit(QStringLiteral("axis"),
-                 [a](model::Feature& g) { static_cast<model::RevolveFeature&>(g).setAxis(a); });
+            edit(QStringLiteral("axis"), [a, set](model::Feature& g) { set(g, a); });
         });
-        updaters_.push_back([this, axis](const model::Feature& g) {
-            const auto& r = static_cast<const model::RevolveFeature&>(g);
+        updaters_.push_back([this, axis, sketchOf, get](const model::Feature& g) {
             axis->clear();
             axis->addItem(tr("Sketch's y axis"), QStringLiteral("y"));
             axis->addItem(tr("Sketch's x axis"), QStringLiteral("x"));
             const auto* d = design();
             if (const auto* sk =
-                    d ? dynamic_cast<const model::SketchFeature*>(d->find(r.sketch())) : nullptr) {
+                    d ? dynamic_cast<const model::SketchFeature*>(d->find(sketchOf(g))) : nullptr) {
                 for (const auto& e : sk->sketch().entities) {
                     if (!std::holds_alternative<sketch::LineShape>(e.shape)) continue;
                     axis->addItem(e.construction ? tr("%1 (helper line)").arg(qs(e.name)) : qs(e.name),
                                   qs(e.id.toString()));
                 }
             }
-            const QString want = r.axis().kind == model::RevolveAxis::Kind::X ? QStringLiteral("x")
-                                 : r.axis().kind == model::RevolveAxis::Kind::Y
-                                     ? QStringLiteral("y")
-                                     : qs(r.axis().line.toString());
+            const auto now = get(g);
+            const QString want = now.kind == model::RevolveAxis::Kind::X   ? QStringLiteral("x")
+                                 : now.kind == model::RevolveAxis::Kind::Y ? QStringLiteral("y")
+                                                                           : qs(now.line.toString());
             if (axis->findData(want) < 0) axis->addItem(tr("(deleted line)"), want);
             axis->setCurrentIndex(axis->findData(want));
         });
+    }
+
+    void addRevolve(QFormLayout* form) {
+        addSketchName<model::RevolveFeature>(form);
+        addAxis(
+            form,
+            tr("The line the shape turns about: the sketch's x or y axis, or a line of the sketch. The shape "
+               "may touch it but not cross it."),
+            [](const model::Feature& g) { return static_cast<const model::RevolveFeature&>(g).sketch(); },
+            [](const model::Feature& g) { return static_cast<const model::RevolveFeature&>(g).axis(); },
+            [](model::Feature& g, model::RevolveAxis a) {
+                static_cast<model::RevolveFeature&>(g).setAxis(a);
+            });
         // Angle: degrees for the student, radians inside.
         auto* angle = new ui::FormulaBox(form_);
         angle->setObjectName(QStringLiteral("angle"));

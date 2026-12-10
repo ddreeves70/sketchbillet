@@ -27,6 +27,38 @@ namespace sb::model {
 
 namespace {
 
+// The line a Revolve turns about, or a Sweep's helix coils round, from its
+// sketch: x or y (the sketch's axes), a line by name, or by default the
+// sketch's only helper line, else y. Nothing, or why not.
+std::optional<std::string> axisOf(const SketchFeature& sketch, const std::string& text, RevolveAxis& axis) {
+    const auto& entities = sketch.sketch().entities;
+    axis = {};
+    if (text == "x" || text == "X") {
+        axis.kind = RevolveAxis::Kind::X;
+    } else if (text == "y" || text == "Y") {
+        axis.kind = RevolveAxis::Kind::Y;
+    } else if (!text.empty()) {
+        const auto it = std::find_if(entities.begin(), entities.end(),
+                                     [&](const sketch::Entity& e) { return e.name == text; });
+        if (it == entities.end() || !std::holds_alternative<sketch::LineShape>(it->shape)) {
+            return sketch.name() + " has no line called " + text +
+                   ". Use x or y (the sketch's axes), or a line of the sketch, like axis=Line1.";
+        }
+        axis = {RevolveAxis::Kind::Line, it->id};
+    } else {
+        const sketch::Entity* helper = nullptr;
+        int helpers = 0;
+        for (const auto& e : entities) {
+            if (e.construction && std::holds_alternative<sketch::LineShape>(e.shape)) {
+                helper = &e;
+                ++helpers;
+            }
+        }
+        if (helpers == 1) axis = {RevolveAxis::Kind::Line, helper->id};
+    }
+    return std::nullopt;
+}
+
 // Checks the steps a Pattern or Mirror ("pattern", "mirror") repeats: holes, and
 // extrudes and revolves that join or cut. One step that makes a body of its own
 // (not a sketch) means its whole body instead. With steps and no body, the body is
@@ -642,33 +674,8 @@ CommandRegistry makeBuiltin() {
             if (!sketch) return problem("revolve.sketch", "Revolve needs a sketch, like sketch=Sketch1.");
             // The axis: x, y, a line by name, or the only helper line.
             RevolveAxis axis;
-            const std::string axisText = argText(a, "axis", "");
-            const auto& entities = sketch->sketch().entities;
-            if (axisText == "x" || axisText == "X") {
-                axis.kind = RevolveAxis::Kind::X;
-            } else if (axisText == "y" || axisText == "Y") {
-                axis.kind = RevolveAxis::Kind::Y;
-            } else if (!axisText.empty()) {
-                const auto it = std::find_if(entities.begin(), entities.end(),
-                                             [&](const sketch::Entity& e) { return e.name == axisText; });
-                if (it == entities.end() || !std::holds_alternative<sketch::LineShape>(it->shape)) {
-                    return problem("revolve.axis",
-                                   sketch->name() + " has no line called " + axisText +
-                                       ". Use x or y (the sketch's axes), or a line of the sketch, like "
-                                       "axis=Line1.");
-                }
-                axis = {RevolveAxis::Kind::Line, it->id};
-            } else {
-                const sketch::Entity* helper = nullptr;
-                int helpers = 0;
-                for (const auto& e : entities) {
-                    if (e.construction && std::holds_alternative<sketch::LineShape>(e.shape)) {
-                        helper = &e;
-                        ++helpers;
-                    }
-                }
-                if (helpers == 1) axis = {RevolveAxis::Kind::Line, helper->id};
-            }
+            if (auto why = axisOf(*sketch, argText(a, "axis", ""), axis))
+                return problem("revolve.axis", std::move(*why));
             const double degrees = a.count("angle") ? argNumber(a, "angle") : 360.0;
             const bool onFace = sketch->face().has_value();
             const std::string op = argText(a, "operation", onFace ? "join" : "new");
@@ -699,13 +706,42 @@ CommandRegistry makeBuiltin() {
         {"feature.add_sweep",
          "Sweep",
          "Carries every closed shape of one sketch along a path drawn in another, making a solid like a bent "
-         "rod, a handle or a ring. The path is the other sketch's lines, arcs and splines joined end to end; "
+         "rod, a handle or a ring; or, with no path, along a helix round an axis of the shape's sketch, like "
+         "a spring or a thread. The path is the other sketch's lines, arcs and splines joined end to end; "
          "it starts on the shapes' sketch plane, usually at the shapes, and leaves it. The solid can be a "
          "new body, "
          "or join "
          "onto a body, or be cut out of one (a groove).",
          {{"sketch", ArgType::FeatureRef, "The sketch of the shape to sweep, like Sketch1.", true, {}},
-          {"path", ArgType::FeatureRef, "The sketch of the path, like Sketch2.", true, {}},
+          {"path",
+           ArgType::FeatureRef,
+           "The sketch of the path, like Sketch2. Leave it out to follow a helix instead.",
+           false,
+           {}},
+          {"axis",
+           ArgType::Text,
+           "For a helix: the line it coils round, in the shape's sketch: x or y (the sketch's axes), or a "
+           "line "
+           "of the sketch, like Line5. Default the sketch's helper line, if it has just one; otherwise y.",
+           false,
+           {}},
+          {"pitch",
+           ArgType::Number,
+           "For a helix: how far it climbs each turn, in mm, more than the shape is tall along the axis. "
+           "Default 10.",
+           false,
+           {}},
+          {"turns", ArgType::Number, "For a helix: how many turns, like 5 or 2.5. Default 5.", false, {}},
+          {"height",
+           ArgType::Number,
+           "For a helix, instead of turns: how far it climbs in all, in mm (turns = height / pitch).",
+           false,
+           {}},
+          {"hand",
+           ArgType::Choice,
+           "For a helix: right (the usual, like most screws) or left. Default right.",
+           false,
+           {"right", "left"}},
           {"operation",
            ArgType::Choice,
            "new (a body of its own), join (added to a body) or cut (taken out of a body). Default join for a "
@@ -724,11 +760,33 @@ CommandRegistry makeBuiltin() {
                     Diagnostic{std::move(code), Severity::Error, std::move(message), {}});
             };
             const auto* sketch = dynamic_cast<const SketchFeature*>(doc.find(argFeature(a, "sketch")));
+            const bool along = a.count("path") > 0;
             const auto* path = dynamic_cast<const SketchFeature*>(doc.find(argFeature(a, "path")));
             if (!sketch)
                 return problem("sweep.sketch", "Sweep needs the shape's sketch, like sketch=Sketch1.");
-            if (!path) return problem("sweep.path", "Sweep needs the path's sketch, like path=Sketch2.");
-            if (path->id() == sketch->id()) {
+            if (along && !path)
+                return problem("sweep.path", "Sweep's path must be a sketch, like path=Sketch2.");
+            for (const char* key : {"axis", "pitch", "turns", "height", "hand"}) {
+                if (along && a.count(key)) {
+                    return problem("sweep.helix",
+                                   std::string("A sweep along a path sketch has no ") + key +
+                                       ": that's for a helix. Leave out path to follow a helix, "
+                                       "or leave out " +
+                                       key + ".");
+                }
+            }
+            SweepHelix helix;
+            if (!along) {
+                if (auto why = axisOf(*sketch, argText(a, "axis", ""), helix.axis))
+                    return problem("sweep.axis", std::move(*why));
+                if (a.count("pitch")) helix.pitch = argNumber(a, "pitch");
+                if (a.count("turns") && a.count("height"))
+                    return problem("sweep.helix", "Give turns or height for a helix, not both.");
+                if (a.count("turns")) helix.turns = argNumber(a, "turns");
+                if (a.count("height")) helix.turns = argNumber(a, "height") / helix.pitch;
+                helix.leftHanded = argText(a, "hand", "right") == "left";
+            }
+            if (along && path->id() == sketch->id()) {
                 return problem(
                     "sweep.path",
                     "Sweep needs two sketches: one with the shape, and one with the path, on another "
@@ -747,8 +805,9 @@ CommandRegistry makeBuiltin() {
                                    ", say which body with body=, like body=Box1, or draw the shape on a face "
                                    "of the body.");
             }
-            auto step = std::make_unique<SweepFeature>(argText(a, "name", doc.uniqueName("Sweep")),
-                                                       sketch->id(), path->id());
+            const std::string stepName = argText(a, "name", doc.uniqueName("Sweep"));
+            auto step = along ? std::make_unique<SweepFeature>(stepName, sketch->id(), path->id())
+                              : std::make_unique<SweepFeature>(stepName, sketch->id(), helix);
             step->setOperation(operation, body);
             return std::make_unique<AddFeatureCommand>(std::move(step));
         });
