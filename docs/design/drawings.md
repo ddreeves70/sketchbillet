@@ -29,7 +29,7 @@ This page covers what the student gets, in the order it gets built:
 | 5. Dimensions | Sizes added by themselves from the model's own numbers, more picked on the views, all following the model when it changes; center marks | Done |
 | 6. Section views | A view cut through the part, with the cut faces hatched | Done |
 | 7. Assembly drawings | Assembly and exploded views, a parts list table and balloons, sheets for parts | Done |
-| 8. Guides | The user's guide, a tutorial, and reference drawings | Planned |
+| 8. Guides | The user's guide, a tutorial, and reference drawings | In progress |
 
 ## Words
 
@@ -547,7 +547,11 @@ Each step is one or a few pull requests, with tests and guides as it goes:
       picked by the part's steps (`sheetDesign()`); in the CLI a step of a
       part is named `Step` or `Part.Step`. A sheet whose part is gone draws
       empty, with drawing.part_gone.
-8. **Guides:** the Drawings page, Tutorial 12, reference drawings.
+8. **Guides,** in two pull requests:
+   1. Tutorial 12 (done): the toy car's drawings, going on in Tutorial 10's
+      folder (`<!-- cli-after: 10-toy-car.md -->` runs that page's examples
+      first). Pictures of a drawing sheet pick its tab with the app's `--tab`.
+   2. Reference drawings, and a last pass over the Drawings page.
 
 ## Tested by
 

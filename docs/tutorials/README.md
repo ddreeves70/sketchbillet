@@ -16,6 +16,7 @@ one or two new ideas on the way. Do them in order.
 | 9 | [Project box](09-project-box.md) | Shelling a body, rounding corners first, a slot in a wall, a lid with a lip, adding a step back in time with the timeline | 25 minutes |
 | 10 | [Toy car](10-toy-car.md) | Assemblies: putting parts together, joints that turn and hold, checking for overlaps, printing every part | 25 minutes |
 | 11 | [Hinged box](11-hinged-box.md) | Make Parts from Bodies, a hinge joint with limits, finding how far a lid opens | 30 minutes |
+| 12 | [Drawings of the toy car](12-car-drawings.md) | Drawing sheets, exploded views, a parts list and balloons, a sheet for each part, section views, printing at the right size | 20 minutes |
 
 For now the tutorials use `sketchbillet_cli`, SketchBillet's command-line tool. When the desktop
 app arrives, each tutorial gets a version with buttons and screenshots; the

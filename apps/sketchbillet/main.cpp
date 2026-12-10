@@ -6,6 +6,8 @@
 //                                      (for screenshots)
 //   sketchbillet --trigger id1,id2           click menu items and buttons by object name, e.g.
 //                                      sb.viewer.layout.fourpanes (for screenshots)
+//   sketchbillet --tab Wheel                 then pick a tab by its name, like a drawing sheet's
+//                                      (for screenshots)
 //   sketchbillet --edges Extrude1:9,12       then pick edges of a body, numbered as
 //                                      `sketchbillet_cli open --edges` lists them (for screenshots)
 //   sketchbillet --faces Extrude1:6          ... or a face, as `open --faces` lists them
@@ -49,6 +51,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QStringList>
+#include <QTabBar>
 #include <QTimer>
 #include <QUrl>
 
@@ -311,6 +314,22 @@ int main(int argc, char** argv) {
             action->trigger();
             QApplication::processEvents();
         }
+    }
+
+    if (const auto tab = option(args, QStringLiteral("--tab")); !tab.isEmpty()) {
+        bool found = false;
+        for (auto* bar : shell.findChildren<QTabBar*>()) {
+            for (int i = 0; i < bar->count() && !found; ++i)
+                if (bar->tabText(i) == tab) {
+                    bar->setCurrentIndex(i);
+                    found = true;
+                }
+        }
+        if (!found) {
+            std::fprintf(stderr, "There is no tab called %s. Open what it's in first.\n", qPrintable(tab));
+            return 1;
+        }
+        QApplication::processEvents();
     }
 
     for (const auto& [flag, kind] : {std::pair{QStringLiteral("--edges"), sb::kernel::TopoKind::Edge},

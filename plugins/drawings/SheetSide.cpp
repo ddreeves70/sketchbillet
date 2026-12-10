@@ -12,6 +12,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -66,8 +67,18 @@ SheetSide::SheetSide(plugin::PluginContext& ctx, SheetCanvas* canvas, QWidget* p
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(6, 6, 6, 6);
     layout->addWidget(tree_, 2);
-    formHost_ = new QVBoxLayout;
-    layout->addLayout(formHost_, 3);
+    // The form scrolls when it's taller than the room for it, rather than squeezing its fields.
+    auto* scroll = new QScrollArea(this);
+    scroll->setObjectName(QStringLiteral("sb.drawings.side.scroll"));
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto* holder = new QWidget(scroll);
+    formHost_ = new QVBoxLayout(holder);
+    formHost_->setContentsMargins(0, 0, 0, 0);
+    formHost_->addStretch(1);
+    scroll->setWidget(holder);
+    layout->addWidget(scroll, 3);
     setMinimumWidth(290);
 
     // Picking in the tree picks on the sheet.
@@ -123,6 +134,7 @@ void SheetSide::buildTree() {
         if (s.id == canvas_->sheet() && canvas_->pickedView() == DrawingViewId{})
             tree_->setCurrentItem(sheetItem);
     }
+    if (auto* current = tree_->currentItem()) tree_->scrollToItem(current);
 }
 
 void SheetSide::run(const std::string& command, const model::Args& args) {
@@ -153,7 +165,7 @@ void SheetSide::buildForm() {
     }
     form_ = new QWidget(this);
     form_->setObjectName(QStringLiteral("sb.drawings.side.form"));
-    formHost_->addWidget(form_);
+    formHost_->insertWidget(0, form_);  // above the stretch
     auto* layout = new QFormLayout(form_);
     layout->setContentsMargins(0, 6, 0, 0);
     layout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
