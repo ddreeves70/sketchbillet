@@ -1,0 +1,322 @@
+# Sweep, loft, rib, draft and thread
+
+> **Draft, for review.** Phase 4's last item (see the [roadmap](roadmap.md)),
+> after [Assemblies](assemblies.md) and [Drawings](drawings.md): "More features:
+> sweep, loft, draft, rib, thread." Nothing here is built yet. Five
+> [questions](#questions-for-review) need answers before part 1 starts. Changes
+> to `sb_model`, `sb_kernel`, naming and the file format need a line-by-line
+> human review, as always.
+
+Extrude and revolve make shapes that are the same all along: straight out of a
+sketch, or round a line. Students soon want more:
+
+- a handle, a hook or a pipe that **bends along a path**;
+- a vase, a funnel or a nose cone that **changes shape** from one end to the
+  other;
+- a thin wall that **holds up** a shelf or a bracket;
+- sides that **slope a little**, so a part comes out of a mold or a cookie
+  cutter comes out of dough;
+- a **screw thread**, so a jar's lid screws on, or a printed bolt fits a nut.
+
+This page plans five new kinds of step for them, in the order they get built:
+
+| Part | What the student gets | Status |
+| --- | --- | --- |
+| 1. Sweep | A sketch's shape swept along a path: a sketch's lines and arcs, or a body's edges | Planned |
+| 2. Helix | A sweep along a coil: springs, spirals, and what threads are made of | Planned |
+| 3. Loft | A solid that blends from one sketch's shape to the next, through two or more | Planned |
+| 4. Rib | A thin wall from a sketch line, grown until it meets the body | Planned |
+| 5. Draft | Faces tilted a few degrees from a pull direction; and an extrude that tapers | Planned |
+| 6. Thread | A real thread on a round face, outside or inside, from the screw sizes, with room to fit when printed | Planned |
+| 7. Guides | The user's guide, reference parts, two tutorials | Planned |
+
+## Words
+
+These words mean one thing each, in the app, the guides and the code:
+
+- A **profile** is the closed shape that's swept or lofted: a sketch's
+  rectangle or circle.
+- A **path** is what a profile is swept along: a sketch's lines, arcs and
+  splines joined end to end, a chain of a body's edges, or a **helix**.
+- A **helix** is a coil, like a spring's: it goes round an axis and climbs one
+  **pitch** each turn.
+- A **section** is one of the shapes a **loft** passes through, in order.
+- A **rib** is a thin wall made from a line in a sketch: the line says where it
+  goes, the **thickness** how thick it is.
+- **Draft** is a slope of a few degrees on faces, measured from the **pull
+  direction**, the way a part comes out of its mold. The **neutral face** stays
+  where it is; the faces tilt about where they meet it.
+- A **thread** is the spiral ridge on a screw (**outside**) or in a nut
+  (**inside**). Its **size** is like `M6`: 6 mm across, its **major diameter**.
+  Its **pitch** is how far it moves in one turn (1 mm for M6). The **minor
+  diameter** is across the bottom of the groove.
+- **Fit** is the room left between a printed thread and the one it screws
+  onto, because 3D printers make things a little fatter than drawn.
+
+## 1. Sweep
+
+**What the student does:** sketch a profile (a circle 8 mm across), sketch a
+path on another plane (an L of a line and an arc), and click **Sweep**: the
+circle is carried along the L, turning with it, into a bent rod.
+
+- **Profile:** a sketch's closed shapes, like Extrude. Its plane should cross
+  the path's start; if it doesn't, the sweep says so and how to fix it.
+- **Path:** a sketch's lines, arcs and splines joined end to end (open, or
+  closed for a ring), or a chain of a body's edges, picked in the viewer.
+- **Turning with the path:** the profile keeps its angle to the path as it
+  bends (OCCT's corrected Frenet frame), which is what a student expects of a
+  bent pipe. A **twist** (degrees from start to end) can turn it too.
+- **Join, cut or new body,** like Extrude: a swept groove is a cut.
+- **What can go wrong:** a path that bends tighter than the profile is wide
+  folds the solid over itself. The kernel's validity check finds it, and the
+  message says: "The path bends too tightly for this shape: make its arcs
+  bigger than X mm, or the shape smaller."
+
+**Kernel:** `IKernel::sweep(face, path, options)`, on OCCT's
+`BRepOffsetAPI_MakePipeShell`. A path crosses the boundary as a new value type,
+`Path3`: 3D lines, arcs and B-splines, end to end (made from a sketch's chain
+and its plane, or from a body's edges).
+
+**Naming:** each side face is `side:<curve>:<path>`, after the profile curve
+it's swept from and the path curve it runs along; the ends are `start:<curve>`
+and `end:<curve>`, as Extrude's are.
+
+## 2. Helix
+
+**What the student does:** pick **Sweep**, and for its path choose **Helix**:
+an axis (a line, an edge or a round face's axis), a radius, a pitch and a
+number of turns (or a height). Sweep a circle along it for a spring.
+
+- A helix is an option of the sweep's path, not a step of its own, so there's
+  one less thing to learn. (See the questions.)
+- **Left- or right-handed;** right by default.
+- **Taper** (an angle) makes a cone-shaped spiral.
+
+**Kernel:** a `Helix` value (axis point and direction, radius, pitch, turns,
+hand, taper), made into a path on OCCT's helical curves (a line on a
+cylindrical surface, as OCCT's own bottle example makes its thread).
+
+**Naming:** `side:<curve>:helix`, `start:<curve>`, `end:<curve>`.
+
+**Volume, worked out by hand:** a profile swept along a helix sweeps a volume
+of its area times the length of the helix (`turns * sqrt((2*pi*R)^2 + p^2)`)
+when it doesn't touch itself, which the reference parts use.
+
+## 3. Loft
+
+**What the student does:** sketch a square on the ground, a circle on a plane
+60 mm above it, and click **Loft**, picking them in order: a vase that turns
+from square to round.
+
+- **Sections:** two or more sketches' closed shapes, or flat faces of a body,
+  in order. Each section must have the same number of shapes (one, or one with
+  a hole in it: a hollow loft).
+- **Smooth or straight:** smooth (the default) curves through the sections;
+  straight goes from each to the next in flat or ruled faces, which is easier
+  to print and to measure.
+- **Matching the sections' corners:** SketchBillet matches each section's start
+  to the nearest on the next, so the sides don't twist. A **start at** choice
+  on each section fixes a twist when it guesses wrong.
+- **Ends:** flat, or closed to a point (a nose cone), from a sketch point as
+  the last section.
+- **Join, cut or new body,** like Extrude.
+
+**Kernel:** `IKernel::loft(sections, options)`, on OCCT's
+`BRepOffsetAPI_ThruSections`.
+
+**Naming:** each side face is `side<n>:<curve>`, the side from section `n` to
+the next after the curve of section `n` it starts at; the ends `start:<curve>`
+and `end:<curve>`. A smooth loft's faces span every section: `side:<curve>`.
+
+## 4. Rib
+
+**What the student does:** on a sketch through the middle of an L bracket,
+draw one slanted line from the upright to the base, and click **Rib**: a wall
+4 mm thick fills in under the line, down to the bracket.
+
+- **Line:** a sketch's open lines, arcs or splines. The rib grows from the line
+  in the sketch's plane, away from the side picked (or both ways), until it
+  meets the body.
+- **Thickness,** centered on the line, or to one side.
+- **What can go wrong:** a rib that never meets the body says so: "Rib1's line
+  doesn't reach Bracket: draw it to touch the body at both ends."
+
+**Kernel:** `IKernel::rib(shape, path, plane, thickness, side)`, on OCCT's
+`BRepFeat_MakeLinearForm`.
+
+**Naming:** faces it kept keep their names; the rib's two walls are
+`left:<curve>` and `right:<curve>` (left and right as you go along the line),
+and its top `top:<curve>`.
+
+## 5. Draft
+
+**What the student does:** a box for an ice tray's mold, all its side faces
+picked, and **Draft** at 3°: the sides slope in towards the top, so the tray
+lifts out.
+
+- **Faces:** the ones to tilt, picked in the viewer.
+- **Pull direction:** a face (its normal) or an edge; by default, straight up
+  from the neutral face.
+- **Neutral face:** the face the drafted faces tilt about, where they meet it;
+  by default the one most facing against the pull.
+- **Angle:** 0.5° to 45°, in degrees; 1° to 3° is usual.
+- **Extrude with a taper:** an Extrude gets a **taper** angle too, so a sloped
+  boss or pocket is one step. It's the same idea, and the one most students
+  will meet first.
+
+**Kernel:** `IKernel::draft(shape, faces, direction, neutralPlane, angle)`, on
+OCCT's `BRepOffsetAPI_DraftAngle`; Extrude's taper on `LocOpe_DPrism`, or as a
+loft between the sketch and its offset.
+
+**Naming:** a drafted face keeps its name; it's the same face, tilted.
+A tapered extrude names its faces as Extrude does.
+
+## 6. Thread
+
+**What the student does:** a bolt's shank is a cylinder 6 mm across; pick its
+side face, click **Thread**, choose **M6**: a real thread is cut into it. A
+nut's hole, picked the same way, gets the inside thread to match.
+
+- **Face:** a round face, outside (a shaft) or inside (a hole). Its size
+  should be the thread's: an M6 outside thread on a 6 mm shaft, an inside one
+  in a 5 mm (tap drill) hole. If it isn't, the step says which size it should
+  be.
+- **Size:** from the same screw table as [holes](../user-guide/holes.md) (M2 to
+  M8 now, more added), each with its coarse pitch; or **custom**: a diameter
+  and a pitch, for a jar's lid (say 2 to 4 mm).
+- **Length,** from the face's start (the full face by default), and **hand**
+  (right by default).
+- **Profile:** the ISO metric thread's 60° shape. A custom thread can be
+  **square** or **round** (rounded tops), which print better at big pitches.
+- **Fit:** the room left for printing, 0.2 mm by default, taken off an outside
+  thread and added to an inside one. Set it to 0 for a thread that's cut or
+  tapped rather than printed.
+- **Drawn the usual way:** on a drawing, a thread is shown as a thin line at
+  its minor diameter, not as a spiral, with a size added by itself:
+  `M6x1` (see [drawings' sizes](drawings.md#5-dimensions)).
+
+**Kernel:** a thread's groove (or ridge) is the profile swept along a helix
+(part 2), then cut from (or joined to) the body, with OCCT's Booleans. Threads
+are the hardest Booleans SketchBillet has made: long thin faces wound many
+times round. If a thread can't be made, it says so and leaves the body as it
+was, and the reference parts include the sizes most used (M3 to M8, and a jar's
+40 mm thread) so a failure shows up in the tests, not in a classroom.
+
+**Naming:** faces it kept keep their names; the thread's faces are
+`thread:<face>` (its flanks and crest), after the round face it's on.
+
+**Volume, worked out by hand:** a thread's ridge is its profile swept round
+the axis as it climbs: its volume is the profile's area times `2*pi*r` (r the
+profile's centroid's distance from the axis) times the turns, which the
+reference parts use.
+
+## 7. Guides
+
+- **The user's guide:** a page for each step (what it does, an example, tips),
+  with pictures rendered from real parts.
+- **CLI reference:** a section and a tested example in `commands.md` for each
+  new command.
+- **Reference parts:** a bent handle (sweep), a spring (helix), a square-to-round
+  vase (loft), a ribbed shelf bracket (rib), an ice-tray mold (draft), and an
+  M6 bolt and nut and a jar's lid (thread), each checked against volumes worked
+  out by hand, before and after a change.
+- **Tutorial 13: a vase.** A loft from a square to a circle, shelled, printed
+  without a top.
+- **Tutorial 14: a screw-top jar.** A jar with an outside thread on its neck, a
+  lid with the inside thread, printed and screwed together: this item's test,
+  done with a real printer.
+- **Corpus cases** for each new kernel operation.
+
+## Each step, everywhere
+
+Each new step gets the same things the steps before it have:
+
+- a command (`feature.add_sweep`, `feature.add_loft`, `feature.add_rib`,
+  `feature.add_draft`, `feature.add_thread`) with plain-word errors that say how
+  to fix the problem, and `feature.set_value` for its numbers;
+- saving and opening in the `.sb` file (an older SketchBillet says which step it
+  doesn't know, as it does for any new kind of step);
+- a toolbar button with an SVG icon, picking in the viewer, and its numbers in
+  Properties;
+- sizes added by themselves on drawings where its numbers say what they
+  measure (a sweep's path is its sketch's sizes; a draft's angle is an angle
+  size; a thread's `M6x1`), and overall sizes where they don't;
+- a property test (volumes, bounds, validity) and a corpus case;
+- the plugin API version, where the plugin API changes.
+
+## How it's built
+
+| Library | What changes |
+| --- | --- |
+| `sb_kernel` | `Path3` and `Helix` values; `sweep`, `loft`, `rib`, `draft` and a tapered `extrude` in `IKernel` |
+| `sb_kernel_occt` | Those on OCCT (`BRepOffsetAPI_MakePipeShell`, `BRepOffsetAPI_ThruSections`, `BRepFeat_MakeLinearForm`, `BRepOffsetAPI_DraftAngle`), catching `Standard_Failure` |
+| `sb_model` | Sweep, Loft, Rib, Draft and Thread steps; the thread table; naming for each; Extrude's taper |
+| `sb_io` | Saving and opening the new steps |
+| `sb.modeling` | Their buttons, picking and Properties |
+| `sb.drawings` | Threads drawn the usual way, and their sizes |
+
+Nothing outside `sb_kernel_occt` sees an OCCT type, as always.
+
+## Building it
+
+One part per pull request, in order. Parts 1 and 2 come first because the
+thread (part 6) is a sweep along a helix.
+
+1. Sweep along a sketch path or edges, with twist.
+2. Helix paths.
+3. Loft.
+4. Rib.
+5. Draft, and Extrude's taper.
+6. Thread, and threads on drawings.
+7. Guides, tutorials 13 and 14, and the reference parts (each part above
+   brings its own reference part and corpus case; this finishes the set).
+
+## Tested by
+
+- **Property tests** for each kernel operation: volumes worked out by hand (a
+  tube along a path, a frustum for a straight loft between two squares, a
+  tapered box, a triangular rib, a thread's ridge by its centroid), bounds, and
+  validity.
+- **Naming:** a fillet on a sweep's side, a loft's end, a rib's wall and a
+  thread's neighbor stays on the same edge when the sketch changes.
+- **The corpus,** a case per operation, and **reference parts** with a change
+  each.
+- **Failures:** a path that bends too tightly, sections that don't match, a rib
+  that misses, a draft too steep, a thread on a face that's the wrong size or
+  not round: each says what's wrong and how to fix it, and leaves the part as
+  it was.
+- **Printing,** by hand: Tutorial 14's jar and lid, and the M6 bolt and nut,
+  printed on a school printer with the default fit, screw together.
+
+## Choices
+
+- **One step per idea,** each with defaults that work, so a student meets one
+  new thing at a time.
+- **Threads are modeled, not just drawn,** because students print them; a
+  drawing still shows them the usual way.
+- **Room to fit is built into the thread step,** because a printed thread
+  without it doesn't screw on.
+
+## Not yet
+
+- Sweeps with guide curves, and lofts along a path or with guide rails.
+- Variable sections (a sweep whose profile changes along the path).
+- Surface sweeps and lofts (open shapes); see the basic surfaces question on
+  the roadmap, after the planned phases.
+- Cosmetic threads alone (drawn but not modeled), and inch threads (UNC/UNF),
+  pipe threads, and multi-start threads.
+- Draft analysis (coloring faces by their slope), and parting lines: Stage 5's
+  [mold tools](solidworks-scope.md).
+- Wrap and emboss (text on a curved face).
+
+## Questions for review
+
+1. **Helix:** an option of Sweep's path (one less step to learn), or a step of
+   its own, like a construction plane, that sweeps and threads both use?
+2. **Threads:** modeled by default (they print, but they're slow to build and
+   heavy to show), or drawn only by default, with a **Modeled** switch?
+3. **Fit:** is 0.2 mm the right default for a school printer, and should it be
+   a setting for the whole design rather than each thread?
+4. **Extrude's taper:** in this item, or does Draft alone cover it for now?
+5. **Tutorials:** is a vase and a screw-top jar the right pair, or would a
+   spring-loaded part or a bent handle teach sweep better?
