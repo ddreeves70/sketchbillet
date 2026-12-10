@@ -6,6 +6,8 @@ model, so it always matches: change the part and the drawing changes too. Print
 it, or export it as a PDF for your teacher or a DXF for another CAD program.
 
 A design's drawing sheets are saved inside its own `.sb` file, with the model.
+To learn by doing, [Tutorial 12](../tutorials/12-car-drawings.md) draws the toy
+car, its parts and a section, and prints them.
 
 ![A bracket's drawing sheet in the desktop app: the side column with the sheet's views and its title block, and the sheet with its front, top, right side and iso views](images/app-drawing.png)
 

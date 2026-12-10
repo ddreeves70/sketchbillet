@@ -452,3 +452,6 @@ wrote box-parts.3mf
 - A **revolute** joint is a hinge; **limits** say how far it turns.
 - The overlap check finds where parts would run into each other, which tells
   you where the limits go.
+
+**Next:** [Tutorial 12](12-car-drawings.md) makes the drawings someone needs
+to build the toy car from Tutorial 10.

@@ -470,3 +470,5 @@ body, two axles and four wheels. Open it in your slicer.
 
 **Next:** [Tutorial 11](11-hinged-box.md) makes a box with a lid on a hinge,
 starting from one part with several bodies.
+[Tutorial 12](12-car-drawings.md) makes this car's drawings, so keep your
+folder.

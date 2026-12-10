@@ -24,7 +24,7 @@ An "app" recipe takes a screenshot of the desktop app instead (pass --sketchbill
 
     {"out": "docs/user-guide/images/app-main.png",
      "commands": [...], "app": {"open": "o.sb", "select": ["Cup"], "settings": {"grid/style": "lines"},
-                                "trigger": ["sb.viewer.layout.fourpanes"], "flat": false},
+                                "trigger": ["sb.viewer.layout.fourpanes"], "tab": "Wheel", "flat": false},
      "crop": [x, y, width, height], "callouts": [{"at": [x, y], "n": 1}]}   both optional
 
 "open" can be a list of designs, each opened in its own tab; the last one shows.
@@ -41,7 +41,7 @@ A "sketch" recipe draws a sketch twice, side by side: as it was drawn (from the
      "sketch": {"file": "r.sb", "name": "Sketch1"}, "size": "720x300"}
 
 "trigger" clicks menu items and buttons by object name before the picture is
-taken. "edges": "Extrude1:9,12" then picks edges of a body, numbered as
+taken. "tab": "Wheel" then picks a tab by its name, like a drawing sheet's. "edges": "Extrude1:9,12" then picks edges of a body, numbered as
 `sketchbillet_cli open --edges` lists them ("faces": "Extrude1:6", a face). The 3D viewer needs OpenGL: on
 Linux the app runs on a virtual screen (xvfb-run, with Mesa's software OpenGL); elsewhere it opens on your screen for a
 moment. "flat": true takes the picture without 3D graphics, as the viewer looks
@@ -249,6 +249,8 @@ def main():
                     argv += ["--select", ",".join(app["select"])]
                 if "trigger" in app:
                     argv += ["--trigger", ",".join(app["trigger"])]
+                if "tab" in app:
+                    argv += ["--tab", app["tab"]]
                 if "edges" in app:
                     argv += ["--edges", app["edges"]]
                 if "faces" in app:

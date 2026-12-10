@@ -15,7 +15,10 @@ Run by ctest as docs.guides. It:
    FetchContent download in the CMake files.
 
 Examples run in a fresh folder per page, so a page's examples can build on each
-other (a tutorial saves a file, the next step opens it). Paths in commands that
+other (a tutorial saves a file, the next step opens it). A page that goes on in
+another page's folder (a tutorial that starts where an earlier one ended) says
+so with <!-- cli-after: other-page.md -->: that page's examples run first, in
+the same folder, without checking what they print. Paths in commands that
 start with build/dev/ are mapped to the real build folder, and paths starting
 with tests/ or docs/ to the repo.
 
@@ -37,6 +40,7 @@ import tempfile
 from pathlib import Path
 
 GUIDES = ["docs/cli", "docs/tutorials", "docs/user-guide", "docs/plugin-guide"]
+AFTER = re.compile(r"<!--\s*cli-after:\s*(\S+)\s*-->")
 EXAMPLE = re.compile(r"<!--\s*cli-example(?:\s+exit=(\d+))?\s*-->\s*\n\s*```console\n(.*?)```", re.S)
 LINK = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)\)")
 
@@ -100,6 +104,20 @@ def run_examples(page, args):
     replacements = []  # (start, end, new text) for --update
     with tempfile.TemporaryDirectory(prefix="sb_docs_") as tmp:
         workdir = Path(tmp).resolve()
+        # The earlier pages this one goes on from, oldest first: their commands, unchecked.
+        chain, at = [], page
+        while (after := AFTER.search(at.read_text(encoding="utf-8"))):
+            at = (at.parent / after.group(1)).resolve()
+            if not at.is_file() or at in chain:
+                fail(f"{page}", f"cli-after names a page that isn't there: {after.group(1)}")
+                break
+            chain.insert(0, at)
+        for earlier in chain:
+            for m in EXAMPLE.finditer(earlier.read_text(encoding="utf-8")):
+                for line in m.group(2).split("\n"):
+                    if line.startswith("$ sketchbillet_cli "):
+                        argv = [args.sketchbillet_cli] + [map_arg(a, args) for a in shlex.split(line[2:])[1:]]
+                        subprocess.run(argv, cwd=workdir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for m in EXAMPLE.finditer(text):
             want_exit = int(m.group(1) or 0)
             line_no = text[: m.start()].count("\n") + 1
