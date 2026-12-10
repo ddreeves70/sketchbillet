@@ -44,6 +44,7 @@
 #include "sb/model/Mirror.h"
 #include "sb/model/Pattern.h"
 #include "sb/model/Shell.h"
+#include "sb/model/Sweep.h"
 #include "sb/plugin/Events.h"
 #include "sb/ui/FormulaBox.h"
 #include "sb/ui/UiRegistry.h"
@@ -1136,6 +1137,7 @@ private:
             }
             case model::FeatureType::Extrude:  // see addExtrude()
             case model::FeatureType::Revolve:  // see addRevolve()
+            case model::FeatureType::Sweep:    // see addSweep()
             case model::FeatureType::Hole:     // see addHole()
             case model::FeatureType::Pattern:  // see addPattern()
             case model::FeatureType::Mirror:   // see addMirror()
@@ -1322,6 +1324,7 @@ private:
         }
         if (f.type() == model::FeatureType::Extrude) addExtrude(form);
         if (f.type() == model::FeatureType::Revolve) addRevolve(form);
+        if (f.type() == model::FeatureType::Sweep) addSweep(form);
         if (f.type() == model::FeatureType::Hole) addHole(form, static_cast<const model::HoleFeature&>(f));
         if (f.type() == model::FeatureType::Pattern) addPattern(form);
         if (f.type() == model::FeatureType::Mirror) addMirror(form);
@@ -1345,6 +1348,21 @@ private:
                                         tr("Flipped (the other way)"), tr("Both sides (half each way)")},
                                        tr("Which way the shape goes from its sketch."));
         addOperation<model::ExtrudeFeature>(form, tr("(a pocket, a hole)"));
+    }
+
+    void addSweep(QFormLayout* form) {
+        addSketchName<model::SweepFeature>(form);
+        // The path's sketch.
+        auto* path = new QLabel(form_);
+        path->setObjectName(QStringLiteral("path"));
+        path->setToolTip(tr("The sketch whose lines, arcs and splines the shape follows."));
+        form->addRow(tr("Path"), path);
+        updaters_.push_back([this, path](const model::Feature& g) {
+            const auto* d = design();
+            const auto* s = d ? d->find(static_cast<const model::SweepFeature&>(g).path()) : nullptr;
+            path->setText(s ? QString::fromStdString(s->name()) : tr("(missing)"));
+        });
+        addOperation<model::SweepFeature>(form, tr("(a groove)"));
     }
 
     void addRevolve(QFormLayout* form) {

@@ -214,6 +214,18 @@ Outcome build(IKernel& k, const json& c, const std::filesystem::path& dir) {
             r = k.revolve(shapes.at(step.at("face").get<std::string>()),
                           vec3(step.value("about", json::array({0, 0, 0}))), vec3(step.at("axis")),
                           step.value("angle", 360.0) * std::numbers::pi / 180.0);  // degrees in the file
+        } else if (op == "sweep") {
+            // A face carried along a path: pieces like a face's outline (in "path"),
+            // in a plane (default the ground), open unless "closed" is true.
+            kernel::SweepPath path;
+            if (step.contains("plane")) {
+                const auto& pl = step.at("plane");
+                path.plane = {vec3(pl.value("origin", json::array({0, 0, 0}))), vec3(pl.at("x")),
+                              vec3(pl.at("y"))};
+            }
+            path.pieces = loop2(step.at("path"));
+            path.closed = step.value("closed", false);
+            r = k.sweep(shapes.at(step.at("face").get<std::string>()), path);
         } else if (op == "fillet" || op == "chamfer") {
             // Edges by where their middles are (not by number, which a kernel
             // version may change): each must be within 1e-6 mm of exactly one edge.

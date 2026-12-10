@@ -487,6 +487,111 @@ TEST_CASE("weights pull a spline edge; splines that can't be made say why",
     CHECK(k->makeFace({mixed, {}}, kGround).issues.at(0).message.find("on its own") != std::string::npos);
 }
 
+// --- Sweep --------------------------------------------------------------------------
+
+namespace {
+
+// Standing up, facing the front: plane x is x, plane y is z.
+const Plane kFront{{0, 0, 0}, {1, 0, 0}, {0, 0, 1}};
+
+// Up 20 mm from the origin, a quarter turn of radius 10 over to the right, then
+// 15 mm along x: 20 + 5 pi + 15 mm long.
+SweepPath bentPath() {
+    return {kFront,
+            {Edge2{Line2{{0, 0}, {0, 20}}}, Edge2{Arc2{{10, 20}, 10, kPi / 2, kPi}, true},
+             Edge2{Line2{{10, 30}, {25, 30}}}},
+            false};
+}
+
+}  // namespace
+
+TEST_CASE("a circle swept along a bent path makes a bent rod", "[kernel][occt][sweep]") {
+    auto k = sb::kernel::makeOcctKernel();
+    const auto disc = k->makeFace({Loop2{Edge2{Circle2{{0, 0}, 2}}}, {}}, kGround);
+    REQUIRE(disc.ok());
+    const auto rod = k->sweep(disc.shape, bentPath());
+    REQUIRE(rod.ok());
+    CHECK(k->validate(rod.shape).empty());
+    // Its volume is the circle's area times the path's length (Pappus: the radius
+    // is less than the arc's).
+    CHECK(k->massProps(rod.shape).volume == Approx(kPi * 4 * (20 + 5 * kPi + 15)).epsilon(1e-6));
+    // It ends at x = 25, around z = 30.
+    const auto b = k->bounds(rod.shape);
+    CHECK(b.max.x == Approx(25).margin(1e-6));
+    CHECK(b.max.z == Approx(32).margin(1e-6));
+    CHECK(b.min.z == Approx(0).margin(1e-6));
+    // A side for each piece of the path, from the circle, and the two ends.
+    REQUIRE(rod.history.faces.size() == k->elements(rod.shape).faces.size());
+    std::set<int> pieces;
+    int starts = 0, ends = 0;
+    for (const auto& from : rod.history.faces) {
+        REQUIRE_FALSE(from.empty());
+        if (from[0].kind == OriginKind::Start) {
+            ++starts;
+        } else if (from[0].kind == OriginKind::End) {
+            ++ends;
+        } else {
+            REQUIRE(from.size() == 2);
+            CHECK(from[0].kind == OriginKind::Edge);
+            CHECK(from[0].index == 0);  // the circle
+            CHECK(from[1].kind == OriginKind::Path);
+            CHECK(from[1].input == 1);
+            pieces.insert(from[1].index);
+        }
+    }
+    CHECK(pieces == std::set<int>{0, 1, 2});
+    CHECK(starts == 1);
+    CHECK(ends == 1);
+}
+
+TEST_CASE("a square with a hole swept round a circle makes a ring with no ends", "[kernel][occt][sweep]") {
+    auto k = sb::kernel::makeOcctKernel();
+    // A 4 mm square with a 2 mm square hole, on the front plane, 20 mm from the z axis;
+    // swept round a circle of radius 20 on the ground.
+    const Loop2 hole{Edge2{Line2{{19, -1}, {19, 1}}}, Edge2{Line2{{19, 1}, {21, 1}}},
+                     Edge2{Line2{{21, 1}, {21, -1}}}, Edge2{Line2{{21, -1}, {19, -1}}}};
+    const auto face = k->makeFace({rectangle(18, -2, 4, 4), {hole}}, kFront);
+    REQUIRE(face.ok());
+    const auto ring = k->sweep(face.shape, {kGround, {Edge2{Circle2{{0, 0}, 20}}}, true});
+    REQUIRE(ring.ok());
+    CHECK(k->validate(ring.shape).empty());
+    CHECK(k->massProps(ring.shape).volume == Approx((16 - 4) * 2 * kPi * 20).epsilon(1e-6));
+    for (const auto& from : ring.history.faces) {
+        REQUIRE(from.size() == 2);
+        CHECK(from[1].kind == OriginKind::Path);
+    }
+    CHECK(ring.history.faces.size() == 8);  // 4 outside, 4 inside
+}
+
+TEST_CASE("sweeps that can't be made say why", "[kernel][occt][sweep]") {
+    auto k = sb::kernel::makeOcctKernel();
+    const auto disc = k->makeFace({Loop2{Edge2{Circle2{{0, 0}, 2}}}, {}}, kGround);
+    // A path that starts away from the shape's plane.
+    auto above = bentPath();
+    above.plane.origin = {0, 0, 5};
+    CHECK(k->sweep(disc.shape, above).issues.at(0).code == "kernel.sweep.start");
+    // One that runs along the shape's flat side.
+    const SweepPath flat{kGround, {Edge2{Line2{{0, 0}, {20, 0}}}}, false};
+    CHECK(k->sweep(disc.shape, flat).issues.at(0).code == "kernel.sweep.along");
+    // One with a gap.
+    const SweepPath gap{kFront, {Edge2{Line2{{0, 0}, {0, 10}}}, Edge2{Line2{{0, 12}, {0, 20}}}}, false};
+    const auto apart = k->sweep(disc.shape, gap);
+    REQUIRE_FALSE(apart.ok());
+    CHECK(apart.issues.at(0).code == "kernel.sweep.path");
+    CHECK(apart.issues.at(0).message.find("Join their ends") != std::string::npos);
+    // No path, and not a face.
+    CHECK(k->sweep(disc.shape, SweepPath{}).issues.at(0).code == "kernel.sweep.path");
+    CHECK(k->sweep(k->makeBox({0, 0, 0}, 1, 1, 1).shape, bentPath()).issues.at(0).code ==
+          "kernel.sweep.input");
+    // A bend tighter than the shape is wide folds over itself.
+    const auto wide = k->makeFace({rectangle(-8, -8, 16, 16), {}}, kGround);
+    const SweepPath tight{kFront,
+                          {Edge2{Line2{{0, 0}, {0, 10}}}, Edge2{Arc2{{2, 10}, 2, kPi / 2, kPi}, true},
+                           Edge2{Line2{{2, 12}, {20, 12}}}},
+                          false};
+    CHECK(k->sweep(wide.shape, tight).issues.at(0).code == "kernel.sweep.folds");
+}
+
 // --- Revolve ------------------------------------------------------------------------
 
 TEST_CASE("a rectangle beside an axis turns into a tube, or part of one", "[kernel][occt][revolve]") {

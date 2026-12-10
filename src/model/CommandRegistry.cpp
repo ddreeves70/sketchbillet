@@ -21,6 +21,7 @@
 #include "sb/model/Mirror.h"
 #include "sb/model/Pattern.h"
 #include "sb/model/Shell.h"
+#include "sb/model/Sweep.h"
 
 namespace sb::model {
 
@@ -690,6 +691,64 @@ CommandRegistry makeBuiltin() {
             step->setSide(side == "flip"   ? ExtrudeSide::Flip
                           : side == "both" ? ExtrudeSide::Both
                                            : ExtrudeSide::One);
+            step->setOperation(operation, body);
+            return std::make_unique<AddFeatureCommand>(std::move(step));
+        });
+
+    r.add(
+        {"feature.add_sweep",
+         "Sweep",
+         "Carries every closed shape of one sketch along a path drawn in another, making a solid like a bent "
+         "rod, a handle or a ring. The path is the other sketch's lines, arcs and splines joined end to end; "
+         "it starts on the shapes' sketch plane, usually at the shapes, and leaves it. The solid can be a "
+         "new body, "
+         "or join "
+         "onto a body, or be cut out of one (a groove).",
+         {{"sketch", ArgType::FeatureRef, "The sketch of the shape to sweep, like Sketch1.", true, {}},
+          {"path", ArgType::FeatureRef, "The sketch of the path, like Sketch2.", true, {}},
+          {"operation",
+           ArgType::Choice,
+           "new (a body of its own), join (added to a body) or cut (taken out of a body). Default join for a "
+           "shape sketched on a face of a body, otherwise new.",
+           false,
+           {"new", "join", "cut"}},
+          {"body",
+           ArgType::FeatureRef,
+           "For join or cut: the body, like Box1. Default the body the shape's sketch is on.",
+           false,
+           {}},
+          {"name", ArgType::Text, "Step name. Default Sweep1, Sweep2, ...", false, {}}}},
+        [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
+            auto problem = [](std::string code, std::string message) {
+                return std::make_unique<ProblemCommand>(
+                    Diagnostic{std::move(code), Severity::Error, std::move(message), {}});
+            };
+            const auto* sketch = dynamic_cast<const SketchFeature*>(doc.find(argFeature(a, "sketch")));
+            const auto* path = dynamic_cast<const SketchFeature*>(doc.find(argFeature(a, "path")));
+            if (!sketch)
+                return problem("sweep.sketch", "Sweep needs the shape's sketch, like sketch=Sketch1.");
+            if (!path) return problem("sweep.path", "Sweep needs the path's sketch, like path=Sketch2.");
+            if (path->id() == sketch->id()) {
+                return problem(
+                    "sweep.path",
+                    "Sweep needs two sketches: one with the shape, and one with the path, on another "
+                    "plane. Draw the path in a sketch of its own.");
+            }
+            const bool onFace = sketch->face().has_value();
+            const std::string op = argText(a, "operation", onFace ? "join" : "new");
+            const auto operation = op == "join"  ? ExtrudeOp::Join
+                                   : op == "cut" ? ExtrudeOp::Cut
+                                                 : ExtrudeOp::NewBody;
+            FeatureId body = argFeature(a, "body");
+            if (body.isNil() && onFace) body = doc.latestBody(sketch->face()->body);  // the body as it is now
+            if (body.isNil() && operation != ExtrudeOp::NewBody) {
+                return problem("sweep.no_body",
+                               std::string("To ") + (operation == ExtrudeOp::Join ? "join" : "cut") +
+                                   ", say which body with body=, like body=Box1, or draw the shape on a face "
+                                   "of the body.");
+            }
+            auto step = std::make_unique<SweepFeature>(argText(a, "name", doc.uniqueName("Sweep")),
+                                                       sketch->id(), path->id());
             step->setOperation(operation, body);
             return std::make_unique<AddFeatureCommand>(std::move(step));
         });

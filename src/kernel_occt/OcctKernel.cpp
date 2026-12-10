@@ -6,6 +6,7 @@
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepAlgoAPI_Check.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
@@ -25,6 +26,7 @@
 #include <BRepGProp_Face.hxx>
 #include <BRepLib.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
+#include <BRepOffsetAPI_MakePipe.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
@@ -35,6 +37,7 @@
 #include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
 #include <Geom2d_Curve.hxx>
+#include <GeomFill_Trihedron.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_Plane.hxx>
@@ -48,6 +51,7 @@
 #include <STEPCAFControl_Writer.hxx>
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
+#include <ShapeBuild_ReShape.hxx>
 #include <ShapeFix_Shape.hxx>
 #include <ShapeFix_Solid.hxx>
 #include <ShapeUpgrade_UnifySameDomain.hxx>
@@ -185,8 +189,9 @@ public:
 
     // The wire, or why it can't be made (a plain sentence).
     // Each edge made is added to `made`, in the loop's order (one per Edge2).
-    std::optional<TopoDS_Wire> make(const Loop2& loop, std::string& why,
-                                    std::vector<TopoDS_Edge>& made) const {
+    // An open one (a sweep's path) doesn't join its last edge back to its first.
+    std::optional<TopoDS_Wire> make(const Loop2& loop, std::string& why, std::vector<TopoDS_Edge>& made,
+                                    bool closed = true) const {
         if (loop.empty()) {
             why = "An outline has no lines, arcs or circles in it.";
             return std::nullopt;
@@ -221,23 +226,29 @@ public:
             from[i] = ends->first;
             to[i] = ends->second;
         }
-        std::vector<TopoDS_Vertex> joints(n);  // joints[i]: where edge i starts (and edge i-1 ends)
+        // joints[i]: where edge i starts (and edge i-1 ends); an open wire has one more, its end.
+        std::vector<TopoDS_Vertex> joints(closed ? n : n + 1);
         for (std::size_t i = 0; i < n; ++i) {
+            if (!closed && i == 0) {
+                joints[0] = BRepBuilderAPI_MakeVertex(from[0]).Vertex();
+                continue;
+            }
             const gp_Pnt& a = to[(i + n - 1) % n];
             const gp_Pnt& b = from[i];
             const double gap = a.Distance(b);
             if (gap > kJoin) {
-                why = "The outline isn't closed: two of its pieces end " + std::to_string(gap) +
-                      " mm apart. Join their ends in the sketch.";
+                why = std::string(closed ? "The outline isn't closed: two" : "Two") + " of its pieces end " +
+                      std::to_string(gap) + " mm apart. Join their ends in the sketch.";
                 return std::nullopt;
             }
             joints[i] = BRepBuilderAPI_MakeVertex(gp_Pnt((a.XYZ() + b.XYZ()) / 2)).Vertex();
             if (gap > Precision::Confusion()) BRep_Builder().UpdateVertex(joints[i], gap);
         }
+        if (!closed) joints[n] = BRepBuilderAPI_MakeVertex(to[n - 1]).Vertex();
         BRepBuilderAPI_MakeWire wire;
         for (std::size_t i = 0; i < n; ++i) {
             const TopoDS_Vertex& v0 = joints[i];
-            const TopoDS_Vertex& v1 = joints[(i + 1) % n];
+            const TopoDS_Vertex& v1 = joints[closed ? (i + 1) % n : i + 1];
             const Edge2& e = loop[i];
             // The edge is made the way its curve goes, then flipped if the loop runs backwards.
             const TopoDS_Vertex& first = e.reversed ? v1 : v0;
@@ -278,7 +289,7 @@ public:
             }
             made.push_back(wire.Edge());  // as the wire keeps it
         }
-        if (!wire.Wire().Closed()) {
+        if (closed && !wire.Wire().Closed()) {
             why = "The outline isn't closed.";
             return std::nullopt;
         }
@@ -928,6 +939,117 @@ public:
             return out;
         } catch (const Standard_Failure& e) {
             return failed("kernel.revolve.failed", "The shape couldn't be turned into a solid.", describe(e));
+        }
+    }
+
+    OpResult sweep(const ShapeHandle& face, const SweepPath& path) override {
+        const TopoDS_Shape* s = unwrap(face);
+        if (!s || s->ShapeType() != TopAbs_FACE)
+            return failed("kernel.sweep.input", "Sweep needs a flat face.");
+        if (path.pieces.empty()) {
+            return failed(
+                "kernel.sweep.path",
+                "Sweep needs a path: lines, arcs or splines joined end to end. Draw one in a sketch.");
+        }
+        const Vec3& x = path.plane.xAxis;
+        const Vec3& y = path.plane.yAxis;
+        const double lx = std::sqrt(x.x * x.x + x.y * x.y + x.z * x.z);
+        const double ly = std::sqrt(y.x * y.x + y.y * y.y + y.z * y.z);
+        if (lx < 1e-9 || ly < 1e-9 || std::abs(x.x * y.x + x.y * y.y + x.z * y.z) > 1e-9 * lx * ly) {
+            return failed(
+                "kernel.sweep.path",
+                "A path's plane's x and y directions must be square to each other and not 0, 0, 0.");
+        }
+        try {
+            const TopoDS_Face f = TopoDS::Face(*s);
+            Handle(Geom_Plane) plane = Handle(Geom_Plane)::DownCast(BRep_Tool::Surface(f));
+            if (plane.IsNull()) return failed("kernel.sweep.input", "Sweep needs a flat face.");
+            const gp_Pln pln = plane->Pln();
+
+            // The path, as a wire: one edge per piece, in order.
+            const gp_Dir dx(x.x, x.y, x.z), dy(y.x, y.y, y.z);
+            const gp_Ax3 axes(gp_Pnt(path.plane.origin.x, path.plane.origin.y, path.plane.origin.z),
+                              dx.Crossed(dy), dx);
+            std::string why;
+            std::vector<TopoDS_Edge> made;
+            const auto spine = WireMaker(path.plane, axes).make(path.pieces, why, made, path.closed);
+            if (!spine) return failed("kernel.sweep.path", why + " (the path)");
+
+            // It must start where the face is, and leave it, not run along it.
+            const TopoDS_Edge& first = made.front();
+            BRepAdaptor_Curve c(first);
+            const bool back = first.Orientation() == TopAbs_REVERSED;
+            gp_Pnt start;
+            gp_Vec along;
+            c.D1(back ? c.LastParameter() : c.FirstParameter(), start, along);
+            if (back) along.Reverse();
+            if (pln.Distance(start) > 1e-6) {
+                return failed(
+                    "kernel.sweep.start",
+                    "The path must start on the shape's sketch plane. Move the path's end onto that "
+                    "plane, or sketch the shape where the path starts.");
+            }
+            if (along.Magnitude() < 1e-12 ||
+                std::abs(along.Normalized().Dot(gp_Vec(pln.Axis().Direction()))) < 1e-6) {
+                return failed("kernel.sweep.along",
+                              "The path starts along the shape's flat side, so sweeping it makes no solid. "
+                              "Start the path straight out of the shape's sketch plane.");
+            }
+
+            BRepOffsetAPI_MakePipe mk(*spine, f, GeomFill_IsCorrectedFrenet, Standard_False);
+            mk.Build();
+            const auto folds = [] {
+                return failed("kernel.sweep.folds",
+                              "The path bends too tightly for this shape, so the solid would fold over "
+                              "itself. Make the path's arcs bigger, or the shape smaller.");
+            };
+            if (!mk.IsDone() || mk.Shape().IsNull()) return folds();
+            TopoDS_Shape made3d = mk.Shape();
+            // A closed path leaves the seam where it meets itself untidy: mended, with
+            // each face followed through the mending. A real fold (the shape crossing
+            // itself) stays one after mending, and is found by checking for that.
+            Handle(ShapeBuild_ReShape) mended;
+            if (!BRepCheck_Analyzer(made3d).IsValid()) {
+                ShapeFix_Shape fix(made3d);
+                fix.Perform();
+                mended = fix.Context();
+                made3d = fix.Shape();
+            }
+            if (!BRepCheck_Analyzer(made3d).IsValid() || !(volumeOf(made3d) > 1e-9) ||
+                !BRepAlgoAPI_Check(made3d, Standard_True, Standard_True).IsValid())
+                return folds();
+            const auto now = [&](const TopoDS_Shape& piece) { return mended ? mended->Apply(piece) : piece; };
+
+            OpResult out{wrap(made3d), {}, {}};
+            const Maps result(made3d);
+            const Maps in(f);
+            out.history.faces.resize(static_cast<std::size_t>(result.faces.Extent()));
+            // Each side: the face's edge it was swept from, and the path piece it runs along.
+            for (std::size_t k = 0; k < made.size(); ++k) {
+                for (int i = 1; i <= in.edges.Extent(); ++i) {
+                    const TopoDS_Shape side = now(mk.Generated(made[k], in.edges(i)));
+                    if (side.IsNull() || side.ShapeType() != TopAbs_FACE) continue;
+                    const int at = result.faces.FindIndex(side);
+                    if (at > 0) {
+                        out.history.faces[static_cast<std::size_t>(at - 1)] = {
+                            {0, OriginKind::Edge, i - 1}, {1, OriginKind::Path, static_cast<int>(k)}};
+                    }
+                }
+            }
+            if (!path.closed) {
+                for (const auto& [end, kind] : {std::pair{mk.FirstShape(), OriginKind::Start},
+                                                std::pair{mk.LastShape(), OriginKind::End}}) {
+                    if (end.IsNull()) continue;
+                    // The ends are faces, or a shell or wire holding one.
+                    for (TopExp_Explorer ex(now(end), TopAbs_FACE); ex.More(); ex.Next()) {
+                        const int at = result.faces.FindIndex(ex.Current());
+                        if (at > 0) out.history.faces[static_cast<std::size_t>(at - 1)] = {{0, kind, -1}};
+                    }
+                }
+            }
+            return out;
+        } catch (const Standard_Failure& e) {
+            return failed("kernel.sweep.failed", "The shape couldn't be swept along the path.", describe(e));
         }
     }
 

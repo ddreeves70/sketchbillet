@@ -114,6 +114,13 @@ public:
         if (angle <= 0) return fail();
         return make(volumeOf(face) * angle);
     }
+    // A sweep's volume is the face's area times the number of path pieces: enough to
+    // tell its steps apart in these tests.
+    kernel::OpResult sweep(const kernel::ShapeHandle& face, const kernel::SweepPath& path) override {
+        ++calls;
+        if (path.pieces.empty()) return fail();
+        return make(volumeOf(face) * static_cast<double>(path.pieces.size()));
+    }
     kernel::OpResult mirror(const kernel::ShapeHandle& shape, const kernel::Point3&,
                             const kernel::Vec3& n) override {
         ++calls;

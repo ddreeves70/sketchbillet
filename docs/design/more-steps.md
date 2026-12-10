@@ -2,8 +2,9 @@
 
 > **Draft, for review.** Phase 4's last item (see the [roadmap](roadmap.md)),
 > after [Assemblies](assemblies.md) and [Drawings](drawings.md): "More features:
-> sweep, loft, draft, rib, thread." Nothing here is built yet. Five
-> [questions](#questions-for-review) need answers before part 1 starts. Changes
+> sweep, loft, draft, rib, thread." Part 1 is built (see
+> [Building it](#building-it)). The five questions were settled on Dec 10,
+> 2026, when this plan was merged as drafted (see [Choices](#choices)). Changes
 > to `sb_model`, `sb_kernel`, naming and the file format need a line-by-line
 > human review, as always.
 
@@ -22,7 +23,7 @@ This page plans five new kinds of step for them, in the order they get built:
 
 | Part | What the student gets | Status |
 | --- | --- | --- |
-| 1. Sweep | A sketch's shape swept along a path: a sketch's lines and arcs, or a body's edges | Planned |
+| 1. Sweep | A sketch's shape swept along a path: a sketch's lines, arcs and splines | Done |
 | 2. Helix | A sweep along a coil: springs, spirals, and what threads are made of | Planned |
 | 3. Loft | A solid that blends from one sketch's shape to the next, through two or more | Planned |
 | 4. Rib | A thin wall from a sketch line, grown until it meets the body | Planned |
@@ -59,23 +60,36 @@ These words mean one thing each, in the app, the guides and the code:
 path on another plane (an L of a line and an arc), and click **Sweep**: the
 circle is carried along the L, turning with it, into a bent rod.
 
-- **Profile:** a sketch's closed shapes, like Extrude. Its plane should cross
-  the path's start; if it doesn't, the sweep says so and how to fix it.
+- **Profile:** a sketch's closed shapes, like Extrude. The path must start on
+  their sketch's plane (usually at the shapes; beside them, they follow the
+  path's shape from where they are); if it doesn't, the sweep says so and how
+  to fix it.
 - **Path:** a sketch's lines, arcs and splines joined end to end (open, or
-  closed for a ring), or a chain of a body's edges, picked in the viewer.
+  closed for a ring; one circle is a ring too), found by `sketch::findPath()`,
+  which says plainly why pieces don't make one path (a branch, a gap, a piece
+  left over). It can be drawn from either end: if it starts away from the
+  shapes, the sweep tries it the other way round.
 - **Turning with the path:** the profile keeps its angle to the path as it
   bends (OCCT's corrected Frenet frame), which is what a student expects of a
-  bent pipe. A **twist** (degrees from start to end) can turn it too.
+  bent pipe.
+- **Picking in the app:** the shape's sketch, then Ctrl-click the path's (the
+  feature tree keeps the order rows are picked in).
 - **Join, cut or new body,** like Extrude: a swept groove is a cut.
 - **What can go wrong:** a path that bends tighter than the profile is wide
   folds the solid over itself. The kernel's validity check finds it, and the
   message says: "The path bends too tightly for this shape: make its arcs
   bigger than X mm, or the shape smaller."
 
-**Kernel:** `IKernel::sweep(face, path, options)`, on OCCT's
-`BRepOffsetAPI_MakePipeShell`. A path crosses the boundary as a new value type,
-`Path3`: 3D lines, arcs and B-splines, end to end (made from a sketch's chain
-and its plane, or from a body's edges).
+**Kernel:** `IKernel::sweep(face, path)`, on OCCT's `BRepOffsetAPI_MakePipe`,
+which sweeps a whole face (holes and all) and gives each side face from a
+(path edge, profile edge) pair. A path crosses the boundary as a new value
+type, `SweepPath`: 2D pieces (the same `Edge2`s a face's outline uses) in a
+plane, open or closed. A closed path leaves an untidy seam where it meets
+itself, which OCCT's checker rejects: it's mended (`ShapeFix_Shape`, with each
+face followed through the mending), and real folds are found by
+`BRepAlgoAPI_Check`'s self-crossing check, which the mending doesn't hide.
+Each side face's history has two origins: the profile's `Edge`, and a new
+`OriginKind::Path`.
 
 **Naming:** each side face is `side:<curve>:<path>`, after the profile curve
 it's swept from and the path curve it runs along; the ends are `start:<curve>`
@@ -262,7 +276,10 @@ Nothing outside `sb_kernel_occt` sees an OCCT type, as always.
 One part per pull request, in order. Parts 1 and 2 come first because the
 thread (part 6) is a sweep along a helix.
 
-1. Sweep along a sketch path or edges, with twist.
+1. Sweep along a sketch path (done, Dec 10, 2026): `feature.add_sweep`, the
+   **Sweep** button, `sketch::findPath()`, the drawer pull reference part and
+   the `sweep-bent-rod` corpus case. Paths of a body's edges, and twist, are in
+   [Not yet](#not-yet).
 2. Helix paths.
 3. Loft.
 4. Rib.
@@ -290,6 +307,18 @@ thread (part 6) is a sweep along a helix.
 
 ## Choices
 
+Settled on Dec 10, 2026, when this plan was merged as drafted (the five
+questions it asked):
+
+- **The helix is an option of Sweep's path,** not a step of its own: one less
+  thing to learn.
+- **Threads are modeled by default.**
+- **Fit is 0.2 mm by default,** set on each thread.
+- **Extrude gets a taper** in part 5, beside Draft.
+- **The tutorials are a vase (loft) and a screw-top jar (thread).**
+
+And from the start:
+
 - **One step per idea,** each with defaults that work, so a student meets one
   new thing at a time.
 - **Threads are modeled, not just drawn,** because students print them; a
@@ -299,6 +328,9 @@ thread (part 6) is a sweep along a helix.
 
 ## Not yet
 
+- Sweeps along a chain of a body's edges, and a **twist** along the path (OCCT's
+  plain pipe has none; it needs `BRepOffsetAPI_MakePipeShell` with a law),
+  planned for part 1 and left for later.
 - Sweeps with guide curves, and lofts along a path or with guide rails.
 - Variable sections (a sweep whose profile changes along the path).
 - Surface sweeps and lofts (open shapes); see the basic surfaces question on
@@ -308,15 +340,3 @@ thread (part 6) is a sweep along a helix.
 - Draft analysis (coloring faces by their slope), and parting lines: Stage 5's
   [mold tools](solidworks-scope.md).
 - Wrap and emboss (text on a curved face).
-
-## Questions for review
-
-1. **Helix:** an option of Sweep's path (one less step to learn), or a step of
-   its own, like a construction plane, that sweeps and threads both use?
-2. **Threads:** modeled by default (they print, but they're slow to build and
-   heavy to show), or drawn only by default, with a **Modeled** switch?
-3. **Fit:** is 0.2 mm the right default for a school printer, and should it be
-   a setting for the whole design rather than each thread?
-4. **Extrude's taper:** in this item, or does Draft alone cover it for now?
-5. **Tutorials:** is a vase and a screw-top jar the right pair, or would a
-   spring-loaded part or a bent handle teach sweep better?

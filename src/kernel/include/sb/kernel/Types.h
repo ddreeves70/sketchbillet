@@ -98,6 +98,15 @@ struct Profile2 {
     std::vector<Loop2> holes{};  ///< Loops cut out of it.
 };
 
+/// What a sweep follows: lines, arcs and splines in a plane, joined end to end
+/// (each starting where the one before ends), open or closed; or one circle or
+/// closed spline, a closed path on its own.
+struct SweepPath {
+    Plane plane{};                ///< The plane the pieces are drawn in.
+    std::vector<Edge2> pieces{};  ///< In order along the path, each the way the path goes along it.
+    bool closed = false;          ///< True if the path ends where it starts, making a ring.
+};
+
 /// An axis-aligned bounding box, in millimeters.
 struct Box3 {
     Point3 min;  ///< Corner with the smallest x, y and z.
@@ -247,6 +256,9 @@ enum class OriginKind {
     Start,   ///< An extrude's or revolve's face where it starts (the face it swept).
     End,     ///< An extrude's or revolve's face where it ends.
     Inside,  ///< A shell's inside wall: the inside of Face index of the input.
+    Path,    ///< A piece of a sweep's path: index is its number in SweepPath::pieces. A sweep's side
+             ///< face has two origins: the face's Edge it was swept from, and the Path piece it runs
+             ///< along.
 };
 
 /// One place a piece of a result came from.

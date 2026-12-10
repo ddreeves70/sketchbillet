@@ -1,0 +1,42 @@
+{
+  "title": "Drawer pull",
+  "group": "Knobs",
+  "order": 6,
+  "about": "A handle for a drawer: a rod 8 mm thick, bent into a U with rounded corners, 80 mm between its feet and 46 mm tall. A circle is swept along the U, drawn on a standing plane.",
+  "uses": [
+    "sketch",
+    "dimensions",
+    "lines and arcs joined into a path",
+    "sweep"
+  ],
+  "picture_alt": "A U-shaped drawer pull: a round rod bent up, across and down, with rounded corners",
+  "numbers": {
+    "r": 4,
+    "h": 30,
+    "R": 12,
+    "w": 80
+  },
+  "steps": [
+    "feature.add_sketch plane=xy name=Round",
+    "sketch.add_circle sketch=Round center=0,0 radius=4",
+    "sketch.constrain sketch=Round kind=radius on=Circle1 value=4 name=Thickness",
+    "feature.add_sketch plane=xz name=Path",
+    "sketch.add_line sketch=Path from=0,0 to=0,30",
+    "sketch.add_arc sketch=Path center=12,30 radius=12 start=90 end=180",
+    "sketch.add_line sketch=Path from=12,42 to=68,42",
+    "sketch.add_arc sketch=Path center=68,30 radius=12 start=0 end=90",
+    "sketch.add_line sketch=Path from=80,30 to=80,0",
+    "feature.add_sweep sketch=Round path=Path name=Pull"
+  ],
+  "expect": {
+    "Pull": "pi*r**2*(2*h + (w - 2*R) + pi*R)"
+  },
+  "change": {
+    "command": "sketch.set_value sketch=Round constraint=Thickness value=5",
+    "numbers": {
+      "r": 5
+    },
+    "about": "make the rod 10 mm thick instead of 8 mm (Round's Thickness): the U stays the same size."
+  },
+  "show": "Pull"
+}

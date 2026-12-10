@@ -54,7 +54,9 @@ deterministic).
   from the case's folder, like `files/keychain-tag.step`), `stl` and `3mf` (`file`: a
   mesh file to make a solid of; for `stl`, `unit`: mm per number, default 1), `revolve` (`face`; `about`, a
   point on the line, default 0, 0, 0; `axis`, its direction; `angle` in degrees,
-  default 360), and `fillet` (`radius`) and
+  default 360), `sweep` (`face`; `path`, pieces like a face's outline, in order along it; `plane`, the
+  plane they're drawn in, like a face's, default the ground; `closed`, true for a ring), and `fillet`
+  (`radius`) and
   `chamfer` (`distance`) with `body`, an earlier step id, and `edges`, a list of
   points: each the middle of one edge (within 1e-6 mm), so a case doesn't depend on
   the kernel's edge order. Lengths are in mm.
