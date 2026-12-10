@@ -350,8 +350,10 @@ std::string describeFace(const Document& doc, std::string_view name) {
             if (which == 1 && id8 == "helix") return std::string("its helix");
             std::string curve = "a deleted line";
             const auto sketches = step ? step->sketchInputs() : std::vector<FeatureId>{};
-            if (which < sketches.size()) {
-                if (const auto* sk = dynamic_cast<const SketchFeature*>(doc.find(sketches[which]))) {
+            // Without a path part, any of its sketches: a Loft's sides come from each.
+            for (std::size_t k = 0; k < sketches.size(); ++k) {
+                if (k != which && (which != 0 || split != std::string_view::npos)) continue;
+                if (const auto* sk = dynamic_cast<const SketchFeature*>(doc.find(sketches[k]))) {
                     for (const auto& x : sk->sketch().entities) {
                         if (shortId(x.id.toString()) == id8) curve = x.name + " of " + sk->name();
                     }

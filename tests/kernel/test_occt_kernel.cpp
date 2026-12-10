@@ -895,3 +895,188 @@ TEST_CASE("shell makes a cup from a cylinder, and says when it can't", "[kernel]
     REQUIRE_FALSE(thick.ok());
     CHECK(thick.issues.at(0).code == "kernel.shell.failed");
 }
+
+// --- Loft --------------------------------------------------------------------------
+
+namespace {
+
+// A plane level with the ground, `z` mm up.
+Plane level(double z) {
+    return Plane{{0, 0, z}, {1, 0, 0}, {0, 1, 0}};
+}
+
+// A hole's outline: a loop the other way round.
+Loop2 hole(const Loop2& loop) {
+    Loop2 out(loop.rbegin(), loop.rend());
+    for (auto& e : out) e.reversed = !e.reversed;
+    return out;
+}
+
+// How many of a result's faces come from a kind of origin.
+int facesFrom(const OpResult& r, OriginKind kind) {
+    int n = 0;
+    for (const auto& from : r.history.faces)
+        if (!from.empty() && from[0].kind == kind) ++n;
+    return n;
+}
+
+}  // namespace
+
+TEST_CASE("a straight loft between two squares makes a frustum", "[kernel][occt][loft]") {
+    auto k = sb::kernel::makeOcctKernel();
+    // 20 mm square on the ground, 10 mm square 30 mm up, both centered.
+    const auto big = k->makeFace({rectangle(-10, -10, 20, 20), {}}, level(0));
+    const auto small = k->makeFace({rectangle(-5, -5, 10, 10), {}}, level(30));
+    const auto loft = k->loft({{big.shape, {}}, {small.shape, {}}}, true);
+    REQUIRE(loft.ok());
+    CHECK(k->validate(loft.shape).empty());
+    // h / 3 (A1 + A2 + sqrt(A1 A2)) = 10 (400 + 100 + 200).
+    CHECK(k->massProps(loft.shape).volume == Approx(7000).epsilon(1e-6));
+    const auto b = k->bounds(loft.shape);
+    CHECK(b.min.x == Approx(-10).margin(1e-6));
+    CHECK(b.max.z == Approx(30).margin(1e-6));
+    // Four sides, each from an edge of the first square; and the two ends.
+    REQUIRE(loft.history.faces.size() == 6);
+    CHECK(facesFrom(loft, OriginKind::Section) == 4);
+    CHECK(facesFrom(loft, OriginKind::Start) == 1);
+    CHECK(facesFrom(loft, OriginKind::End) == 1);
+    std::set<int> edges;
+    for (const auto& from : loft.history.faces) {
+        if (from.empty() || from[0].kind != OriginKind::Section) continue;
+        REQUIRE(from.size() == 2);
+        CHECK(from[0].index == 0);
+        CHECK(from[1].kind == OriginKind::Edge);
+        edges.insert(from[1].index);
+    }
+    CHECK(edges.size() == 4);
+}
+
+TEST_CASE("a loft through three circles: straight is two frustums, smooth bulges out",
+          "[kernel][occt][loft]") {
+    auto k = sb::kernel::makeOcctKernel();
+    const auto c = [&](double r, double z) {
+        return k->makeFace({Loop2{Edge2{Circle2{{0, 0}, r}}}, {}}, level(z));
+    };
+    const std::vector<LoftSection> s{{c(10, 0).shape, {}}, {c(5, 15).shape, {}}, {c(10, 30).shape, {}}};
+    const auto straight = k->loft(s, true);
+    REQUIRE(straight.ok());
+    CHECK(k->validate(straight.shape).empty());
+    // Two frustums: 2 x pi h / 3 (R^2 + R r + r^2), h = 15.
+    const double frusta = 2 * kPi * 15 / 3 * (100 + 50 + 25);
+    CHECK(k->massProps(straight.shape).volume == Approx(frusta).epsilon(1e-6));
+    // Its sides: from the bottom circle up, and from the middle one up.
+    std::set<int> from;
+    for (const auto& o : straight.history.faces)
+        if (!o.empty() && o[0].kind == OriginKind::Section) from.insert(o[0].index);
+    CHECK(from == std::set<int>{0, 1});
+
+    const auto smooth = k->loft(s, false);
+    REQUIRE(smooth.ok());
+    CHECK(k->validate(smooth.shape).empty());
+    // A smooth curve through the same radii, 10, 5 and 10 mm: the parabola
+    // r = 5 + 5 u^2, u from -1 to 1 over the 30 mm. Turned round, that's
+    // pi x 15 x integral of (5 + 5 u^2)^2 du = pi x 1400 mm^3: thinner than the
+    // straight one, which bends at the waist instead of curving into it.
+    CHECK(k->massProps(smooth.shape).volume == Approx(kPi * 1400).epsilon(1e-6));
+    CHECK(k->bounds(smooth.shape).max.x == Approx(10).margin(1e-3));
+    for (const auto& o : smooth.history.faces)
+        if (!o.empty() && o[0].kind == OriginKind::Section) CHECK(o[0].index == 0);
+    CHECK(facesFrom(smooth, OriginKind::Section) >= 1);
+}
+
+TEST_CASE("a loft from a square to a point makes a pyramid", "[kernel][occt][loft]") {
+    auto k = sb::kernel::makeOcctKernel();
+    const auto base = k->makeFace({rectangle(-10, -10, 20, 20), {}}, level(0));
+    const auto pyramid = k->loft({{base.shape, {}}, {{}, {0, 0, 30}}}, true);
+    REQUIRE(pyramid.ok());
+    CHECK(k->validate(pyramid.shape).empty());
+    CHECK(k->massProps(pyramid.shape).volume == Approx(400.0 * 30 / 3).epsilon(1e-6));
+    CHECK(facesFrom(pyramid, OriginKind::Section) == 4);
+    CHECK(facesFrom(pyramid, OriginKind::Start) == 1);
+    // And from a point, the other way up.
+    const auto top = k->makeFace({rectangle(-10, -10, 20, 20), {}}, level(30));
+    const auto down = k->loft({{{}, {0, 0, 0}}, {top.shape, {}}}, true);
+    REQUIRE(down.ok());
+    CHECK(k->massProps(down.shape).volume == Approx(4000).epsilon(1e-6));
+    CHECK(facesFrom(down, OriginKind::Section) == 4);
+}
+
+TEST_CASE("a loft through shapes with a hole each is hollow", "[kernel][occt][loft]") {
+    auto k = sb::kernel::makeOcctKernel();
+    const auto bottom =
+        k->makeFace({rectangle(-10, -10, 20, 20), {hole(rectangle(-5, -5, 10, 10))}}, level(0));
+    const auto top = k->makeFace({rectangle(-5, -5, 10, 10), {hole(rectangle(-2, -2, 4, 4))}}, level(30));
+    const auto tube = k->loft({{bottom.shape, {}}, {top.shape, {}}}, true);
+    REQUIRE(tube.ok());
+    CHECK(k->validate(tube.shape).empty());
+    // The outside frustum (7000 mm^3) less the inside one: 10 (100 + 16 + 40).
+    CHECK(k->massProps(tube.shape).volume == Approx(7000 - 1560).epsilon(1e-6));
+    // Four sides outside, four inside, and the two ring-shaped ends.
+    CHECK(tube.history.faces.size() == 10);
+    CHECK(facesFrom(tube, OriginKind::Section) == 8);
+    CHECK(facesFrom(tube, OriginKind::Start) == 1);
+    CHECK(facesFrom(tube, OriginKind::End) == 1);
+}
+
+TEST_CASE("a loft from a square to a circle matches them without a twist", "[kernel][occt][loft]") {
+    auto k = sb::kernel::makeOcctKernel();
+    const auto square = k->makeFace({rectangle(-10, -10, 20, 20), {}}, level(0));
+    const auto round = k->makeFace({Loop2{Edge2{Circle2{{0, 0}, 8}}}, {}}, level(40));
+    for (const bool straight : {true, false}) {
+        const auto vase = k->loft({{square.shape, {}}, {round.shape, {}}}, straight);
+        REQUIRE(vase.ok());
+        CHECK(k->validate(vase.shape).empty());
+        // Between a cylinder of the circle and a box of the square.
+        const double v = k->massProps(vase.shape).volume;
+        CHECK(v > kPi * 64 * 40);
+        CHECK(v < 400 * 40);
+        const auto b = k->bounds(vase.shape);
+        CHECK(b.max.z == Approx(40).margin(1e-6));
+        CHECK(b.max.x == Approx(10).margin(1e-3));
+        // Each side of the square makes a side; one of them may be split in two
+        // where the circle's seam meets it.
+        std::set<int> edges;
+        for (const auto& o : vase.history.faces)
+            if (!o.empty() && o[0].kind == OriginKind::Section) edges.insert(o[1].index);
+        CHECK(edges == std::set<int>{0, 1, 2, 3});
+        CHECK(facesFrom(vase, OriginKind::Section) >= 4);
+    }
+}
+
+TEST_CASE("a loft explains what's wrong", "[kernel][occt][loft]") {
+    auto k = sb::kernel::makeOcctKernel();
+    const auto sq = [&](double z) { return k->makeFace({rectangle(-10, -10, 20, 20), {}}, level(z)).shape; };
+    const auto holed =
+        k->makeFace({rectangle(-10, -10, 20, 20), {hole(rectangle(-5, -5, 10, 10))}}, level(30));
+    CHECK(k->loft({{sq(0), {}}}, true).issues.at(0).code == "kernel.loft.sections");
+    CHECK(k->loft({{sq(0), {}}, {{}, {0, 0, 10}}, {sq(20), {}}}, true).issues.at(0).code ==
+          "kernel.loft.point");
+    CHECK(k->loft({{sq(0), {}}, {holed.shape, {}}}, true).issues.at(0).code == "kernel.loft.holes");
+    CHECK(k->loft({{holed.shape, {}}, {{}, {0, 0, 60}}}, true).issues.at(0).code == "kernel.loft.holes");
+    CHECK(k->loft({{sq(0), {}}, {sq(0), {}}}, true).issues.at(0).code == "kernel.loft.plane");
+    // Out of order: up to 20 mm, then back down to 10 mm.
+    CHECK(k->loft({{sq(0), {}}, {sq(20), {}}, {sq(10), {}}}, true).issues.at(0).code == "kernel.loft.order");
+    CHECK(k->loft({{sq(0), {}}, {{}, {3, 3, 0}}}, true).issues.at(0).code == "kernel.loft.plane");
+    CHECK(k->loft({{{}, {0, 0, 0}}, {{}, {0, 0, 9}}}, true).issues.at(0).code == "kernel.loft.sections");
+    CHECK(k->loft({{k->makeBox({0, 0, 0}, 1, 1, 1).shape, {}}, {sq(10), {}}}, true).issues.at(0).code ==
+          "kernel.loft.input");
+}
+
+TEST_CASE("a straight loft from a square to a diamond twists by an eighth of a turn",
+          "[kernel][occt][loft]") {
+    auto k = sb::kernel::makeOcctKernel();
+    // A 20 mm square, and 30 mm above it a diamond with corners 10 mm out on the
+    // axes: a square turned 45 degrees, half the area.
+    const auto square = k->makeFace({rectangle(-10, -10, 20, 20), {}}, level(0));
+    const Loop2 diamond{Edge2{Line2{{10, 0}, {0, 10}}}, Edge2{Line2{{0, 10}, {-10, 0}}},
+                        Edge2{Line2{{-10, 0}, {0, -10}}}, Edge2{Line2{{0, -10}, {10, 0}}}};
+    const auto top = k->makeFace({diamond, {}}, level(30));
+    const auto twist = k->loft({{square.shape, {}}, {top.shape, {}}}, true);
+    REQUIRE(twist.ok());
+    CHECK(k->validate(twist.shape).empty());
+    // Each corner p goes straight to a corner q, so a slice t of the way up has
+    // area (1-t)^2 A1 + t^2 A2 + 2t(1-t) K, K = 1/2 sum(p_i x q_i+1 + q_i x p_i+1)
+    // = 400 mm^2 here. Its volume is h (A1/3 + A2/3 + K/6) = 30 (400/3 + 200/3 + 400/6).
+    CHECK(k->massProps(twist.shape).volume == Approx(8000).epsilon(1e-6));
+    CHECK(facesFrom(twist, OriginKind::Section) == 4);
+}

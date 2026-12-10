@@ -127,6 +127,14 @@ public:
         if (!(h.pitch > 0) || !(h.turns > 0)) return fail();
         return make(volumeOf(face) * h.turns);
     }
+    kernel::OpResult loft(const std::vector<kernel::LoftSection>& sections, bool) override {
+        ++calls;
+        if (sections.size() < 2) return fail();
+        double v = 0;
+        for (const auto& s : sections)
+            if (s.face.valid()) v += volumeOf(s.face);
+        return make(v);
+    }
     kernel::OpResult mirror(const kernel::ShapeHandle& shape, const kernel::Point3&,
                             const kernel::Vec3& n) override {
         ++calls;

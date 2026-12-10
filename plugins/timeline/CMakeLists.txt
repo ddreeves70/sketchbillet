@@ -14,7 +14,7 @@ sb_embed_files(sb_plugin_timeline HEADER TimelineIcons.h NAMESPACE sb::icons::ti
   FILES ../modeling/icons/box.svg ../modeling/icons/cylinder.svg ../modeling/icons/union.svg
         ../modeling/icons/cut.svg ../modeling/icons/intersect.svg ../modeling/icons/move.svg
         ../modeling/icons/extrude.svg ../modeling/icons/fillet.svg ../modeling/icons/chamfer.svg
-        ../modeling/icons/revolve.svg ../modeling/icons/sweep.svg ../modeling/icons/hole.svg ../modeling/icons/pattern-linear.svg
+        ../modeling/icons/revolve.svg ../modeling/icons/sweep.svg ../modeling/icons/loft.svg ../modeling/icons/hole.svg ../modeling/icons/pattern-linear.svg
         ../modeling/icons/pattern-circular.svg ../modeling/icons/mirror.svg ../modeling/icons/shell.svg ../modeling/icons/import.svg
         ../sketcher/icons/new_sketch.svg ../sketcher/icons/new_plane.svg
         icons/timeline.svg)

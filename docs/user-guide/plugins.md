@@ -54,6 +54,7 @@ loaded   sb.modeling 0.1.0  Modeling (built in)
            command feature.add_extrude
            command feature.add_fillet
            command feature.add_hole
+           command feature.add_loft
            command feature.add_mirror
            command feature.add_move
            command feature.add_pattern
@@ -124,6 +125,7 @@ loaded   sb.modeling 0.1.0  Modeling (built in)
            action  Model/Create > Extrude  (feature.add_extrude)
            action  Model/Create > Revolve  (feature.add_revolve)
            action  Model/Create > Sweep  (feature.add_sweep)
+           action  Model/Create > Loft  (feature.add_loft)
            action  Model/Create > Hole  (feature.add_hole)
            action  Model/Create > Hole from two edges  (feature.add_hole)
            action  Model/Pattern > Linear pattern  (feature.add_pattern)

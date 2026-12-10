@@ -2593,6 +2593,28 @@
       ]
     },
     {
+      "out": "docs/user-guide/images/loft-vase.png",
+      "size": "560x380",
+      "commands": [
+        "run --save vase.sb feature.add_sketch plane=xy name=Base",
+        "run --open vase.sb --save vase.sb sketch.add_rectangle sketch=Base from=-20,-20 to=20,20",
+        "run --open vase.sb --save vase.sb feature.add_plane offset=50 name=NeckPlane",
+        "run --open vase.sb --save vase.sb feature.add_sketch on=NeckPlane name=Neck",
+        "run --open vase.sb --save vase.sb sketch.add_circle sketch=Neck center=0,0 radius=12",
+        "run --open vase.sb --save vase.sb feature.add_plane offset=80 name=LipPlane",
+        "run --open vase.sb --save vase.sb feature.add_sketch on=LipPlane name=Lip",
+        "run --open vase.sb --save vase.sb sketch.add_circle sketch=Lip center=0,0 radius=18",
+        "run --open vase.sb --save vase.sb feature.add_loft sections=Base,Neck,Lip name=Vase"
+      ],
+      "show": [
+        {
+          "file": "vase.sb",
+          "step": "Vase",
+          "color": "blue"
+        }
+      ]
+    },
+    {
       "out": "docs/user-guide/images/ref-drawer-pull.png",
       "part": "drawer-pull",
       "size": "480x320"
@@ -2600,6 +2622,11 @@
     {
       "out": "docs/user-guide/images/ref-compression-spring.png",
       "part": "compression-spring",
+      "size": "480x320"
+    },
+    {
+      "out": "docs/user-guide/images/ref-lamp-shade.png",
+      "part": "lamp-shade",
       "size": "480x320"
     }
   ]

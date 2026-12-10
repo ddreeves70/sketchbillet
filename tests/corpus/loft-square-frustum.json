@@ -1,0 +1,178 @@
+{
+  "name": "loft-square-frustum",
+  "description": "A straight loft from a 20 mm square on the ground to a 10 mm square 30 mm up, both centered: a frustum. Its volume is h / 3 (A1 + A2 + sqrt(A1 A2)) = 10 (400 + 100 + 200) = 7000 mm^3. Its area is the two ends, 400 and 100 mm^2, plus four trapezoids with parallel sides 20 and 10 mm and a slant height of sqrt(30^2 + 5^2) = 30.413813 mm: 4 x 15 x 30.413813 = 1824.828759, so 2324.828759 mm^2 in all. Six faces, twelve edges, eight corners.",
+  "steps": [
+    {
+      "id": "bottom",
+      "op": "face",
+      "plane": {
+        "origin": [
+          0,
+          0,
+          0
+        ],
+        "x": [
+          1,
+          0,
+          0
+        ],
+        "y": [
+          0,
+          1,
+          0
+        ]
+      },
+      "outer": [
+        {
+          "line": [
+            [
+              -10,
+              -10
+            ],
+            [
+              10,
+              -10
+            ]
+          ]
+        },
+        {
+          "line": [
+            [
+              10,
+              -10
+            ],
+            [
+              10,
+              10
+            ]
+          ]
+        },
+        {
+          "line": [
+            [
+              10,
+              10
+            ],
+            [
+              -10,
+              10
+            ]
+          ]
+        },
+        {
+          "line": [
+            [
+              -10,
+              10
+            ],
+            [
+              -10,
+              -10
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "top",
+      "op": "face",
+      "plane": {
+        "origin": [
+          0,
+          0,
+          30
+        ],
+        "x": [
+          1,
+          0,
+          0
+        ],
+        "y": [
+          0,
+          1,
+          0
+        ]
+      },
+      "outer": [
+        {
+          "line": [
+            [
+              -5,
+              -5
+            ],
+            [
+              5,
+              -5
+            ]
+          ]
+        },
+        {
+          "line": [
+            [
+              5,
+              -5
+            ],
+            [
+              5,
+              5
+            ]
+          ]
+        },
+        {
+          "line": [
+            [
+              5,
+              5
+            ],
+            [
+              -5,
+              5
+            ]
+          ]
+        },
+        {
+          "line": [
+            [
+              -5,
+              5
+            ],
+            [
+              -5,
+              -5
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "frustum",
+      "op": "loft",
+      "sections": [
+        "bottom",
+        "top"
+      ],
+      "sides": "straight"
+    }
+  ],
+  "expect": {
+    "valid": true,
+    "volume": 7000.0,
+    "area": 2324.828759,
+    "bounds": [
+      [
+        -10.0,
+        -10.0,
+        -0.0
+      ],
+      [
+        10.0,
+        10.0,
+        30.0
+      ]
+    ],
+    "solids": 1,
+    "faces": 6,
+    "edges": 12,
+    "vertices": 8
+  }
+}

@@ -168,6 +168,13 @@ private:
     std::uint64_t id_ = 0;
 };
 
+/// One shape a loft passes through (see IKernel::loft()): a flat face, or a point
+/// for a pointed end.
+struct LoftSection {
+    ShapeHandle face{};  ///< A flat face from makeFace(), with at most one hole; empty for a point.
+    Point3 point{};      ///< The point, when @ref face is empty (mm). Only the first or last section.
+};
+
 /// Which Boolean operation to run on two solids.
 enum class BoolOp {
     Union,      ///< Join both solids into one.
@@ -260,17 +267,19 @@ struct Elements {
 
 /// Where an operation's input was, for one piece of its result (see History).
 enum class OriginKind {
-    Face,    ///< A face of an input: kept, or changed (trimmed, split, moved).
-    Edge,    ///< An edge of an input: the piece was made from it, like an extrude's side or a fillet's round
-             ///< face.
-    Vertex,  ///< A vertex of an input: the piece was made from it, like a fillet's corner.
-    Curve,   ///< A curve of the outline given to IKernel::makeFace(): outline first, then each hole.
-    Start,   ///< An extrude's or revolve's face where it starts (the face it swept).
-    End,     ///< An extrude's or revolve's face where it ends.
-    Inside,  ///< A shell's inside wall: the inside of Face index of the input.
-    Path,    ///< A piece of a sweep's path: index is its number in SweepPath::pieces. A sweep's side
-             ///< face has two origins: the face's Edge it was swept from, and the Path piece it runs
-             ///< along.
+    Face,     ///< A face of an input: kept, or changed (trimmed, split, moved).
+    Edge,     ///< An edge of an input: the piece was made from it, like an extrude's side or a fillet's round
+              ///< face.
+    Vertex,   ///< A vertex of an input: the piece was made from it, like a fillet's corner.
+    Curve,    ///< A curve of the outline given to IKernel::makeFace(): outline first, then each hole.
+    Start,    ///< An extrude's or revolve's face where it starts (the face it swept).
+    End,      ///< An extrude's or revolve's face where it ends.
+    Inside,   ///< A shell's inside wall: the inside of Face index of the input.
+    Path,     ///< A piece of a sweep's path: index is its number in SweepPath::pieces. A sweep's side
+              ///< face has two origins: the face's Edge it was swept from, and the Path piece it runs
+              ///< along.
+    Section,  ///< A loft's section: index is its number in the list given to IKernel::loft(). A loft's
+              ///< side face has two origins: the Section it starts from and that face's Edge.
 };
 
 /// One place a piece of a result came from.

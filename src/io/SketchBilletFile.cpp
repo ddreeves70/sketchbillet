@@ -28,6 +28,7 @@
 #include "sb/model/DrawingCommands.h"
 #include "sb/model/Holes.h"
 #include "sb/model/Import.h"
+#include "sb/model/Loft.h"
 #include "sb/model/Mirror.h"
 #include "sb/model/Pattern.h"
 #include "sb/model/Shell.h"
@@ -798,6 +799,19 @@ json featureToJson(const Feature& f) {
             }
             break;
         }
+        case FeatureType::Loft: {
+            const auto& l = static_cast<const model::LoftFeature&>(f);
+            j["type"] = "Loft";
+            json sections = json::array();
+            for (const auto& s : l.sections()) sections.push_back(s.toString());
+            j["inputs"] = {{"sections", sections}};
+            j["params"] = {{"sides", l.straight() ? "straight" : "smooth"}};
+            if (l.operation() != model::ExtrudeOp::NewBody) {
+                j["params"]["operation"] = l.operation() == model::ExtrudeOp::Join ? "join" : "cut";
+                j["inputs"]["body"] = l.body().toString();
+            }
+            break;
+        }
         case FeatureType::Fillet:
         case FeatureType::Chamfer: {
             const auto& e = static_cast<const model::EdgeFeature&>(f);
@@ -1280,6 +1294,31 @@ std::unique_ptr<Feature> stepFromJson(const json& j, const FeatureId& id, std::s
         const std::string op = params.value("operation", std::string("new"));
         if (op == "join" || op == "cut") {
             const auto body = input("body");
+            if (!body) return bad("input body");
+            step->setOperation(op == "join" ? model::ExtrudeOp::Join : model::ExtrudeOp::Cut, *body);
+        } else if (op != "new") {
+            return bad("operation");
+        }
+        return step;
+    }
+    if (type == "Loft") {
+        std::vector<FeatureId> sections;
+        const json list = inputs.value("sections", json());
+        if (!list.is_array() || list.size() < 2) return bad("input sections");
+        for (const auto& s : list) {
+            const auto section = s.is_string() ? FeatureId::parse(s.get<std::string>()) : std::nullopt;
+            if (!section) return bad("input sections");
+            sections.push_back(*section);
+        }
+        auto step = std::make_unique<model::LoftFeature>(id, name, std::move(sections));
+        const std::string sides = params.value("sides", std::string("smooth"));
+        if (sides != "smooth" && sides != "straight") return bad("sides");
+        step->setStraight(sides == "straight");
+        const std::string op = params.value("operation", std::string("new"));
+        if (op == "join" || op == "cut") {
+            const auto body = inputs.contains("body") && inputs["body"].is_string()
+                                  ? FeatureId::parse(inputs["body"].get<std::string>())
+                                  : std::nullopt;
             if (!body) return bad("input body");
             step->setOperation(op == "join" ? model::ExtrudeOp::Join : model::ExtrudeOp::Cut, *body);
         } else if (op != "new") {

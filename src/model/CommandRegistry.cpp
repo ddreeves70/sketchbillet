@@ -18,6 +18,7 @@
 #include "sb/model/Formulas.h"
 #include "sb/model/Holes.h"
 #include "sb/model/Import.h"
+#include "sb/model/Loft.h"
 #include "sb/model/Mirror.h"
 #include "sb/model/Pattern.h"
 #include "sb/model/Shell.h"
@@ -808,6 +809,87 @@ CommandRegistry makeBuiltin() {
             const std::string stepName = argText(a, "name", doc.uniqueName("Sweep"));
             auto step = along ? std::make_unique<SweepFeature>(stepName, sketch->id(), path->id())
                               : std::make_unique<SweepFeature>(stepName, sketch->id(), helix);
+            step->setOperation(operation, body);
+            return std::make_unique<AddFeatureCommand>(std::move(step));
+        });
+
+    r.add(
+        {"feature.add_loft",
+         "Loft",
+         "Makes a solid that blends from one sketch's shape to the next, through two or more sketches in "
+         "order, like a vase from a square on the ground to a circle above it. Each sketch has one closed "
+         "shape (or one with a hole in it, for a hollow loft: then every sketch needs one), on its own "
+         "plane; "
+         "the first or last may have just a point instead, for a pointed end. The solid can be a new body, "
+         "or join onto a body, or be cut out of one.",
+         {{"sections",
+           ArgType::FeatureList,
+           "The sketches it goes through, in order, like Square,Round: two or more.",
+           true,
+           {}},
+          {"sides",
+           ArgType::Choice,
+           "smooth (curving through every sketch's shape) or straight (from each shape to the next). Default "
+           "smooth.",
+           false,
+           {"smooth", "straight"}},
+          {"operation",
+           ArgType::Choice,
+           "new (a body of its own), join (added to a body) or cut (taken out of a body). Default join for a "
+           "first shape sketched on a face of a body, otherwise new.",
+           false,
+           {"new", "join", "cut"}},
+          {"body",
+           ArgType::FeatureRef,
+           "For join or cut: the body, like Box1. Default the body the first sketch is on.",
+           false,
+           {}},
+          {"name", ArgType::Text, "Step name. Default Loft1, Loft2, ...", false, {}}}},
+        [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
+            auto problem = [](std::string code, std::string message) {
+                return std::make_unique<ProblemCommand>(
+                    Diagnostic{std::move(code), Severity::Error, std::move(message), {}});
+            };
+            const auto sections = argFeatures(a, "sections");
+            if (sections.size() < 2) {
+                return problem("loft.sections",
+                               "Loft needs two or more sketches to go through, in order, like "
+                               "sections=Square,Round.");
+            }
+            std::vector<const SketchFeature*> sketches;
+            for (const auto& id : sections) {
+                const auto* sk = dynamic_cast<const SketchFeature*>(doc.find(id));
+                const auto* step = doc.find(id);
+                if (!sk) {
+                    return problem("loft.sketch", "Loft goes through sketches, but " +
+                                                      (step ? step->name() : std::string("one of them")) +
+                                                      " isn't a sketch. Pick only sketches.");
+                }
+                for (const auto* earlier : sketches) {
+                    if (earlier == sk) {
+                        return problem(
+                            "loft.sketch",
+                            sk->name() + " is in the list twice. A loft goes through each sketch once.");
+                    }
+                }
+                sketches.push_back(sk);
+            }
+            const bool onFace = sketches.front()->face().has_value();
+            const std::string op = argText(a, "operation", onFace ? "join" : "new");
+            const auto operation = op == "join"  ? ExtrudeOp::Join
+                                   : op == "cut" ? ExtrudeOp::Cut
+                                                 : ExtrudeOp::NewBody;
+            FeatureId body = argFeature(a, "body");
+            if (body.isNil() && onFace) body = doc.latestBody(sketches.front()->face()->body);
+            if (body.isNil() && operation != ExtrudeOp::NewBody) {
+                return problem(
+                    "loft.no_body",
+                    std::string("To ") + (operation == ExtrudeOp::Join ? "join" : "cut") +
+                        ", say which body with body=, like body=Box1, or draw the first shape on a "
+                        "face of the body.");
+            }
+            auto step = std::make_unique<LoftFeature>(argText(a, "name", doc.uniqueName("Loft")), sections);
+            step->setStraight(argText(a, "sides", "smooth") == "straight");
             step->setOperation(operation, body);
             return std::make_unique<AddFeatureCommand>(std::move(step));
         });

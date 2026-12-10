@@ -812,6 +812,29 @@ void registerModeling(plugin::PluginContext& ctx) {
             }
             return true;
         }});
+    // Loft: two or more sketches, in the order picked.
+    ctx.addAction(ActionSpec{
+        .id = "sb.modeling.loft",
+        .text = "Loft",
+        .menu = "Model/Create",
+        .command = "feature.add_loft",
+        .fromSelectionList = "sections",
+        .toolbar = true,
+        .icon = std::string(icons::modeling::loft_svg),
+        .tip =
+            "Blend from one sketch's shape to the next, like a vase from a square to a circle: pick the "
+            "sketches in order, Ctrl-clicking each after the first, then click Loft. Each sketch needs one "
+            "closed shape, on its own plane.",
+        .enabled = [&ctx] {
+            const auto& sel = ctx.selection();
+            const auto* doc = ctx.documents().find(sel.doc());
+            if (!doc || sel.features().size() < 2) return false;
+            for (const auto& id : sel.features()) {
+                const auto* f = doc->find(id);
+                if (!f || f->type() != model::FeatureType::Sketch) return false;
+            }
+            return true;
+        }});
     // Hole: M3 clearance holes, through, at every point of the one sketch picked
     // (drawn on a face of the body); or one hole 10 mm in from two picked edges.
     ctx.addAction(ActionSpec{
