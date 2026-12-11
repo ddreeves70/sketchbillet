@@ -1,0 +1,41 @@
+{
+  "title": "Ribbed angle bracket",
+  "group": "Brackets",
+  "order": 6,
+  "about": "An angle bracket for joining two boards at a right angle: two plates 60 mm long, both 30 mm wide and 5 mm thick, and a rib 4 mm thick filling the corner between them so the angle stays square. The rib is drawn as one slanted line on a plane through the bracket's middle.",
+  "uses": [
+    "boxes and union",
+    "construction plane",
+    "sketch",
+    "rib"
+  ],
+  "picture_alt": "An L-shaped angle bracket with a thin triangular rib in its inside corner",
+  "numbers": {
+    "L": 60,
+    "H": 60,
+    "W": 30,
+    "T": 5,
+    "r": 45,
+    "t": 4
+  },
+  "steps": [
+    "feature.add_box size=60,30,5 name=Arm",
+    "feature.add_box size=5,30,60 name=Plate",
+    "feature.add_boolean operation=union a=Arm b=Plate name=Bracket",
+    "feature.add_plane plane=xz offset=-15 name=Middle",
+    "feature.add_sketch on=Middle name=RibLine",
+    "sketch.add_line sketch=RibLine from=5,50 to=50,5",
+    "feature.add_rib sketch=RibLine thickness=4 name=Rib"
+  ],
+  "expect": {
+    "Rib": "L*W*T + T*W*(H - T) + r**2/2*t"
+  },
+  "change": {
+    "command": "feature.set_value feature=Rib setting=thickness value=8",
+    "numbers": {
+      "t": 8
+    },
+    "about": "make the rib 8 mm thick instead of 4 mm (Rib's Thickness), for a stiffer bracket."
+  },
+  "show": "Rib"
+}

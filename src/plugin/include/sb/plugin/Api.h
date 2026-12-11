@@ -246,7 +246,9 @@ class PluginContext;
 /// model::SweepHelix and SweepFeature's helix()) and ActionSpec::fromSelectionAtLeast.
 /// Version 92 adds the Loft step (LoftFeature, FeatureType::Loft), IKernel::loft(),
 /// kernel::LoftSection and OriginKind::Section.
-inline constexpr int kPluginApiVersion = 92;
+/// Version 93 adds the Rib step (RibFeature, FeatureType::Rib), IKernel::rib() and
+/// kernel::RibGrow.
+inline constexpr int kPluginApiVersion = 93;
 
 /// The function every plugin provides. SketchBillet calls it once, at start, to let the
 /// plugin add its commands and start listening to events.

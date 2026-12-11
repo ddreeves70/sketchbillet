@@ -59,7 +59,9 @@ deterministic).
   `about`, a point on its axis, default 0, 0, 0; `axis`, its direction, default 0, 0, 1; `pitch`, mm
   per turn; `turns`; `hand`, `"left"` for a left-handed one), `loft` (`sections`: in order, each an
   earlier step id of a face, or a point `[x, y, z]` for a pointed end; `sides`: `"straight"` or
-  `"smooth"`, default smooth), and `fillet`
+  `"smooth"`, default smooth), `rib` (`body`; `path` and `plane`, the line, like a sweep's; `front`
+  and `back`, mm out of the plane, default 2 each; `grow`: `"auto"` (default), `"left"`, `"right"` or
+  `"both"`), and `fillet`
   (`radius`) and
   `chamfer` (`distance`) with `body`, an earlier step id, and `edges`, a list of
   points: each the middle of one edge (within 1e-6 mm), so a case doesn't depend on

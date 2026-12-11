@@ -2628,6 +2628,11 @@
       "out": "docs/user-guide/images/ref-lamp-shade.png",
       "part": "lamp-shade",
       "size": "480x320"
+    },
+    {
+      "out": "docs/user-guide/images/ref-ribbed-angle-bracket.png",
+      "part": "ribbed-angle-bracket",
+      "size": "480x320"
     }
   ]
 }

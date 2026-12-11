@@ -41,6 +41,7 @@ volumes and sketch lengths in the design's unit. Positions and sizes are written
 | [`feature.add_revolve`](#featureadd_revolve) | Turns a sketch's closed shapes around a line into a solid |
 | [`feature.add_sweep`](#featureadd_sweep) | Carries a sketch's closed shapes along a path drawn in another sketch, or round a helix |
 | [`feature.add_loft`](#featureadd_loft) | Blends from one sketch's shape to the next, through two or more sketches |
+| [`feature.add_rib`](#featureadd_rib) | Adds a thin wall to a body from a sketch's line, grown until it meets the body |
 | [`feature.add_hole`](#featureadd_hole) | Drills holes for screws: simple, counterbored or countersunk |
 | [`feature.add_pattern`](#featureadd_pattern) | Repeats holes, joins and cuts, or copies a body, in a row, a grid or round a circle |
 | [`feature.add_mirror`](#featureadd_mirror) | A mirror image of holes, joins and cuts, or of a body, across a plane |
@@ -2403,6 +2404,151 @@ spool: 7 steps
   Spool        ok  volume 4398.23 mm^3  mass 5.45 g (PLA)
   Mixed        failed
     error [kernel.loft.order]: Mixed: The shapes aren't in order: the loft would go to shape 2 and then turn back. Pick the sketches in order, from one end to the other.
+```
+
+## feature.add_rib
+
+Adds a thin wall to a body from a line in a sketch, like a triangle filling the
+inside corner of an L bracket. The wall grows from the line, in the sketch's
+plane, until it meets the body, and joins on. The line is the sketch's lines,
+arcs and splines joined end to end (helper lines are left out), with each end
+touching the body. See [Rib](../user-guide/rib.md).
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `sketch` | step name | yes | The sketch with the line |
+| `body` | step name | no | The body it goes on. Default the body the sketch is on, or the last body made before the sketch |
+| `thickness` | number (mm) | no | How thick the wall is. Default `4` |
+| `side` | `both`, `one` or `flip` | no | `both`: centered on the sketch's plane; `one`: out of its front; `flip`: out of its back. Default `both` |
+| `grow` | `auto`, `left`, `right` or `both` | no | Which way it grows from the line: `auto`, toward the body (the smaller side, if both meet it); `left` or `right`, as the line goes from its start, seen from the sketch's front; or `both`. Default `auto` |
+| `name` | text | no | Step name. Default `Rib1`, `Rib2`, ... |
+
+An L bracket 20 mm deep, and a rib under a line from the upright 35 mm up to
+the base 35 mm along, on a plane through the bracket's middle. The rib is a
+triangle with 30 mm sides, 4 mm thick: 30 × 30 ÷ 2 × 4 = 1800 mm³ on top of the
+bracket's 7500 mm³:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --save bracket.sb feature.add_box size=40,20,5 name=Base
+bracket: 1 step
+  Base         ok  volume 4000.00 mm^3  mass 4.96 g (PLA)
+wrote bracket.sb
+$ sketchbillet_cli run --open bracket.sb --save bracket.sb feature.add_box size=5,20,40 name=Upright
+bracket: 2 steps
+  Base         ok  volume 4000.00 mm^3  mass 4.96 g (PLA)
+  Upright      ok  volume 4000.00 mm^3  mass 4.96 g (PLA)
+wrote bracket.sb
+$ sketchbillet_cli run --open bracket.sb --save bracket.sb feature.add_boolean operation=union a=Base b=Upright name=Bracket
+bracket: 3 steps
+  Base         ok  volume 4000.00 mm^3
+  Upright      ok  volume 4000.00 mm^3
+  Bracket      ok  volume 7500.00 mm^3  mass 9.30 g (PLA)
+wrote bracket.sb
+$ sketchbillet_cli run --open bracket.sb --save bracket.sb feature.add_plane plane=xz offset=-10 name=Middle
+bracket: 4 steps
+  Base         ok  volume 4000.00 mm^3
+  Upright      ok  volume 4000.00 mm^3
+  Bracket      ok  volume 7500.00 mm^3  mass 9.30 g (PLA)
+  Middle       ok  plane through 0.00,10.00,0.00 mm, facing 0.00,-1.00,0.00
+wrote bracket.sb
+$ sketchbillet_cli run --open bracket.sb --save bracket.sb feature.add_sketch on=Middle name=RibLine
+bracket: 5 steps
+  Base         ok  volume 4000.00 mm^3
+  Upright      ok  volume 4000.00 mm^3
+  Bracket      ok  volume 7500.00 mm^3  mass 9.30 g (PLA)
+  Middle       ok  plane through 0.00,10.00,0.00 mm, facing 0.00,-1.00,0.00
+  RibLine      ok  empty
+wrote bracket.sb
+$ sketchbillet_cli run --open bracket.sb --save bracket.sb sketch.add_line sketch=RibLine from=5,35 to=35,5
+bracket: 5 steps
+  Base         ok  volume 4000.00 mm^3
+  Upright      ok  volume 4000.00 mm^3
+  Bracket      ok  volume 7500.00 mm^3  mass 9.30 g (PLA)
+  Middle       ok  plane through 0.00,10.00,0.00 mm, facing 0.00,-1.00,0.00
+  RibLine      ok  1 line, 0 constraints, free to move 4 ways
+wrote bracket.sb
+$ sketchbillet_cli run --open bracket.sb --save bracket.sb feature.add_rib sketch=RibLine name=Rib1
+bracket: 6 steps
+  Base         ok  volume 4000.00 mm^3
+  Upright      ok  volume 4000.00 mm^3
+  Bracket      ok  volume 7500.00 mm^3
+  Middle       ok  plane through 0.00,10.00,0.00 mm, facing 0.00,-1.00,0.00
+  RibLine      ok  1 line, 0 constraints, free to move 4 ways
+  Rib1         ok  volume 9300.00 mm^3  mass 11.53 g (PLA)
+wrote bracket.sb
+```
+
+The rib's faces are its top, along the line, and its front and back sides; the
+bracket's faces keep their names:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli open bracket.sb --faces Rib1
+bracket: 6 steps
+  Base         ok  volume 4000.00 mm^3
+  Upright      ok  volume 4000.00 mm^3
+  Bracket      ok  volume 7500.00 mm^3
+  Middle       ok  plane through 0.00,10.00,0.00 mm, facing 0.00,-1.00,0.00
+  RibLine      ok  1 line, 0 constraints, free to move 4 ways
+  Rib1         ok  volume 9300.00 mm^3  mass 11.53 g (PLA)
+faces of Rib1: 17
+   1  flat        100.00 mm^2  at 2.50,10.00,0.00  bottom of Base and others joined
+   2  flat        700.00 mm^2  at 22.50,10.00,0.00  bottom of Base
+   3  flat         25.00 mm^2  at 2.50,0.00,2.50  front side of Base and others joined
+   4  flat        175.00 mm^2  at 22.50,0.00,2.50  front side of Base
+   5  flat        100.00 mm^2  at 0.00,10.00,2.50  left side of Base and others joined
+   6  flat        100.00 mm^2  at 40.00,10.00,2.50  right side of Base
+   7  flat         25.00 mm^2  at 2.50,20.00,2.50  back side of Base and others joined
+   8  flat        175.00 mm^2  at 22.50,20.00,2.50  back side of Base
+   9  flat        580.00 mm^2  at 23.02,10.00,5.00  top of Base
+  10  flat        450.00 mm^2  at 15.00,8.00,15.00  front side of Rib1
+  11  flat        450.00 mm^2  at 15.00,12.00,15.00  back side of Rib1
+  12  flat        169.71 mm^2  at 20.00,10.00,20.00  top of Rib1
+  13  flat        175.00 mm^2  at 2.50,0.00,22.50  front side of Upright
+  14  flat        700.00 mm^2  at 0.00,10.00,22.50  left side of Upright
+  15  flat        175.00 mm^2  at 2.50,20.00,22.50  back side of Upright
+  16  flat        580.00 mm^2  at 5.00,10.00,23.02  right side of Upright
+  17  flat        100.00 mm^2  at 2.50,10.00,40.00  top of Upright
+```
+
+A line that stops short of the body says how far off its end is: here 10 mm
+above the base, but 7.07 mm from the nearest place on the body, Rib1's slanted
+top (by default a rib goes on the last body before its sketch, Rib1):
+
+<!-- cli-example exit=1 -->
+```console
+$ sketchbillet_cli run --open bracket.sb --save short.sb feature.add_sketch on=Middle name=Short
+bracket: 7 steps
+  Base         ok  volume 4000.00 mm^3
+  Upright      ok  volume 4000.00 mm^3
+  Bracket      ok  volume 7500.00 mm^3
+  Middle       ok  plane through 0.00,10.00,0.00 mm, facing 0.00,-1.00,0.00
+  RibLine      ok  1 line, 0 constraints, free to move 4 ways
+  Rib1         ok  volume 9300.00 mm^3  mass 11.53 g (PLA)
+  Short        ok  empty
+wrote short.sb
+$ sketchbillet_cli run --open short.sb --save short.sb sketch.add_line sketch=Short from=5,35 to=35,15
+bracket: 7 steps
+  Base         ok  volume 4000.00 mm^3
+  Upright      ok  volume 4000.00 mm^3
+  Bracket      ok  volume 7500.00 mm^3
+  Middle       ok  plane through 0.00,10.00,0.00 mm, facing 0.00,-1.00,0.00
+  RibLine      ok  1 line, 0 constraints, free to move 4 ways
+  Rib1         ok  volume 9300.00 mm^3  mass 11.53 g (PLA)
+  Short        ok  1 line, 0 constraints, free to move 4 ways
+wrote short.sb
+$ sketchbillet_cli run --open short.sb feature.add_rib sketch=Short name=Gap
+bracket: 8 steps
+  Base         ok  volume 4000.00 mm^3
+  Upright      ok  volume 4000.00 mm^3
+  Bracket      ok  volume 7500.00 mm^3
+  Middle       ok  plane through 0.00,10.00,0.00 mm, facing 0.00,-1.00,0.00
+  RibLine      ok  1 line, 0 constraints, free to move 4 ways
+  Rib1         ok  volume 9300.00 mm^3
+  Short        ok  1 line, 0 constraints, free to move 4 ways
+  Gap          failed
+    error [kernel.rib.ends]: Gap: The rib's line must touch the body at both ends, but its end is 7.07 mm away from it. Move that end onto the body.
 ```
 
 ## feature.add_hole

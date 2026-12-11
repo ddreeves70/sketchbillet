@@ -44,6 +44,7 @@
 #include "sb/model/Material.h"
 #include "sb/model/Mirror.h"
 #include "sb/model/Pattern.h"
+#include "sb/model/Rib.h"
 #include "sb/model/Shell.h"
 #include "sb/model/Sweep.h"
 #include "sb/plugin/Events.h"
@@ -1140,6 +1141,7 @@ private:
             case model::FeatureType::Revolve:  // see addRevolve()
             case model::FeatureType::Sweep:    // see addSweep()
             case model::FeatureType::Loft:     // see addLoft()
+            case model::FeatureType::Rib:      // see addRib()
             case model::FeatureType::Hole:     // see addHole()
             case model::FeatureType::Pattern:  // see addPattern()
             case model::FeatureType::Mirror:   // see addMirror()
@@ -1328,6 +1330,7 @@ private:
         if (f.type() == model::FeatureType::Revolve) addRevolve(form);
         if (f.type() == model::FeatureType::Sweep) addSweep(form);
         if (f.type() == model::FeatureType::Loft) addLoft(form);
+        if (f.type() == model::FeatureType::Rib) addRib(form);
         if (f.type() == model::FeatureType::Hole) addHole(form, static_cast<const model::HoleFeature&>(f));
         if (f.type() == model::FeatureType::Pattern) addPattern(form);
         if (f.type() == model::FeatureType::Mirror) addMirror(form);
@@ -1465,6 +1468,54 @@ private:
             sides->setCurrentIndex(static_cast<const Loft&>(g).straight() ? 1 : 0);
         });
         addOperation<Loft>(form, tr("(a tapered pocket)"));
+    }
+
+    void addRib(QFormLayout* form) {
+        using Rib = model::RibFeature;
+        addSketchName<Rib>(form);
+        auto* body = new QComboBox(form_);
+        body->setObjectName(QStringLiteral("body"));
+        body->setToolTip(tr("The body the rib goes on: one made before this step."));
+        form->addRow(tr("Body"), body);
+        connect(body, &QComboBox::activated, this, [this, body](int index) {
+            const auto id = FeatureId::parse(body->itemData(index).toString().toStdString());
+            if (!id) return;
+            edit(QStringLiteral("body"), [id](model::Feature& g) { static_cast<Rib&>(g).setBody(*id); });
+        });
+        updaters_.push_back([this, body](const model::Feature& g) {
+            const auto& rib = static_cast<const Rib&>(g);
+            body->clear();
+            if (const auto* d = design()) {
+                for (const auto& id : bodiesBefore(*d, rib.id())) {
+                    body->addItem(QString::fromStdString(d->find(id)->name()),
+                                  QString::fromStdString(id.toString()));
+                }
+            }
+            body->setCurrentIndex(body->findData(QString::fromStdString(rib.body().toString())));
+        });
+        addNumber(
+            form, QStringLiteral("thickness"), tr("Thickness"),
+            [](const model::Feature& g) { return static_cast<const Rib&>(g).thickness(); },
+            [](model::Feature& g, double v) { static_cast<Rib&>(g).setThickness(v); });
+        addSide<Rib>(form, {tr("Out of the front"), tr("Out of the back"), tr("Centered on the sketch")},
+                     tr("Where the wall is: centered on the sketch's plane, or all on one side of it."));
+        auto* grow = new QComboBox(form_);
+        grow->setObjectName(QStringLiteral("grow"));
+        grow->addItem(tr("Toward the body"), static_cast<int>(kernel::RibGrow::Auto));
+        grow->addItem(tr("Left of the line"), static_cast<int>(kernel::RibGrow::Left));
+        grow->addItem(tr("Right of the line"), static_cast<int>(kernel::RibGrow::Right));
+        grow->addItem(tr("Both ways"), static_cast<int>(kernel::RibGrow::Both));
+        grow->setToolTip(
+            tr("Which way the wall grows from the line until it meets the body. Left and right "
+               "are as the line goes from where it starts, seen from the sketch's front."));
+        form->addRow(tr("Grows"), grow);
+        connect(grow, &QComboBox::activated, this, [this, grow](int index) {
+            const auto g2 = static_cast<kernel::RibGrow>(grow->itemData(index).toInt());
+            edit(QStringLiteral("grow"), [g2](model::Feature& g) { static_cast<Rib&>(g).setGrow(g2); });
+        });
+        updaters_.push_back([grow](const model::Feature& g) {
+            grow->setCurrentIndex(grow->findData(static_cast<int>(static_cast<const Rib&>(g).grow())));
+        });
     }
 
     // A line in a step's sketch, to turn or coil round: the sketch's x or y axis,

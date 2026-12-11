@@ -230,6 +230,26 @@ public:
     ///         and End (the last).
     virtual OpResult loft(const std::vector<LoftSection>& sections, bool straight) = 0;
 
+    /// Adds a rib to a body: a thin wall from a line, grown in the line's plane
+    /// until it meets the body, like a triangle under a slanted line across the
+    /// inside corner of an L bracket.
+    /// @param body The solid to add it to.
+    /// @param line The line (see SweepPath): its pieces joined end to end, open,
+    ///        each end touching the body, with empty space between it and the
+    ///        body on the side it grows.
+    /// @param front How far the wall reaches out of the line's plane, to its front
+    ///        (mm, 0 or more).
+    /// @param back How far it reaches out of the back (mm, 0 or more): the wall is
+    ///        front + back thick, more than 0.
+    /// @param grow Which way it grows from the line (see RibGrow).
+    /// @return The body with the rib joined on, or diagnostics if the line is
+    ///         closed or the wall has no thickness, or on no side it grows does
+    ///         the wall meet the body all round. Its history: the body's faces from
+    ///         its Face (input 0); the rib's top from the Path piece it was grown
+    ///         from; its walls from Start (the back one) and End (the front one).
+    virtual OpResult rib(const ShapeHandle& body, const SweepPath& line, double front, double back,
+                         RibGrow grow) = 0;
+
     /// Reflects a copy of a shape across a plane, as in a mirror: a left-hand
     /// part becomes a right-hand one. The shape itself isn't changed.
     /// @param shape The shape to reflect.

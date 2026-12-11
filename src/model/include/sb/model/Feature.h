@@ -40,6 +40,7 @@ enum class FeatureType {
     Import,    ///< An ImportFeature (sb/model/Import.h): a part from another program.
     Sweep,     ///< A SweepFeature (sb/model/Sweep.h): shapes carried along a path.
     Loft,      ///< A LoftFeature (sb/model/Loft.h): a solid blending through two or more shapes.
+    Rib,       ///< A RibFeature (sb/model/Rib.h): a thin wall from a sketch's line, onto a body.
 };
 
 /// The flat plane a sketch is drawn on.

@@ -19,6 +19,7 @@
 #include <BRepBuilderAPI_NurbsConvert.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
@@ -1411,6 +1412,197 @@ public:
             return out;
         } catch (const Standard_Failure& e) {
             return failed("kernel.loft.failed", "The shapes couldn't be lofted into a solid.", describe(e));
+        }
+    }
+
+    OpResult rib(const ShapeHandle& body, const SweepPath& line, double front, double back,
+                 RibGrow grow) override {
+        const TopoDS_Shape* target = unwrap(body);
+        if (!target) return failed("kernel.rib.input", "A rib needs a body to go on.");
+        if (line.pieces.empty()) {
+            return failed(
+                "kernel.rib.line",
+                "A rib needs a line: lines, arcs or splines joined end to end. Draw one in a sketch.");
+        }
+        if (line.closed) {
+            return failed(
+                "kernel.rib.closed",
+                "A rib's line must have two ends, each touching the body, not go all the way round. "
+                "Draw a line from one place on the body to another.");
+        }
+        if (!(front >= 0) || !(back >= 0) || !(front + back > 1e-9)) {
+            return failed("kernel.rib.thickness",
+                          "A rib needs a thickness of more than 0 mm, like 4. Give it one.");
+        }
+        const Vec3& x = line.plane.xAxis;
+        const Vec3& y = line.plane.yAxis;
+        const double lx = std::sqrt(x.x * x.x + x.y * x.y + x.z * x.z);
+        const double ly = std::sqrt(y.x * y.x + y.y * y.y + y.z * y.z);
+        if (lx < 1e-9 || ly < 1e-9 || std::abs(x.x * y.x + x.y * y.y + x.z * y.z) > 1e-9 * lx * ly) {
+            return failed(
+                "kernel.rib.line",
+                "A line's plane's x and y directions must be square to each other and not 0, 0, 0.");
+        }
+        try {
+            const gp_Dir dx(x.x, x.y, x.z), dy(y.x, y.y, y.z);
+            const gp_Dir n = dx.Crossed(dy);
+            // The line, drawn `back` mm behind its plane, so the slab grown from it
+            // reaches from there to `front` mm in front.
+            Plane behind = line.plane;
+            behind.origin = {behind.origin.x - n.X() * back, behind.origin.y - n.Y() * back,
+                             behind.origin.z - n.Z() * back};
+            const gp_Ax3 axes(gp_Pnt(behind.origin.x, behind.origin.y, behind.origin.z), n, dx);
+            std::string why;
+            std::vector<TopoDS_Edge> made;
+            const auto wire = WireMaker(behind, axes).make(line.pieces, why, made, false);
+            if (!wire) return failed("kernel.rib.line", why + " (the rib's line)");
+
+            // Its two ends, as the line goes; and its middle, back in its plane.
+            const auto endOf = [](const TopoDS_Edge& e, bool last) {
+                BRepAdaptor_Curve c(e);
+                const bool reversed = e.Orientation() == TopAbs_REVERSED;
+                return c.Value(reversed != last ? c.LastParameter() : c.FirstParameter());
+            };
+            const gp_Pnt a = endOf(made.front(), false), b = endOf(made.back(), true);
+            const gp_Vec chord(a, b);
+            if (chord.Magnitude() < 1e-6) {
+                return failed(
+                    "kernel.rib.closed",
+                    "A rib's line must have two ends, each touching the body, not go all the way round. "
+                    "Draw a line from one place on the body to another.");
+            }
+            const gp_Vec lift = gp_Vec(n) * back;
+            const TopoDS_Edge& mid = made[made.size() / 2];
+            BRepAdaptor_Curve midCurve(mid);
+            const gp_Pnt middle =
+                midCurve.Value((midCurve.FirstParameter() + midCurve.LastParameter()) / 2).Translated(lift);
+            const gp_Vec left = gp_Vec(n).Crossed(chord).Normalized();
+
+            // Both ends on the body (on it, or in it).
+            for (const auto& [end, which] : {std::pair{a, "start"}, std::pair{b, "end"}}) {
+                const gp_Pnt p = end.Translated(lift);
+                BRepClass3d_SolidClassifier where(*target, p, 1e-6);
+                if (where.State() == TopAbs_IN || where.State() == TopAbs_ON) continue;
+                BRepExtrema_DistShapeShape gap(*target, BRepBuilderAPI_MakeVertex(p).Vertex());
+                char mm[32];
+                std::snprintf(mm, sizeof mm, "%.2f", gap.IsDone() ? gap.Value() : 0.0);
+                return failed("kernel.rib.ends",
+                              std::string("The rib's line must touch the body at both ends, but its ") +
+                                  which + " is " + mm + " mm away from it. Move that end onto the body.");
+            }
+            Bnd_Box box;
+            BRepBndLib::Add(*target, box);
+            const double far = 2 * std::sqrt(box.SquareExtent()) + 2 * chord.Magnitude() + 10;
+
+            // On one side: the region between the line and a long way off, as a slab;
+            // less the body; the piece at the line, if it stops at the body.
+            struct Grown {
+                TopoDS_Shape piece;
+                std::vector<std::pair<TopoDS_Shape, Origin>> faces;  // the piece's faces, by origin
+                double volume = 0;
+            };
+            const auto growTo = [&](double side) -> std::optional<Grown> {
+                const gp_Vec out = left * (side * far);
+                BRepBuilderAPI_MakeWire w;
+                for (const auto& e : made) w.Add(e);
+                const gp_Pnt b2 = b.Translated(out), a2 = a.Translated(out);
+                w.Add(BRepBuilderAPI_MakeEdge(b, b2).Edge());
+                w.Add(BRepBuilderAPI_MakeEdge(b2, a2).Edge());
+                w.Add(BRepBuilderAPI_MakeEdge(a2, a).Edge());
+                if (!w.IsDone()) return std::nullopt;
+                BRepBuilderAPI_MakeFace face(w.Wire(), Standard_True);
+                if (!face.IsDone()) return std::nullopt;
+                BRepPrimAPI_MakePrism slab(face.Face(), gp_Vec(n) * (front + back));
+                if (!slab.IsDone()) return std::nullopt;
+                std::vector<std::pair<TopoDS_Shape, Origin>> from;
+                for (std::size_t k = 0; k < made.size(); ++k) {
+                    for (const auto& g : slab.Generated(made[k]))
+                        from.push_back({g, {0, OriginKind::Path, static_cast<int>(k)}});
+                }
+                from.push_back({slab.FirstShape(), {0, OriginKind::Start, -1}});
+                from.push_back({slab.LastShape(), {0, OriginKind::End, -1}});
+                BRepAlgoAPI_Cut cut(slab.Shape(), *target);
+                if (!cut.IsDone()) return std::nullopt;
+                for (TopExp_Explorer ex(cut.Shape(), TopAbs_SOLID); ex.More(); ex.Next()) {
+                    const TopoDS_Shape& piece = ex.Current();
+                    // The piece at the line's middle...
+                    BRepExtrema_DistShapeShape touch(piece, BRepBuilderAPI_MakeVertex(middle).Vertex());
+                    if (!touch.IsDone() || touch.Value() > 1e-6) continue;
+                    // ...that doesn't run off to the slab's far side.
+                    for (TopExp_Explorer v(piece, TopAbs_VERTEX); v.More(); v.Next()) {
+                        if (gp_Vec(a, BRep_Tool::Pnt(TopoDS::Vertex(v.Current()))).Dot(left * side) > far / 2)
+                            return std::nullopt;
+                    }
+                    Grown kept{piece, {}, volumeOf(piece)};
+                    const Maps in(piece);
+                    for (const auto& [f, o] : from) {
+                        std::vector<TopoDS_Shape> now;
+                        if (in.faces.FindIndex(f) > 0) now.push_back(f);
+                        for (const auto& m : cut.Modified(f)) now.push_back(m);
+                        for (const auto& g : now)
+                            if (in.faces.FindIndex(g) > 0) kept.faces.push_back({g, o});
+                    }
+                    return kept;
+                }
+                return std::nullopt;
+            };
+            std::vector<Grown> grown;
+            const auto onLeft = grow == RibGrow::Right ? std::nullopt : growTo(1);
+            const auto onRight = grow == RibGrow::Left ? std::nullopt : growTo(-1);
+            if (grow == RibGrow::Auto && onLeft && onRight) {
+                grown.push_back(onLeft->volume <= onRight->volume ? *onLeft : *onRight);
+            } else {
+                if (onLeft) grown.push_back(*onLeft);
+                if (onRight) grown.push_back(*onRight);
+            }
+            const bool missing = grown.empty() || (grow == RibGrow::Both && grown.size() < 2);
+            if (missing) {
+                return failed(
+                    "kernel.rib.reach",
+                    "The rib's wall doesn't meet the body: its line must touch the body at both ends, "
+                    "with an empty space between them for the wall to fill. Draw the line from one face "
+                    "of the body to another.");
+            }
+
+            // Joined onto the body.
+            TopTools_ListOfShape args, tools;
+            args.Append(*target);
+            for (const auto& g : grown) tools.Append(g.piece);
+            BRepAlgoAPI_Fuse fuse;
+            fuse.SetArguments(args);
+            fuse.SetTools(tools);
+            fuse.Build();
+            const auto bad = [] {
+                return failed("kernel.rib.failed", "The rib couldn't be joined onto the body.");
+            };
+            if (!fuse.IsDone() || fuse.Shape().IsNull()) return bad();
+            TopoDS_Shape made3d = fuse.Shape();
+            int solids = 0;
+            for (TopExp_Explorer ex(made3d, TopAbs_SOLID); ex.More(); ex.Next()) {
+                made3d = ex.Current();
+                ++solids;
+            }
+            if (solids != 1 || !BRepCheck_Analyzer(made3d).IsValid()) return bad();
+
+            OpResult result{wrap(made3d), {}, {}};
+            const Maps res(made3d);
+            result.history.faces.resize(static_cast<std::size_t>(res.faces.Extent()));
+            const auto mark = [&](const TopoDS_Shape& f, const Origin& o) {
+                std::vector<TopoDS_Shape> now;
+                if (res.faces.FindIndex(f) > 0) now.push_back(f);
+                for (const auto& m : fuse.Modified(f)) now.push_back(m);
+                for (const auto& g : now) {
+                    const int at = res.faces.FindIndex(g);
+                    if (at > 0) result.history.faces[static_cast<std::size_t>(at - 1)] = {o};
+                }
+            };
+            const Maps was(*target);
+            for (int i = 1; i <= was.faces.Extent(); ++i) mark(was.faces(i), {0, OriginKind::Face, i - 1});
+            for (const auto& g : grown)
+                for (const auto& [f, o] : g.faces) mark(f, o);
+            return result;
+        } catch (const Standard_Failure& e) {
+            return failed("kernel.rib.failed", "The rib couldn't be joined onto the body.", describe(e));
         }
     }
 

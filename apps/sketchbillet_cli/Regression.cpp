@@ -237,6 +237,24 @@ Outcome build(IKernel& k, const json& c, const std::filesystem::path& dir) {
                     sections.push_back({{}, vec3(section)});
             }
             r = k.loft(sections, step.value("sides", std::string("smooth")) == "straight");
+        } else if (op == "rib") {
+            // A wall from a line (`path`, pieces in `plane`, like a sweep's) onto `body`:
+            // `front` and `back` mm out of the plane (default 2 each), `grow` "auto"
+            // (default), "left", "right" or "both".
+            kernel::SweepPath line;
+            if (step.contains("plane")) {
+                const auto& pl = step.at("plane");
+                line.plane = {vec3(pl.value("origin", json::array({0, 0, 0}))), vec3(pl.at("x")),
+                              vec3(pl.at("y"))};
+            }
+            line.pieces = loop2(step.at("path"));
+            const std::string grow = step.value("grow", std::string("auto"));
+            r = k.rib(shapes.at(step.at("body").get<std::string>()), line, step.value("front", 2.0),
+                      step.value("back", 2.0),
+                      grow == "left"    ? kernel::RibGrow::Left
+                      : grow == "right" ? kernel::RibGrow::Right
+                      : grow == "both"  ? kernel::RibGrow::Both
+                                        : kernel::RibGrow::Auto);
         } else if (op == "helix") {
             // A face carried round and up a helix: `about` a point on its axis (default
             // 0, 0, 0), `axis` its direction (default up), `pitch` mm per turn, `turns`,

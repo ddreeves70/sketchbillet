@@ -192,6 +192,30 @@ Then, to make the change:
 $ sketchbillet_cli run --open part.sb --save part.sb sketch.set_value sketch=StripSketch constraint=Length value=80
 ```
 
+### Ribbed angle bracket
+
+![An L-shaped angle bracket with a thin triangular rib in its inside corner](images/ref-ribbed-angle-bracket.png)
+
+An angle bracket for joining two boards at a right angle: two plates 60 mm long, both 30 mm wide and 5 mm thick, and a rib 4 mm thick filling the corner between them so the angle stays square. The rib is drawn as one slanted line on a plane through the bracket's middle.
+
+**Uses:** boxes and union, construction plane, sketch, rib. **Try:** make the rib 8 mm thick instead of 4 mm (Rib's Thickness), for a stiffer bracket.
+
+```console
+$ sketchbillet_cli run --save part.sb feature.add_box size=60,30,5 name=Arm
+$ sketchbillet_cli run --open part.sb --save part.sb feature.add_box size=5,30,60 name=Plate
+$ sketchbillet_cli run --open part.sb --save part.sb feature.add_boolean operation=union a=Arm b=Plate name=Bracket
+$ sketchbillet_cli run --open part.sb --save part.sb feature.add_plane plane=xz offset=-15 name=Middle
+$ sketchbillet_cli run --open part.sb --save part.sb feature.add_sketch on=Middle name=RibLine
+$ sketchbillet_cli run --open part.sb --save part.sb sketch.add_line sketch=RibLine from=5,50 to=50,5
+$ sketchbillet_cli run --open part.sb --save part.sb feature.add_rib sketch=RibLine thickness=4 name=Rib
+```
+
+Then, to make the change:
+
+```console
+$ sketchbillet_cli run --open part.sb --save part.sb feature.set_value feature=Rib setting=thickness value=8
+```
+
 ## Enclosures
 
 ### Box with screw bosses
