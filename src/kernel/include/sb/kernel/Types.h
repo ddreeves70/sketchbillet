@@ -119,6 +119,16 @@ struct Helix {
     bool leftHanded = false;  ///< True to turn the left-hand way about the direction (a left-hand thread).
 };
 
+/// Which way a rib grows from its line, in the line's plane (see IKernel::rib()).
+/// Left and right are as you go along the line from its start, seen from the
+/// front of its plane (the side it faces).
+enum class RibGrow {
+    Auto,   ///< Toward the body: the side whose wall meets it (the smaller, if both do).
+    Left,   ///< To the left of the line.
+    Right,  ///< To the right of the line.
+    Both,   ///< Both ways, each until it meets the body.
+};
+
 /// An axis-aligned bounding box, in millimeters.
 struct Box3 {
     Point3 min;  ///< Corner with the smallest x, y and z.
@@ -272,8 +282,8 @@ enum class OriginKind {
               ///< face.
     Vertex,   ///< A vertex of an input: the piece was made from it, like a fillet's corner.
     Curve,    ///< A curve of the outline given to IKernel::makeFace(): outline first, then each hole.
-    Start,    ///< An extrude's or revolve's face where it starts (the face it swept).
-    End,      ///< An extrude's or revolve's face where it ends.
+    Start,    ///< An extrude's or revolve's face where it starts (the face it swept); a rib's back wall.
+    End,      ///< An extrude's or revolve's face where it ends; a rib's front wall.
     Inside,   ///< A shell's inside wall: the inside of Face index of the input.
     Path,     ///< A piece of a sweep's path: index is its number in SweepPath::pieces. A sweep's side
               ///< face has two origins: the face's Edge it was swept from, and the Path piece it runs

@@ -13,6 +13,7 @@
 #include "sb/model/Loft.h"
 #include "sb/model/Mirror.h"
 #include "sb/model/Pattern.h"
+#include "sb/model/Rib.h"
 #include "sb/model/Shell.h"
 #include "sb/model/Sweep.h"
 #include "sb/sketch/Profiles.h"
@@ -789,6 +790,84 @@ Built LoftFeature::build(kernel::IKernel& kernel, const ResultLookup& earlier) c
     }
     for (const auto& section : in) addShapeNotes(out, section.shapes);
     return out;
+}
+
+// ---------------------------------------------------------------------------
+// Rib
+// ---------------------------------------------------------------------------
+
+RibFeature::RibFeature(std::string name, FeatureId sketch, FeatureId body)
+    : RibFeature(FeatureId::generate(), std::move(name), sketch, body) {}
+
+RibFeature::RibFeature(FeatureId id, std::string name, FeatureId sketch, FeatureId body)
+    : Feature(id, std::move(name)), sketch_(sketch), body_(body) {}
+
+std::vector<StepNumber> RibFeature::numbers() const {
+    return {{"thickness", kLength, true}};
+}
+
+std::optional<double> RibFeature::number(std::string_view key) const {
+    if (key == "thickness") return thickness_;
+    return std::nullopt;
+}
+
+bool RibFeature::setNumber(std::string_view key, double value) {
+    if (key != "thickness") return false;
+    thickness_ = value;
+    return true;
+}
+
+Built RibFeature::build(kernel::IKernel& kernel, const ResultLookup& earlier) const {
+    const FeatureResult* r = earlier.resultOf(sketch_);
+    if (!r || !r->sketch || !r->sketch->ok() || !r->plane)
+        return extrudeFailed("rib.sketch", "Rib needs a sketch that solved. Fix the sketch first.");
+    const auto* target = earlier.shapeOf(body_);
+    if (!target) {
+        return extrudeFailed(
+            "rib.no_body",
+            name() + " needs a body to go on. Pick one in Properties, or make the body first.");
+    }
+    // The line: the sketch's lines, arcs and splines, joined end to end.
+    const sketch::Sketch drawn{r->sketch->entities, {}};
+    const auto found = sketch::findPath(drawn);
+    if (!found.issues.empty())
+        return extrudeFailed("rib.line", name() + "'s line: " + found.issues.front().message);
+    if (found.closed) {
+        return extrudeFailed("rib.closed",
+                             name() +
+                                 "'s line goes all the way round. A rib's line has two ends, each "
+                                 "touching the body: draw it from one face of the body to another.");
+    }
+    std::vector<EntityId> curves;
+    const sketch::Loop chain{found.edges, 0};
+    const kernel::SweepPath line{
+        {r->plane->origin, r->plane->x, r->plane->y}, toKernel(chain, drawn, curves), false};
+    const double front = side_ == ExtrudeSide::Both  ? thickness_ / 2
+                         : side_ == ExtrudeSide::One ? thickness_
+                                                     : 0;
+    auto made = kernel.rib(*target, line, front, thickness_ - front, grow_);
+    if (!made.ok()) {
+        if (!made.issues.empty()) made.issues.front().message = name() + ": " + made.issues.front().message;
+        return {made, nullptr};
+    }
+    // The body's faces keep their names; the rib's are named for the line.
+    const std::string me = shortId(id().toString());
+    const std::string first = shortId(std::min_element(curves.begin(), curves.end())->toString());
+    return carried(kernel, std::move(made), {namesOf(earlier, body_)}, id(),
+                   [&](const kernel::Origin& o) -> std::string {
+                       switch (o.kind) {
+                           case kernel::OriginKind::Path: {
+                               const auto k = static_cast<std::size_t>(o.index);
+                               return k < curves.size() ? me + "/top:" + shortId(curves[k].toString()) : "";
+                           }
+                           case kernel::OriginKind::Start:
+                               return me + "/back:" + first;
+                           case kernel::OriginKind::End:
+                               return me + "/front:" + first;
+                           default:
+                               return "";
+                       }
+                   });
 }
 
 // ---------------------------------------------------------------------------

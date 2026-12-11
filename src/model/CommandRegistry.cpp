@@ -21,6 +21,7 @@
 #include "sb/model/Loft.h"
 #include "sb/model/Mirror.h"
 #include "sb/model/Pattern.h"
+#include "sb/model/Rib.h"
 #include "sb/model/Shell.h"
 #include "sb/model/Sweep.h"
 
@@ -891,6 +892,78 @@ CommandRegistry makeBuiltin() {
             auto step = std::make_unique<LoftFeature>(argText(a, "name", doc.uniqueName("Loft")), sections);
             step->setStraight(argText(a, "sides", "smooth") == "straight");
             step->setOperation(operation, body);
+            return std::make_unique<AddFeatureCommand>(std::move(step));
+        });
+
+    r.add(
+        {"feature.add_rib",
+         "Rib",
+         "Adds a thin wall to a body from a line in a sketch, like a triangle filling the inside corner of "
+         "an L "
+         "bracket: the wall grows from the line, in the sketch's plane, until it meets the body. The line is "
+         "the sketch's lines, arcs and splines joined end to end, with each end touching the body.",
+         {{"sketch", ArgType::FeatureRef, "The sketch with the line, like Sketch2.", true, {}},
+          {"body",
+           ArgType::FeatureRef,
+           "The body it goes on, like Bracket. Default the body the sketch is on, or the last body made "
+           "before "
+           "it.",
+           false,
+           {}},
+          {"thickness", ArgType::Number, "How thick the wall is, in mm. Default 4.", false, {}},
+          {"side",
+           ArgType::Choice,
+           "both (centered on the sketch's plane), one (out of its front) or flip (out of its back). Default "
+           "both.",
+           false,
+           {"both", "one", "flip"}},
+          {"grow",
+           ArgType::Choice,
+           "Which way it grows from the line: auto (toward the body), left, right (as the line goes from its "
+           "start, seen from the sketch's front) or both. Default auto.",
+           false,
+           {"auto", "left", "right", "both"}},
+          {"name", ArgType::Text, "Step name. Default Rib1, Rib2, ...", false, {}}}},
+        [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
+            auto problem = [](std::string code, std::string message) {
+                return std::make_unique<ProblemCommand>(
+                    Diagnostic{std::move(code), Severity::Error, std::move(message), {}});
+            };
+            const auto* sketch = dynamic_cast<const SketchFeature*>(doc.find(argFeature(a, "sketch")));
+            if (!sketch)
+                return problem("rib.sketch", "Rib needs the sketch with its line, like sketch=Sketch2.");
+            FeatureId body = argFeature(a, "body");
+            if (body.isNil() && sketch->face()) body = doc.latestBody(sketch->face()->body);
+            if (body.isNil()) {
+                // The last body made before the sketch.
+                for (std::size_t i = 0; i < doc.featureCount(); ++i) {
+                    const auto& f = doc.featureAt(i);
+                    if (f.id() == sketch->id()) break;
+                    if (f.type() != FeatureType::Sketch && f.type() != FeatureType::Plane) body = f.id();
+                }
+            }
+            if (body.isNil()) {
+                return problem("rib.no_body",
+                               "A rib goes on a body, and there's none before " + sketch->name() +
+                                   ". Make the body first, or say which with body=, like body=Bracket.");
+            }
+            const double thickness = a.count("thickness") ? argNumber(a, "thickness") : 4.0;
+            if (!(thickness > 0)) {
+                return problem("rib.thickness",
+                               "A rib needs a thickness of more than 0 mm, like thickness=4.");
+            }
+            auto step =
+                std::make_unique<RibFeature>(argText(a, "name", doc.uniqueName("Rib")), sketch->id(), body);
+            step->setThickness(thickness);
+            const std::string side = argText(a, "side", "both");
+            step->setSide(side == "one"    ? ExtrudeSide::One
+                          : side == "flip" ? ExtrudeSide::Flip
+                                           : ExtrudeSide::Both);
+            const std::string grow = argText(a, "grow", "auto");
+            step->setGrow(grow == "left"    ? kernel::RibGrow::Left
+                          : grow == "right" ? kernel::RibGrow::Right
+                          : grow == "both"  ? kernel::RibGrow::Both
+                                            : kernel::RibGrow::Auto);
             return std::make_unique<AddFeatureCommand>(std::move(step));
         });
 

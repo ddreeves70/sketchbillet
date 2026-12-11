@@ -2,7 +2,7 @@
 
 > **Draft, for review.** Phase 4's last item (see the [roadmap](roadmap.md)),
 > after [Assemblies](assemblies.md) and [Drawings](drawings.md): "More features:
-> sweep, loft, draft, rib, thread." Parts 1 to 3 are built (see
+> sweep, loft, draft, rib, thread." Parts 1 to 4 are built (see
 > [Building it](#building-it)). The five questions were settled on Dec 10,
 > 2026, when this plan was merged as drafted (see [Choices](#choices)). Changes
 > to `sb_model`, `sb_kernel`, naming and the file format need a line-by-line
@@ -26,7 +26,7 @@ This page plans five new kinds of step for them, in the order they get built:
 | 1. Sweep | A sketch's shape swept along a path: a sketch's lines, arcs and splines | Done |
 | 2. Helix | A sweep along a coil: springs, spirals, and what threads are made of | Done |
 | 3. Loft | A solid that blends from one sketch's shape to the next, through two or more | Done |
-| 4. Rib | A thin wall from a sketch line, grown until it meets the body | Planned |
+| 4. Rib | A thin wall from a sketch line, grown until it meets the body | Done |
 | 5. Draft | Faces tilted a few degrees from a pull direction; and an extrude that tapers | Planned |
 | 6. Thread | A real thread on a round face, outside or inside, from the screw sizes, with room to fit when printed | Planned |
 | 7. Guides | The user's guide, reference parts, two tutorials | Planned |
@@ -195,6 +195,30 @@ draw one slanted line from the upright to the base, and click **Rib**: a wall
 `left:<curve>` and `right:<curve>` (left and right as you go along the line),
 and its top `top:<curve>`.
 
+**As built (Dec 2026):**
+
+- **Not on `BRepFeat_MakeLinearForm`:** the rib is the region between the line
+  and a long way off, on one side, thickened into a slab; less the body; the
+  piece at the line's middle, if it doesn't run off to the slab's far side (so
+  it meets the body all round); joined onto the body. Every face is traced
+  through the cut and the join, and the side that meets the body can be found
+  by trying both.
+- **Grows:** toward the body by default (the side that meets it; the smaller,
+  if both do), or left, right or both ways, as the line goes from its start,
+  seen from the sketch's front.
+- **Each end must touch the body** (`kernel.rib.ends`, with how far off it
+  is): otherwise a line stopping short could still make a wall, closed off by
+  the slab's side.
+- **Naming:** the walls are `front:<curve>` and `back:<curve>`, after the
+  sketch's front (the side its plane faces), not left and right: a wall is
+  flat across the whole rib, square to the sketch's plane's direction, so front
+  and back say which one it is. This needs the naming review.
+- **Thickness** is centered on the sketch's plane, or out of its front or
+  back, like an Extrude's side.
+
+**Volume, worked out by hand:** the region's area (a triangle under a slanted
+line across a square corner) times the thickness.
+
 ## 5. Draft
 
 **What the student does:** a box for an ice tray's mold, all its side faces
@@ -265,7 +289,7 @@ reference parts use.
   new command.
 - **Reference parts:** a bent handle (sweep), a spring (helix), a lamp shade
   (loft: hollow, with a volume worked out by hand; the square-to-round vase is
-  tutorial 13's), a ribbed shelf bracket (rib), an ice-tray mold (draft), and an
+  tutorial 13's), a ribbed angle bracket (rib), an ice-tray mold (draft), and an
   M6 bolt and nut and a jar's lid (thread), each checked against volumes worked
   out by hand, before and after a change.
 - **Tutorial 13: a vase.** A loft from a square to a circle, shelled, printed
@@ -320,7 +344,9 @@ thread (part 6) is a sweep along a helix.
 3. Loft (done, Dec 10, 2026): `IKernel::loft`, `feature.add_loft`, the **Loft**
    button, the lamp shade reference part and the `loft-square-frustum` and
    `loft-smooth-circles` corpus cases.
-4. Rib.
+4. Rib (done, Dec 10, 2026): `IKernel::rib`, `feature.add_rib`, the **Rib**
+   button, the ribbed angle bracket reference part and the
+   `rib-bracket-corner` corpus case.
 5. Draft, and Extrude's taper.
 6. Thread, and threads on drawings.
 7. Guides, tutorials 13 and 14, and the reference parts (each part above

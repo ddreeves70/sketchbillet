@@ -31,6 +31,7 @@
 #include "sb/model/Loft.h"
 #include "sb/model/Mirror.h"
 #include "sb/model/Pattern.h"
+#include "sb/model/Rib.h"
 #include "sb/model/Shell.h"
 #include "sb/model/Sweep.h"
 
@@ -812,6 +813,21 @@ json featureToJson(const Feature& f) {
             }
             break;
         }
+        case FeatureType::Rib: {
+            const auto& rib = static_cast<const model::RibFeature&>(f);
+            j["type"] = "Rib";
+            j["inputs"] = {{"sketch", rib.sketch().toString()}, {"body", rib.body().toString()}};
+            const auto grow = rib.grow();
+            j["params"] = {{"thickness", rib.thickness()},
+                           {"side", rib.side() == model::ExtrudeSide::One    ? "one"
+                                    : rib.side() == model::ExtrudeSide::Flip ? "flip"
+                                                                             : "both"},
+                           {"grow", grow == kernel::RibGrow::Left    ? "left"
+                                    : grow == kernel::RibGrow::Right ? "right"
+                                    : grow == kernel::RibGrow::Both  ? "both"
+                                                                     : "auto"}};
+            break;
+        }
         case FeatureType::Fillet:
         case FeatureType::Chamfer: {
             const auto& e = static_cast<const model::EdgeFeature&>(f);
@@ -1324,6 +1340,33 @@ std::unique_ptr<Feature> stepFromJson(const json& j, const FeatureId& id, std::s
         } else if (op != "new") {
             return bad("operation");
         }
+        return step;
+    }
+    if (type == "Rib") {
+        const auto input = [&](const char* key) {
+            return inputs.contains(key) && inputs[key].is_string()
+                       ? FeatureId::parse(inputs[key].get<std::string>())
+                       : std::nullopt;
+        };
+        const auto sketch = input("sketch");
+        const auto body = input("body");
+        if (!sketch) return bad("input sketch");
+        if (!body) return bad("input body");
+        auto step = std::make_unique<model::RibFeature>(id, name, *sketch, *body);
+        const auto thickness = readNumber(params.value("thickness", json()));
+        if (!thickness) return bad("thickness");
+        step->setThickness(*thickness);
+        const std::string side = params.value("side", std::string("both"));
+        if (side != "one" && side != "flip" && side != "both") return bad("side");
+        step->setSide(side == "one"    ? model::ExtrudeSide::One
+                      : side == "flip" ? model::ExtrudeSide::Flip
+                                       : model::ExtrudeSide::Both);
+        const std::string grow = params.value("grow", std::string("auto"));
+        if (grow != "auto" && grow != "left" && grow != "right" && grow != "both") return bad("grow");
+        step->setGrow(grow == "left"    ? kernel::RibGrow::Left
+                      : grow == "right" ? kernel::RibGrow::Right
+                      : grow == "both"  ? kernel::RibGrow::Both
+                                        : kernel::RibGrow::Auto);
         return step;
     }
     if (type == "Fillet" || type == "Chamfer") {

@@ -835,6 +835,32 @@ void registerModeling(plugin::PluginContext& ctx) {
             }
             return true;
         }});
+    // Rib: the line's sketch, and the body if it's picked too (or the last body before it).
+    ctx.addAction(ActionSpec{
+        .id = "sb.modeling.rib",
+        .text = "Rib",
+        .menu = "Model/Create",
+        .command = "feature.add_rib",
+        .fromSelection = {"sketch", "body"},
+        .fromSelectionAtLeast = 1,
+        .toolbar = true,
+        .icon = std::string(icons::modeling::rib_svg),
+        .tip =
+            "Add a thin wall to a body from a line in a sketch, like a triangle in the corner of a bracket: "
+            "draw the line from one face of the body to another, pick its sketch, and click Rib. It grows "
+            "until it meets the body. Change its thickness in Properties.",
+        .enabled = [&ctx] {
+            const auto& sel = ctx.selection();
+            const auto* doc = ctx.documents().find(sel.doc());
+            if (!doc || sel.features().empty() || sel.features().size() > 2) return false;
+            const auto* f = doc->find(sel.features().front());
+            if (!f || f->type() != model::FeatureType::Sketch) return false;
+            if (sel.features().size() == 2) {
+                const auto* b = doc->find(sel.features().back());
+                return b && b->type() != model::FeatureType::Sketch && b->type() != model::FeatureType::Plane;
+            }
+            return true;
+        }});
     // Hole: M3 clearance holes, through, at every point of the one sketch picked
     // (drawn on a face of the body); or one hole 10 mm in from two picked edges.
     ctx.addAction(ActionSpec{

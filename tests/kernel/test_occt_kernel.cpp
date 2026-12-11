@@ -1080,3 +1080,119 @@ TEST_CASE("a straight loft from a square to a diamond twists by an eighth of a t
     CHECK(k->massProps(twist.shape).volume == Approx(8000).epsilon(1e-6));
     CHECK(facesFrom(twist, OriginKind::Section) == 4);
 }
+
+// --- Rib ---------------------------------------------------------------------------
+
+namespace {
+
+// An L bracket 20 mm deep (y): a base 40 x 5 mm, and an upright 5 mm thick,
+// 40 mm tall. 4000 + 3500 = 7500 mm^3.
+ShapeHandle bracket(IKernel& k) {
+    const auto base = k.makeBox({0, 0, 0}, 40, 20, 5);
+    const auto upright = k.makeBox({0, 0, 0}, 5, 20, 40);
+    return k.boolean(BoolOp::Union, base.shape, upright.shape).shape;
+}
+
+// The plane through the bracket's middle, facing the front: x across, z up.
+const Plane kMiddle{{0, 10, 0}, {1, 0, 0}, {0, 0, 1}};
+
+SweepPath ribLine(Point2 from, Point2 to) {
+    return {kMiddle, {Edge2{Line2{from, to}}}, false};
+}
+
+int ribFaces(const OpResult& r, OriginKind kind) {
+    int n = 0;
+    for (const auto& from : r.history.faces)
+        if (!from.empty() && from[0].kind == kind) ++n;
+    return n;
+}
+
+}  // namespace
+
+TEST_CASE("a rib fills the corner of an L bracket under a slanted line", "[kernel][occt][rib]") {
+    auto k = sb::kernel::makeOcctKernel();
+    const auto body = bracket(*k);
+    REQUIRE(k->massProps(body).volume == Approx(7500));
+    // From the upright's inside face, 35 mm up, to the base's top, 35 mm along:
+    // a right triangle with legs of 30 mm, 4 mm thick, centered on the plane.
+    const auto ribbed = k->rib(body, ribLine({5, 35}, {35, 5}), 2, 2, RibGrow::Auto);
+    REQUIRE(ribbed.ok());
+    CHECK(k->validate(ribbed.shape).empty());
+    CHECK(k->massProps(ribbed.shape).volume == Approx(7500 + 30.0 * 30 / 2 * 4).epsilon(1e-9));
+    // Its top from the line, and its two walls; the body's faces keep theirs.
+    CHECK(ribFaces(ribbed, OriginKind::Path) == 1);
+    CHECK(ribFaces(ribbed, OriginKind::Start) == 1);
+    CHECK(ribFaces(ribbed, OriginKind::End) == 1);
+    CHECK(ribFaces(ribbed, OriginKind::Face) + 3 == static_cast<int>(ribbed.history.faces.size()));
+    // The front wall (End) is 2 mm out of the plane's front: it faces -y, so y = 8.
+    const auto parts = k->elements(ribbed.shape);
+    for (std::size_t i = 0; i < ribbed.history.faces.size(); ++i) {
+        const auto& from = ribbed.history.faces[i];
+        if (from.empty()) continue;
+        if (from[0].kind == OriginKind::End) CHECK(parts.faces[i].center.y == Approx(8));
+        if (from[0].kind == OriginKind::Start) CHECK(parts.faces[i].center.y == Approx(12));
+    }
+    // Going down from the upright to the base, the corner is on the line's right.
+    // Growing left runs off into the air: the line has nothing to meet there.
+    const auto away = k->rib(body, ribLine({5, 35}, {35, 5}), 2, 2, RibGrow::Left);
+    REQUIRE_FALSE(away.issues.empty());
+    CHECK(away.issues.at(0).code == "kernel.rib.reach");
+    CHECK(k->rib(body, ribLine({5, 35}, {35, 5}), 2, 2, RibGrow::Right).ok());
+}
+
+TEST_CASE("a rib's wall can be to one side of its plane", "[kernel][occt][rib]") {
+    auto k = sb::kernel::makeOcctKernel();
+    const auto body = bracket(*k);
+    const auto front = k->rib(body, ribLine({5, 35}, {35, 5}), 4, 0, RibGrow::Auto);
+    REQUIRE(front.ok());
+    CHECK(k->massProps(front.shape).volume == Approx(7500 + 1800).epsilon(1e-9));
+    const auto parts = k->elements(front.shape);
+    for (std::size_t i = 0; i < front.history.faces.size(); ++i) {
+        const auto& from = front.history.faces[i];
+        if (from.empty()) continue;
+        if (from[0].kind == OriginKind::Start) CHECK(parts.faces[i].center.y == Approx(10));
+        if (from[0].kind == OriginKind::End) CHECK(parts.faces[i].center.y == Approx(6));
+    }
+}
+
+TEST_CASE("a rib across a frame grows the smaller way, or both ways", "[kernel][occt][rib]") {
+    auto k = sb::kernel::makeOcctKernel();
+    // A square frame, 40 mm across with 5 mm sides, 20 mm deep: a 30 mm window.
+    const auto outer = k->makeBox({0, 0, 0}, 40, 20, 40);
+    const auto window = k->makeBox({5, -1, 5}, 30, 22, 30);
+    const auto frame = k->boolean(BoolOp::Cut, outer.shape, window.shape).shape;
+    const double v = 1600.0 * 20 - 900.0 * 20;
+    // A line down the window 12 mm from its left side: 12 x 30 mm to the left, 18 x 30 to the right.
+    const auto line = ribLine({17, 35}, {17, 5});
+    const auto small = k->rib(frame, line, 2, 2, RibGrow::Auto);
+    REQUIRE(small.ok());
+    CHECK(k->massProps(small.shape).volume == Approx(v + 12.0 * 30 * 4).epsilon(1e-9));
+    const auto both = k->rib(frame, line, 2, 2, RibGrow::Both);
+    REQUIRE(both.ok());
+    CHECK(k->validate(both.shape).empty());
+    CHECK(k->massProps(both.shape).volume == Approx(v + 30.0 * 30 * 4).epsilon(1e-9));
+}
+
+TEST_CASE("a rib explains what's wrong", "[kernel][occt][rib]") {
+    auto k = sb::kernel::makeOcctKernel();
+    const auto body = bracket(*k);
+    // An end 10 mm above the base.
+    const auto shortLine = k->rib(body, ribLine({5, 35}, {35, 15}), 2, 2, RibGrow::Auto);
+    REQUIRE_FALSE(shortLine.ok());
+    CHECK(shortLine.issues.at(0).code == "kernel.rib.ends");
+    CHECK(shortLine.issues.at(0).message ==
+          "The rib's line must touch the body at both ends, but its end is 10.00 mm away from it. Move that "
+          "end "
+          "onto the body.");
+    // Along the base's top: nothing to fill on either side.
+    CHECK(k->rib(body, ribLine({10, 5}, {35, 5}), 2, 2, RibGrow::Auto).issues.at(0).code ==
+          "kernel.rib.reach");
+    // No thickness; a closed line; no line.
+    CHECK(k->rib(body, ribLine({5, 35}, {35, 5}), 0, 0, RibGrow::Auto).issues.at(0).code ==
+          "kernel.rib.thickness");
+    CHECK(k->rib(body, SweepPath{kMiddle, {Edge2{Circle2{{20, 20}, 3}}}, true}, 2, 2, RibGrow::Auto)
+              .issues.at(0)
+              .code == "kernel.rib.closed");
+    CHECK(k->rib(body, SweepPath{kMiddle, {}, false}, 2, 2, RibGrow::Auto).issues.at(0).code ==
+          "kernel.rib.line");
+}

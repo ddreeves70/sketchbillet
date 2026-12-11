@@ -61,6 +61,7 @@
 #include "sb/model/Loft.h"
 #include "sb/model/Mirror.h"
 #include "sb/model/Pattern.h"
+#include "sb/model/Rib.h"
 #include "sb/model/Shell.h"
 #include "sb/model/Sweep.h"
 #include "sb/plugin/PluginHost.h"
@@ -289,7 +290,7 @@ TEST_CASE("every toolbar button has a picture", "[app][icons]") {
     // 14 on Assemble), sb.sketcher (2 on Model, 1 main, 5 drawing, 3 editing, 5
     // constraints), View options (1), the grid (2), the axes (2), the feature tree and
     // Properties panels (2), and Save and Reset layout (2).
-    CHECK(buttons == 5 + 3 + 18 + 14 + 16 + 1 + 2 + 2 + 2 + 2);
+    CHECK(buttons == 5 + 3 + 19 + 14 + 16 + 1 + 2 + 2 + 2 + 2);
     // The dropdown item shows the same picture as its button.
     CHECK_FALSE(app.shell->action("sb.modeling.box")->icon().isNull());
 }
@@ -1917,6 +1918,59 @@ TEST_CASE("Create > Loft blends the picked sketches in order; Properties shows t
     // Straight: two frustums, 15 mm tall each.
     CHECK(volume() == Approx(2 * std::numbers::pi * 15 / 3 * (100 + 50 + 25)).epsilon(1e-6));
     REQUIRE(app.field<QComboBox>("operation"));
+}
+
+TEST_CASE("Create > Rib fills under the picked sketch's line; Properties changes its thickness",
+          "[app][rib]") {
+    App app;
+    auto& docs = app.host.documents();
+    const auto doc = app.shell->activeDesign();
+    // An L bracket, and a slanted line on a plane through its middle.
+    const auto run = [&](std::string_view command, model::Args args) {
+        REQUIRE(docs.run(doc, command, std::move(args)).empty());
+        return app.doc().featureAt(app.doc().featureCount() - 1).id();
+    };
+    const auto base =
+        run("feature.add_box", {{"size", kernel::Vec3{40, 20, 5}}, {"name", std::string("Base")}});
+    const auto upright =
+        run("feature.add_box", {{"size", kernel::Vec3{5, 20, 40}}, {"name", std::string("Upright")}});
+    run("feature.add_boolean",
+        {{"operation", std::string("union")}, {"a", base}, {"b", upright}, {"name", std::string("Bracket")}});
+    const auto middle = run("feature.add_plane", {{"plane", std::string("xz")}, {"offset", -10.0}});
+    const auto line = run("feature.add_sketch", {{"on", middle}, {"name", std::string("RibLine")}});
+    run("sketch.add_line",
+        {{"sketch", line}, {"from", sketch::Point2{5, 35}}, {"to", sketch::Point2{35, 5}}});
+    settle();
+    const auto row = [&](const QString& name) {
+        for (int i = 0; i < app.tree()->topLevelItemCount(); ++i)
+            if (app.tree()->topLevelItem(i)->text(0) == name) return i;
+        FAIL("no row " << name.toStdString());
+        return -1;
+    };
+    auto* rib = app.shell->action("sb.modeling.rib");
+    REQUIRE(rib);
+    CHECK_FALSE(rib->isEnabled());  // nothing picked
+    app.pickRows({row(QStringLiteral("Bracket"))});
+    CHECK_FALSE(rib->isEnabled());  // a body alone: it needs the line's sketch
+    app.pickRows({row(QStringLiteral("RibLine"))});
+    REQUIRE(rib->isEnabled());
+    app.click("sb.modeling.rib");
+    const auto id = app.doc().featureAt(app.doc().featureCount() - 1).id();
+    CHECK(app.doc().find(id)->name() == "Rib1");
+    const auto volume = [&] { return docs.kernel()->massProps(*docs.lastRebuild(doc)->shapeOf(id)).volume; };
+    CHECK(volume() == Approx(7500 + 450 * 4).epsilon(1e-9));
+    CHECK(app.field<QLabel>("sketch")->text() == QStringLiteral("RibLine"));
+    CHECK(app.field<QComboBox>("body")->currentText() == QStringLiteral("Bracket"));
+    auto* thickness = app.field<QDoubleSpinBox>("thickness");
+    REQUIRE(thickness);
+    CHECK(thickness->value() == Approx(4));
+    thickness->setValue(6);
+    settle();
+    CHECK(volume() == Approx(7500 + 450 * 6).epsilon(1e-9));
+    REQUIRE(app.field<QComboBox>("side"));
+    CHECK(app.field<QComboBox>("side")->currentText() == QStringLiteral("Centered on the sketch"));
+    REQUIRE(app.field<QComboBox>("grow"));
+    CHECK(app.field<QComboBox>("grow")->currentText() == QStringLiteral("Toward the body"));
 }
 
 TEST_CASE("Create > Revolve turns the picked sketch; Properties changes its axis, angle and side",

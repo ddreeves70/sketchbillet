@@ -1,0 +1,87 @@
+{
+  "name": "rib-bracket-corner",
+  "description": "An L bracket 20 mm deep (a base 40 x 5 mm and an upright 5 mm thick, 40 mm tall: 7500 mm^3), and a rib 4 mm thick, centered on the plane through its middle, under a line from the upright's inside face 35 mm up to the base's top 35 mm along. The rib is a right triangle with 30 mm legs: 450 mm^2 x 4 mm = 1800 mm^3, so 9300 mm^3 in all. The bracket's area is its two L-shaped ends (375 mm^2 each) and its sides (160 mm round x 20 mm): 3950 mm^2. The rib adds its two walls (450 mm^2 each) and its slanted top (30 sqrt 2 x 4 = 169.705627 mm^2), and covers 30 x 4 mm of the base's top and of the upright's inside face: 3950 + 900 + 169.705627 - 240 = 4779.705627 mm^2.",
+  "steps": [
+    {
+      "id": "base",
+      "op": "box",
+      "size": [
+        40,
+        20,
+        5
+      ]
+    },
+    {
+      "id": "upright",
+      "op": "box",
+      "size": [
+        5,
+        20,
+        40
+      ]
+    },
+    {
+      "id": "bracket",
+      "op": "union",
+      "a": "base",
+      "b": "upright"
+    },
+    {
+      "id": "ribbed",
+      "op": "rib",
+      "body": "bracket",
+      "plane": {
+        "origin": [
+          0,
+          10,
+          0
+        ],
+        "x": [
+          1,
+          0,
+          0
+        ],
+        "y": [
+          0,
+          0,
+          1
+        ]
+      },
+      "path": [
+        {
+          "line": [
+            [
+              5,
+              35
+            ],
+            [
+              35,
+              5
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "valid": true,
+    "volume": 9300.0,
+    "area": 4779.705627,
+    "bounds": [
+      [
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        40.0,
+        20.0,
+        40.0
+      ]
+    ],
+    "solids": 1,
+    "faces": 17,
+    "edges": 37,
+    "vertices": 22
+  }
+}

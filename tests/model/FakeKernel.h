@@ -135,6 +135,12 @@ public:
             if (s.face.valid()) v += volumeOf(s.face);
         return make(v);
     }
+    kernel::OpResult rib(const kernel::ShapeHandle& body, const kernel::SweepPath& line, double front,
+                         double back, kernel::RibGrow) override {
+        ++calls;
+        if (line.pieces.empty() || !(front + back > 0)) return fail();
+        return make(volumeOf(body) + front + back);
+    }
     kernel::OpResult mirror(const kernel::ShapeHandle& shape, const kernel::Point3&,
                             const kernel::Vec3& n) override {
         ++calls;

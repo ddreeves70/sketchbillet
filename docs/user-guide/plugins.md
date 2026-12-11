@@ -60,6 +60,7 @@ loaded   sb.modeling 0.1.0  Modeling (built in)
            command feature.add_pattern
            command feature.add_plane
            command feature.add_revolve
+           command feature.add_rib
            command feature.add_shell
            command feature.add_sketch
            command feature.add_sweep
@@ -126,6 +127,7 @@ loaded   sb.modeling 0.1.0  Modeling (built in)
            action  Model/Create > Revolve  (feature.add_revolve)
            action  Model/Create > Sweep  (feature.add_sweep)
            action  Model/Create > Loft  (feature.add_loft)
+           action  Model/Create > Rib  (feature.add_rib)
            action  Model/Create > Hole  (feature.add_hole)
            action  Model/Create > Hole from two edges  (feature.add_hole)
            action  Model/Pattern > Linear pattern  (feature.add_pattern)
