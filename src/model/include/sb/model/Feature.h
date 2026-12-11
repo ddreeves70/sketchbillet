@@ -793,9 +793,21 @@ public:
     /// @param s The side.
     void setSide(ExtrudeSide s) { side_ = s; }
 
+    /// Gives how much its sides slope as it goes: more than 0 narrows it (like a
+    /// boss that's smaller at its top), less than 0 widens it, 0 (the default) keeps
+    /// them straight. The sides slope from where it starts: the sketch, or half
+    /// the distance behind it for ExtrudeSide::Both, so it's one slope through
+    /// the sketch then.
+    /// @return The angle each side leans (radians, less than 45 degrees either way).
+    double taper() const { return taper_; }
+
+    /// Changes how much its sides slope. Use on a copy, or from a Command.
+    /// @param radians The angle (see taper()).
+    void setTaper(double radians) { taper_ = radians; }
+
     FeatureType type() const override { return FeatureType::Extrude; }
     std::unique_ptr<Feature> clone() const override { return std::make_unique<ExtrudeFeature>(*this); }
-    /// distance (mm, more than 0).
+    /// distance (mm, more than 0) and taper (radians, may be 0 or less).
     /// @return The numbers.
     std::vector<StepNumber> numbers() const override;
     std::optional<double> number(std::string_view key) const override;
@@ -815,6 +827,7 @@ private:
     FeatureId sketch_;
     double distance_;
     ExtrudeSide side_;
+    double taper_ = 0;
     ExtrudeOp op_ = ExtrudeOp::NewBody;
     FeatureId body_{};
 };

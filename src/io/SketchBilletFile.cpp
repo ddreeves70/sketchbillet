@@ -663,6 +663,8 @@ json featureToJson(const Feature& f) {
             j["type"] = "Extrude";
             j["inputs"] = {{"sketch", e.sketch().toString()}};
             j["params"] = {{"distance", e.distance()}, {"side", sideName(e.side())}};
+            // Sloped sides (an older SketchBillet makes them straight).
+            if (e.taper() != 0) j["params"]["taper"] = e.taper();
             if (e.operation() != model::ExtrudeOp::NewBody) {
                 // Joined onto or cut from a body (an older SketchBillet makes a new body).
                 j["params"]["operation"] = e.operation() == model::ExtrudeOp::Join ? "join" : "cut";
@@ -1039,6 +1041,11 @@ std::unique_ptr<Feature> stepFromJson(const json& j, const FeatureId& id, std::s
         if (!distance) return bad("distance");
         if (!side) return bad("side");
         auto step = std::make_unique<model::ExtrudeFeature>(id, name, *sketch, *distance, *side);
+        if (params.contains("taper")) {
+            const auto taper = readNumber(params["taper"]);
+            if (!taper) return bad("taper");
+            step->setTaper(*taper);
+        }
         const std::string op = params.value("operation", std::string("new"));
         if (op == "join" || op == "cut") {
             const auto body = inputs.contains("body") && inputs["body"].is_string()
