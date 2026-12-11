@@ -1,0 +1,39 @@
+{
+  "title": "Ice tray mold",
+  "group": "Enclosures",
+  "order": 7,
+  "about": "A small tray with two cups, 22 x 28 mm and 10 mm deep, in a 60 x 40 x 15 mm block: a mold for ice cubes, chocolate or soap. Each cup's four walls are drafted 3 degrees so what sets in it slides out: they lean out, so each cup is wider at its top than at its floor.",
+  "uses": [
+    "boxes and cut",
+    "draft"
+  ],
+  "picture_alt": "A rectangular block with two rectangular cups in its top, their walls sloping outward",
+  "numbers": {
+    "L": 60,
+    "W": 40,
+    "H": 15,
+    "a": 22,
+    "b": 28,
+    "D": 10,
+    "angle": 3
+  },
+  "steps": [
+    "feature.add_box size=60,40,15 name=Block",
+    "feature.add_box corner=6,6,5 size=22,28,11 name=CupA",
+    "feature.add_box corner=32,6,5 size=22,28,11 name=CupB",
+    "feature.add_boolean operation=cut a=Block b=CupA name=OneCup",
+    "feature.add_boolean operation=cut a=OneCup b=CupB name=Tray",
+    "feature.add_draft body=Tray faces=8,9,10,11,12,13,14,15 neutral=2 pull=z angle=3 name=Draft"
+  ],
+  "expect": {
+    "Draft": "L*W*H - 2*D*(a*b + (a + b)*D*tan(radians(angle)) + 4*(D*tan(radians(angle)))**2/3)"
+  },
+  "change": {
+    "command": "feature.set_value feature=Draft setting=angle value=5",
+    "numbers": {
+      "angle": 5
+    },
+    "about": "tilt the walls 5 degrees instead of 3 (Draft's Angle), so what's in the cups comes out more easily."
+  },
+  "show": "Draft"
+}

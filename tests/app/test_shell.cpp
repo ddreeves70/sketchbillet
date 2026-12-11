@@ -56,6 +56,7 @@
 #include "sb/model/AssemblyCommands.h"
 #include "sb/model/Commands.h"
 #include "sb/model/ConstructionPlane.h"
+#include "sb/model/Draft.h"
 #include "sb/model/Feature.h"
 #include "sb/model/Holes.h"
 #include "sb/model/Loft.h"
@@ -286,11 +287,11 @@ TEST_CASE("every toolbar button has a picture", "[app][icons]") {
             !b->objectName().endsWith(QStringLiteral(".primary")))
             CHECK(b->toolButtonStyle() == Qt::ToolButtonTextUnderIcon);
     }
-    // The top row (5), Import, Export and Check print (3), sb.modeling (17 on Model,
+    // The top row (5), Import, Export and Check print (3), sb.modeling (20 on Model,
     // 14 on Assemble), sb.sketcher (2 on Model, 1 main, 5 drawing, 3 editing, 5
     // constraints), View options (1), the grid (2), the axes (2), the feature tree and
     // Properties panels (2), and Save and Reset layout (2).
-    CHECK(buttons == 5 + 3 + 19 + 14 + 16 + 1 + 2 + 2 + 2 + 2);
+    CHECK(buttons == 5 + 3 + 20 + 14 + 16 + 1 + 2 + 2 + 2 + 2);
     // The dropdown item shows the same picture as its button.
     CHECK_FALSE(app.shell->action("sb.modeling.box")->icon().isNull());
 }
@@ -5150,6 +5151,67 @@ TEST_CASE("Shell: click it, pick faces, click it again; Properties changes the t
     settle();
     CHECK(static_cast<const model::ShellFeature&>(app.doc().featureAt(1)).thickness() == 4.0);
     CHECK(app.shell->button("sb.modeling.shell") != nullptr);
+}
+
+TEST_CASE("Draft: pick a box's sides, click it; Properties changes the angle and pull", "[app][draft]") {
+    App app;
+    const auto doc = app.shell->activeDesign();
+    auto& docs = app.host.documents();
+    REQUIRE(docs.run(doc, "feature.add_box", {{"size", kernel::Vec3{40, 40, 20}}}).empty());
+    settle();
+    const auto box = app.doc().featureAt(0).id();
+    auto& sel = app.host.selection();
+
+    // Nothing picked: the first click starts picking faces.
+    app.click("sb.modeling.draft");
+    CHECK(sel.pickMode() == plugin::PickMode::Faces);
+    CHECK(app.doc().featureCount() == 1);
+
+    // Pick the four sides (as clicking them in the viewer does), then Draft.
+    const auto* r = docs.lastRebuild(doc)->result(box);
+    REQUIRE(r->names);
+    std::vector<plugin::PickedElement> sides;
+    for (std::size_t i = 0; i < r->names->elements.faces.size(); ++i)
+        if (std::abs(r->names->elements.faces[i].direction.z) < 1e-9)
+            sides.push_back({box, model::referTo(*r->names, kernel::TopoKind::Face, static_cast<int>(i))});
+    REQUIRE(sides.size() == 4);
+    sel.setElements(doc, sides);
+    settle();
+    app.click("sb.modeling.draft");
+    REQUIRE(app.doc().featureCount() == 2);
+    const auto id = app.doc().featureAt(1).id();
+    const auto& draft = static_cast<const model::DraftFeature&>(app.doc().featureAt(1));
+    CHECK(draft.name() == "Draft1");
+    CHECK(draft.faces().size() == 4);
+    const auto volume = [&] { return docs.kernel()->massProps(*docs.lastRebuild(doc)->shapeOf(id)).volume; };
+    const auto frustum = [](double degrees) {
+        const double top = 40 - 40 * std::tan(degrees * std::numbers::pi / 180);
+        return 20.0 / 3 * (1600 + top * top + 40 * top);
+    };
+    CHECK(volume() == Approx(frustum(3)).epsilon(1e-9));
+
+    // Properties: its body, how many faces, the angle in degrees, the pull and the neutral face.
+    CHECK(app.field<QLabel>("body")->text() == QStringLiteral("Box1"));
+    CHECK(app.field<QLabel>("faces")->text() == QStringLiteral("4"));
+    CHECK(app.field<QLabel>("neutral")->text() == QStringLiteral("The one facing most against the pull"));
+    auto* angle = app.field<QDoubleSpinBox>("angle");
+    REQUIRE(angle);
+    CHECK(angle->value() == Approx(3));
+    angle->setValue(1.5);
+    settle();
+    CHECK(volume() == Approx(frustum(1.5)).epsilon(1e-9));
+    auto* pull = app.field<QComboBox>("pull");
+    REQUIRE(pull);
+    CHECK(pull->currentText() == QStringLiteral("Away from the neutral face, or up"));
+    // Pulled down instead: the faces keep their place at the top, which now faces
+    // most against the pull, and the bottom gets smaller: the same volume.
+    const int downAt = pull->findData(static_cast<int>(model::DraftPull::NegZ));
+    pull->setCurrentIndex(downAt);
+    emit pull->activated(downAt);
+    settle();
+    CHECK(static_cast<const model::DraftFeature&>(app.doc().featureAt(1)).pull() == model::DraftPull::NegZ);
+    CHECK(volume() == Approx(frustum(1.5)).epsilon(1e-9));
+    CHECK(docs.kernel()->bounds(*docs.lastRebuild(doc)->shapeOf(id)).max.z == Approx(20));
 }
 
 TEST_CASE("Properties: a number's box takes a formula, shows it while typing, and a number replaces it",

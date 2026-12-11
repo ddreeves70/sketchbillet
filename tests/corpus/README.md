@@ -49,7 +49,9 @@ deterministic).
   (degree, weights and closed are optional; knots are spread evenly), with
   `"reversed": true` for an edge the loop runs backwards), `extrude` (`face`, an
   earlier step id; `by`, the direction and distance), `shell` (`body`; `faces`, the face numbers to leave open, from 0 in
-  elements() order; `thickness` mm), `mirror` (`body`, an earlier step id; `about`, a point on the plane, default 0, 0, 0;
+  elements() order; `thickness` mm), `draft` (`body`; `faces`, the face numbers to tilt, from 0 in elements()
+  order; `angle` degrees; `pull`, default 0, 0, 1; `neutral`, a point on the neutral plane, default 0, 0, 0),
+  `mirror` (`body`, an earlier step id; `about`, a point on the plane, default 0, 0, 0;
   `normal`, the direction square to the plane), `step` (`file`: a STEP file to read,
   from the case's folder, like `files/keychain-tag.step`), `stl` and `3mf` (`file`: a
   mesh file to make a solid of; for `stl`, `unit`: mm per number, default 1), `revolve` (`face`; `about`, a

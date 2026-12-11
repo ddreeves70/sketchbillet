@@ -2,7 +2,7 @@
 
 > **Draft, for review.** Phase 4's last item (see the [roadmap](roadmap.md)),
 > after [Assemblies](assemblies.md) and [Drawings](drawings.md): "More features:
-> sweep, loft, draft, rib, thread." Parts 1 to 4 are built (see
+> sweep, loft, draft, rib, thread." Parts 1 to 4, and Draft, are built (see
 > [Building it](#building-it)). The five questions were settled on Dec 10,
 > 2026, when this plan was merged as drafted (see [Choices](#choices)). Changes
 > to `sb_model`, `sb_kernel`, naming and the file format need a line-by-line
@@ -27,7 +27,7 @@ This page plans five new kinds of step for them, in the order they get built:
 | 2. Helix | A sweep along a coil: springs, spirals, and what threads are made of | Done |
 | 3. Loft | A solid that blends from one sketch's shape to the next, through two or more | Done |
 | 4. Rib | A thin wall from a sketch line, grown until it meets the body | Done |
-| 5. Draft | Faces tilted a few degrees from a pull direction; and an extrude that tapers | Planned |
+| 5. Draft | Faces tilted a few degrees from a pull direction; and an extrude that tapers | Draft done; taper next |
 | 6. Thread | A real thread on a round face, outside or inside, from the screw sizes, with room to fit when printed | Planned |
 | 7. Guides | The user's guide, reference parts, two tutorials | Planned |
 
@@ -242,6 +242,20 @@ loft between the sketch and its offset.
 **Naming:** a drafted face keeps its name; it's the same face, tilted.
 A tapered extrude names its faces as Extrude does.
 
+**As built (Dec 2026), Draft:**
+
+- **Pull** is an axis (`x`, `-x`, `y`, `-y`, `z`, `-z`) or `auto`: straight
+  away from the neutral face if one is picked, otherwise up. A face or an edge
+  as the pull direction is in [Not yet](#not-yet).
+- **Neutral face** as planned: by default the flat face, not one being tilted,
+  facing most against the pull (the lowest, if several do). The kernel takes a
+  point on the neutral plane, square to the pull.
+- **Which way:** each face's outward direction tilts toward the pull, so an
+  outside face leans in and a pocket's wall leans out, both so the part slides
+  out. OCCT's `BRepOffsetAPI_DraftAngle` does it; its history comes from
+  `ModifiedShape()`, as it's a shape modifier.
+- **Extrude's taper** is its own piece, next (5b), to keep each change small.
+
 ## 6. Thread
 
 **What the student does:** a bolt's shank is a cylinder 6 mm across; pick its
@@ -347,7 +361,9 @@ thread (part 6) is a sweep along a helix.
 4. Rib (done, Dec 10, 2026): `IKernel::rib`, `feature.add_rib`, the **Rib**
    button, the ribbed angle bracket reference part and the
    `rib-bracket-corner` corpus case.
-5. Draft, and Extrude's taper.
+5. Draft (done, Dec 11, 2026): `IKernel::draft`, `feature.add_draft`, the
+   **Draft** button, the ice tray mold reference part and the
+   `draft-mold-box` corpus case. Then Extrude's taper (5b).
 6. Thread, and threads on drawings.
 7. Guides, tutorials 13 and 14, and the reference parts (each part above
    brings its own reference part and corpus case; this finishes the set).
@@ -399,6 +415,7 @@ And from the start:
 - Variable sections (a sweep whose profile changes along the path).
 - Lofts through flat faces of a body, and a **start at** choice on each section
   to undo a twist.
+- Draft's pull direction from a face or an edge, not just an axis.
 - A tapered helix (a cone-shaped spiral), and a helix round an edge or a round
   face's axis of a body.
 - Surface sweeps and lofts (open shapes); see the basic surfaces question on

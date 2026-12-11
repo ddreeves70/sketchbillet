@@ -960,6 +960,21 @@ void registerModeling(plugin::PluginContext& ctx) {
         .tip =
             "Hollow a body out to 2 mm walls, leaving the picked faces open, like a box with no lid. With no "
             "faces picked, click the faces first. Change the thickness in Properties."});
+    // Draft: the picked faces of one body tilted 3 degrees, so it pulls out of a mold.
+    ctx.addAction(ActionSpec{
+        .id = "sb.modeling.draft",
+        .text = "Draft",
+        .menu = "Model/Modify",
+        .command = "feature.add_draft",
+        .args = {{"angle", 3.0}},
+        .fromFaces = "faces",
+        .fromFacesBody = "body",
+        .toolbar = true,
+        .icon = std::string(icons::modeling::draft_svg),
+        .tip =
+            "Tilt the picked faces 3 degrees so the part slides out of a mold, like a tray's sides sloping "
+            "in toward the top. With no faces picked, click the sides first. Change the angle in "
+            "Properties."});
     // Fillet and Chamfer: the picked edges of one body. With none picked, the
     // first click starts picking edges.
     ctx.addAction(ActionSpec{

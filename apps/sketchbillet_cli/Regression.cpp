@@ -207,6 +207,14 @@ Outcome build(IKernel& k, const json& c, const std::filesystem::path& dir) {
         } else if (op == "shell") {
             r = k.shell(shapes.at(step.at("body").get<std::string>()),
                         step.at("faces").get<std::vector<int>>(), step.at("thickness").get<double>());
+        } else if (op == "draft") {
+            // `faces` (numbers from 0) of `body` tilted `angle` degrees toward `pull`
+            // (default up), about the plane square to it through `neutral` (default 0, 0, 0).
+            r = k.draft(shapes.at(step.at("body").get<std::string>()),
+                        step.at("faces").get<std::vector<int>>(),
+                        vec3(step.value("pull", json::array({0, 0, 1}))),
+                        vec3(step.value("neutral", json::array({0, 0, 0}))),
+                        step.at("angle").get<double>() * std::numbers::pi / 180);
         } else if (op == "mirror") {
             r = k.mirror(shapes.at(step.at("body").get<std::string>()),
                          vec3(step.value("about", json::array({0, 0, 0}))), vec3(step.at("normal")));

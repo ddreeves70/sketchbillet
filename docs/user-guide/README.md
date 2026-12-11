@@ -18,8 +18,9 @@ works in either.
 | --- | --- |
 | Boxes, cylinders, union, cut, intersect | Pulling a face of a solid |
 | Sketches with constraints and dimensions, drawn in the app or with `sketchbillet_cli` | |
-| Extrude a sketch into a solid; revolve one around a line, for round parts; sweep one along a path or a helix, for bent rods, handles and springs; loft through two or more, for vases, funnels and nose cones | Draft and threads |
+| Extrude a sketch into a solid; revolve one around a line, for round parts; sweep one along a path or a helix, for bent rods, handles and springs; loft through two or more, for vases, funnels and nose cones | A taper on Extrude, and threads |
 | Ribs: thin walls from a sketch's line, grown until they meet the body | |
+| Draft: tilt faces a few degrees so a part comes out of its mold | |
 | Fillet and chamfer edges, picked in the 3D view; they stay on the same edges when earlier steps change | |
 | Sketch on a flat face of a body; the sketch follows the face | |
 | Extrude, revolve, sweep and loft that join onto a body or cut into it (a peg, a pocket, a groove) | |
@@ -58,25 +59,26 @@ works in either.
 11. [Sweep](sweep.md): carry a sketch along a path or a helix, for bent rods, handles and springs.
 12. [Loft](loft.md): blend from one sketch's shape to the next, for vases and funnels.
 13. [Rib](rib.md): a thin wall that makes a part stiffer, from one line.
-14. [Sketching on a face](sketch-on-face.md): draw on the top or side of a body.
-15. [Fillet and chamfer](fillet-chamfer.md): round or bevel edges.
-16. [Holes](holes.md): holes for screws, counterbored or countersunk.
-17. [Patterns](patterns.md): repeat holes, pegs, slots or bodies in a row or round a circle.
-18. [Mirror](mirror.md): model half a part, mirror it to make the whole.
-19. [Construction planes](planes.md): planes to sketch on, moved out or tilted.
-20. [Shell](shell.md): hollow a body out to thin walls, for boxes and enclosures.
-21. [Materials](materials.md): what a body is made of, its mass, weight and cost.
-22. [Parameters](parameters.md): named values like `wall = 3 mm`, and formulas that use them.
-23. [The timeline](timeline.md): roll back, add steps in the middle, change the order.
-24. [Files](files.md): saving, opening, and exporting for 3D printing.
-25. [Importing parts](importing.md): parts from other CAD programs, from STEP files.
-26. [Getting ready to print](printing.md): check for gaps and walls too thin to print.
-27. [Measuring](measuring.md): sizes, distances and angles, like how far apart two holes are.
-28. [Drawings](drawings.md): a part's views on paper, to print or send.
-29. [Assemblies](assemblies.md): put parts together, like a car's body and wheels.
-30. [Plugins](plugins.md): adding features to SketchBillet.
-31. [When something goes wrong](troubleshooting.md): what SketchBillet's messages mean.
-32. [Reference parts](reference-parts.md): real parts to build, from brackets to knobs.
+14. [Draft](draft.md): tilt faces a few degrees so a part comes out of its mold.
+15. [Sketching on a face](sketch-on-face.md): draw on the top or side of a body.
+16. [Fillet and chamfer](fillet-chamfer.md): round or bevel edges.
+17. [Holes](holes.md): holes for screws, counterbored or countersunk.
+18. [Patterns](patterns.md): repeat holes, pegs, slots or bodies in a row or round a circle.
+19. [Mirror](mirror.md): model half a part, mirror it to make the whole.
+20. [Construction planes](planes.md): planes to sketch on, moved out or tilted.
+21. [Shell](shell.md): hollow a body out to thin walls, for boxes and enclosures.
+22. [Materials](materials.md): what a body is made of, its mass, weight and cost.
+23. [Parameters](parameters.md): named values like `wall = 3 mm`, and formulas that use them.
+24. [The timeline](timeline.md): roll back, add steps in the middle, change the order.
+25. [Files](files.md): saving, opening, and exporting for 3D printing.
+26. [Importing parts](importing.md): parts from other CAD programs, from STEP files.
+27. [Getting ready to print](printing.md): check for gaps and walls too thin to print.
+28. [Measuring](measuring.md): sizes, distances and angles, like how far apart two holes are.
+29. [Drawings](drawings.md): a part's views on paper, to print or send.
+30. [Assemblies](assemblies.md): put parts together, like a car's body and wheels.
+31. [Plugins](plugins.md): adding features to SketchBillet.
+32. [When something goes wrong](troubleshooting.md): what SketchBillet's messages mean.
+33. [Reference parts](reference-parts.md): real parts to build, from brackets to knobs.
 
 ## Other guides
 

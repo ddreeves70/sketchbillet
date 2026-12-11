@@ -69,7 +69,7 @@ TEST_CASE("File > Open Sample lists the reference parts by group", "[app][sample
         count += static_cast<int>(a->menu()->actions().size());
     }
     CHECK(groups == QStringList{"Brackets", "Enclosures", "Knobs", "Mounts"});
-    CHECK(count == 24);
+    CHECK(count == 25);
     // In each group's own order, each with what it is as its tip.
     const auto brackets = menu->actions().front()->menu()->actions();
     CHECK(brackets.front()->text() == QStringLiteral("L bracket"));

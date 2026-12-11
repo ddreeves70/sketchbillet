@@ -25,6 +25,7 @@
 #include "sb/model/AssemblyCommands.h"
 #include "sb/model/Commands.h"
 #include "sb/model/ConstructionPlane.h"
+#include "sb/model/Draft.h"
 #include "sb/model/DrawingCommands.h"
 #include "sb/model/Holes.h"
 #include "sb/model/Import.h"
@@ -691,6 +692,18 @@ json featureToJson(const Feature& f) {
             j["params"] = {{"thickness", sh.thickness()}, {"faces", faces}};
             break;
         }
+        case FeatureType::Draft: {
+            const auto& d = static_cast<const model::DraftFeature&>(f);
+            j["type"] = "Draft";
+            j["inputs"] = {{"body", d.body().toString()}};
+            json faces = json::array();
+            for (const auto& r : d.faces()) faces.push_back(refToJson(r));
+            static constexpr const char* kPulls[] = {"auto", "x", "-x", "y", "-y", "z", "-z"};
+            j["params"] = {
+                {"angle", d.angle()}, {"faces", faces}, {"pull", kPulls[static_cast<int>(d.pull())]}};
+            if (d.neutral()) j["params"]["neutral"] = refToJson(*d.neutral());
+            break;
+        }
         case FeatureType::Mirror: {
             const auto& m = static_cast<const model::MirrorFeature&>(f);
             j["type"] = "Mirror";
@@ -1086,6 +1099,42 @@ std::unique_ptr<Feature> stepFromJson(const json& j, const FeatureId& id, std::s
             faces.push_back(*ref);
         }
         return std::make_unique<model::ShellFeature>(id, name, *body, std::move(faces), *thickness);
+    }
+    if (type == "Draft") {
+        const auto body = inputs.contains("body") && inputs["body"].is_string()
+                              ? FeatureId::parse(inputs["body"].get<std::string>())
+                              : std::nullopt;
+        if (!body) return bad("input body");
+        const auto angle = readNumber(params.value("angle", json()));
+        if (!angle) return bad("angle");
+        const json list = params.value("faces", json());
+        if (!list.is_array()) return bad("faces");
+        std::vector<model::GeometryRef> faces;
+        for (const auto& r : list) {
+            const auto ref = refFromJson(r);
+            if (!ref) return bad("faces");
+            faces.push_back(*ref);
+        }
+        auto step = std::make_unique<model::DraftFeature>(id, name, *body, std::move(faces), *angle);
+        const std::string pull = params.value("pull", std::string("auto"));
+        static constexpr std::pair<const char*, model::DraftPull> kPulls[] = {
+            {"auto", model::DraftPull::Auto}, {"x", model::DraftPull::X},     {"-x", model::DraftPull::NegX},
+            {"y", model::DraftPull::Y},       {"-y", model::DraftPull::NegY}, {"z", model::DraftPull::Z},
+            {"-z", model::DraftPull::NegZ}};
+        bool known = false;
+        for (const auto& [text, value] : kPulls) {
+            if (pull == text) {
+                step->setPull(value);
+                known = true;
+            }
+        }
+        if (!known) return bad("pull");
+        if (params.contains("neutral")) {
+            const auto ref = refFromJson(params["neutral"]);
+            if (!ref) return bad("neutral");
+            step->setNeutral(*ref);
+        }
+        return step;
     }
     if (type == "Mirror") {
         const auto body = inputs.contains("body") && inputs["body"].is_string()

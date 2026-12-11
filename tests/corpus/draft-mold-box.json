@@ -1,0 +1,48 @@
+{
+  "name": "draft-mold-box",
+  "description": "A 40 x 40 x 20 mm box with its four sides (faces 0 to 3 in elements() order) tilted 3 degrees in toward the top, about the bottom: a frustum of squares. The bottom stays 40 mm; each side leans in 20 tan 3 = 1.048156 mm, so the top is 37.903689 mm across. Volume h / 3 (A1 + A2 + sqrt(A1 A2)) = 30352.247866 mm^3. Area: the bottom 1600 mm^2, the top 1436.689627 mm^2, and four trapezoids (40 + 37.903689) / 2 x 20 / cos 3 = 780.105996 mm^2 each: 6157.113613 mm^2. Six faces, each the same face as before, tilted or trimmed.",
+  "steps": [
+    {
+      "id": "box",
+      "op": "box",
+      "size": [
+        40,
+        40,
+        20
+      ]
+    },
+    {
+      "id": "mold",
+      "op": "draft",
+      "body": "box",
+      "faces": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "angle": 3
+    }
+  ],
+  "expect": {
+    "valid": true,
+    "volume": 30352.247866,
+    "area": 6157.113613,
+    "bounds": [
+      [
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        40.0,
+        40.0,
+        20.0
+      ]
+    ],
+    "solids": 1,
+    "faces": 6,
+    "edges": 12,
+    "vertices": 8
+  }
+}

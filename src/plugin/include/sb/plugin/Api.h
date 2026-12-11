@@ -248,7 +248,9 @@ class PluginContext;
 /// kernel::LoftSection and OriginKind::Section.
 /// Version 93 adds the Rib step (RibFeature, FeatureType::Rib), IKernel::rib() and
 /// kernel::RibGrow.
-inline constexpr int kPluginApiVersion = 93;
+/// Version 94 adds the Draft step (DraftFeature, DraftPull, FeatureType::Draft) and
+/// IKernel::draft().
+inline constexpr int kPluginApiVersion = 94;
 
 /// The function every plugin provides. SketchBillet calls it once, at start, to let the
 /// plugin add its commands and start listening to events.
