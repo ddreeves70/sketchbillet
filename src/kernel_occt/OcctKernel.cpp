@@ -1492,7 +1492,8 @@ public:
             }
             Bnd_Box box;
             BRepBndLib::Add(*target, box);
-            const double far = 2 * std::sqrt(box.SquareExtent()) + 2 * chord.Magnitude() + 10;
+            // (not "far": Windows headers define it as a macro)
+            const double span = 2 * std::sqrt(box.SquareExtent()) + 2 * chord.Magnitude() + 10;
 
             // On one side: the region between the line and a long way off, as a slab;
             // less the body; the piece at the line, if it stops at the body.
@@ -1502,7 +1503,7 @@ public:
                 double volume = 0;
             };
             const auto growTo = [&](double side) -> std::optional<Grown> {
-                const gp_Vec out = left * (side * far);
+                const gp_Vec out = left * (side * span);
                 BRepBuilderAPI_MakeWire w;
                 for (const auto& e : made) w.Add(e);
                 const gp_Pnt b2 = b.Translated(out), a2 = a.Translated(out);
@@ -1530,7 +1531,8 @@ public:
                     if (!touch.IsDone() || touch.Value() > 1e-6) continue;
                     // ...that doesn't run off to the slab's far side.
                     for (TopExp_Explorer v(piece, TopAbs_VERTEX); v.More(); v.Next()) {
-                        if (gp_Vec(a, BRep_Tool::Pnt(TopoDS::Vertex(v.Current()))).Dot(left * side) > far / 2)
+                        if (gp_Vec(a, BRep_Tool::Pnt(TopoDS::Vertex(v.Current()))).Dot(left * side) >
+                            span / 2)
                             return std::nullopt;
                     }
                     Grown kept{piece, {}, volumeOf(piece)};
