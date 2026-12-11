@@ -2,7 +2,7 @@
 
 > **Draft, for review.** Phase 4's last item (see the [roadmap](roadmap.md)),
 > after [Assemblies](assemblies.md) and [Drawings](drawings.md): "More features:
-> sweep, loft, draft, rib, thread." Parts 1 to 4, and Draft, are built (see
+> sweep, loft, draft, rib, thread." Parts 1 to 5 are built (see
 > [Building it](#building-it)). The five questions were settled on Dec 10,
 > 2026, when this plan was merged as drafted (see [Choices](#choices)). Changes
 > to `sb_model`, `sb_kernel`, naming and the file format need a line-by-line
@@ -27,7 +27,7 @@ This page plans five new kinds of step for them, in the order they get built:
 | 2. Helix | A sweep along a coil: springs, spirals, and what threads are made of | Done |
 | 3. Loft | A solid that blends from one sketch's shape to the next, through two or more | Done |
 | 4. Rib | A thin wall from a sketch line, grown until it meets the body | Done |
-| 5. Draft | Faces tilted a few degrees from a pull direction; and an extrude that tapers | Draft done; taper next |
+| 5. Draft | Faces tilted a few degrees from a pull direction; and an extrude that tapers | Done |
 | 6. Thread | A real thread on a round face, outside or inside, from the screw sizes, with room to fit when printed | Planned |
 | 7. Guides | The user's guide, reference parts, two tutorials | Planned |
 
@@ -254,7 +254,16 @@ A tapered extrude names its faces as Extrude does.
   outside face leans in and a pocket's wall leans out, both so the part slides
   out. OCCT's `BRepOffsetAPI_DraftAngle` does it; its history comes from
   `ModifiedShape()`, as it's a shape modifier.
-- **Extrude's taper** is its own piece, next (5b), to keep each change small.
+- **Extrude's taper** was its own piece (5b), to keep each change small.
+
+**As built (Dec 2026), Extrude's taper:** no new kernel operation. The
+extrude is made straight, then its side faces (those from the sketch's edges)
+are drafted about where it starts: toward its end for a positive taper
+(narrowing), toward its start for a negative one (widening). The two histories
+are joined, so the faces are named exactly as a straight extrude's. For
+**Both**, it starts at the back end, so it's one slope through the sketch.
+Less than 45 degrees either way; too much for the distance, and the sides would
+meet (`extrude.taper_failed`).
 
 ## 6. Thread
 
@@ -363,7 +372,8 @@ thread (part 6) is a sweep along a helix.
    `rib-bracket-corner` corpus case.
 5. Draft (done, Dec 11, 2026): `IKernel::draft`, `feature.add_draft`, the
    **Draft** button, the ice tray mold reference part and the
-   `draft-mold-box` corpus case. Then Extrude's taper (5b).
+   `draft-mold-box` corpus case. Extrude's taper (done, Dec 11, 2026, 5b):
+   `taper` on `feature.add_extrude` and in Properties.
 6. Thread, and threads on drawings.
 7. Guides, tutorials 13 and 14, and the reference parts (each part above
    brings its own reference part and corpus case; this finishes the set).

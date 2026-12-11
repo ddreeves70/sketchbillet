@@ -423,7 +423,7 @@ TEST_CASE("feature.set_value refuses what can't be used, and changes nothing", "
         return issues.front();
     };
     CHECK(first("distanse", {{"value", 3.0}}).message ==
-          "Extrude1 has no number called distanse. Its numbers are: distance.");
+          "Extrude1 has no number called distanse. Its numbers are: distance and taper.");
     CHECK(first("distance", {{"value", -3.0}}).code == "dimension.size");
     CHECK(first("distance", {{"value", 0.0}}).code == "dimension.size");
     CHECK(first("distance", {}).code == "feature.number");

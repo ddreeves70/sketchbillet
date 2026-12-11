@@ -111,7 +111,7 @@ Every step has `id`, `type` and `name`. Steps that use other steps list them und
 | `Boolean` | `a`, `b`: step ids | `operation`: `"union"`, `"cut"` or `"intersect"` |
 | `Sketch` | none; `body`: step id for a sketch on a face; `on`: a Plane step's id for a sketch on a construction plane | `plane`: `"xy"`, `"xz"` or `"yz"`; `entities` and `constraints` (below); for a sketch on a flat face of a body, `face`: the face, as a [reference](#edge-references) with `"kind": "face"`. Its `plane` is then the base plane nearest the face, which an older SketchBillet draws it on |
 | `Move` | `body`: step id | `offset` [x, y, z] mm, `center` [x, y, z] mm, `axis` [x, y, z] direction, `angle` radians. Turns by `angle` about the line through `center` along `axis`, then slides by `offset` |
-| `Extrude` | `sketch`: a Sketch step's id; `body`: step id, for a join or cut | `distance` mm (the whole thickness), `side`: `"one"` (out of the sketch's front, the side its plane is seen from), `"flip"` (the other way) or `"both"` (half each way). Every closed shape of the sketch is swept; holes go through. `operation` (if there): `"join"` (added to `body`) or `"cut"` (taken out of `body`); without it, a new body |
+| `Extrude` | `sketch`: a Sketch step's id; `body`: step id, for a join or cut | `distance` mm (the whole thickness), `side`: `"one"` (out of the sketch's front, the side its plane is seen from), `"flip"` (the other way) or `"both"` (half each way). Every closed shape of the sketch is swept; holes go through. `operation` (if there): `"join"` (added to `body`) or `"cut"` (taken out of `body`); without it, a new body; `taper`, if there: radians each side leans, more than 0 narrowing it as it goes (none means straight) |
 | `Revolve` | `sketch`: a Sketch step's id; `body`: step id, for a join or cut | `angle` radians (the whole angle; 2 pi is a full turn), `axis`: `"x"` or `"y"` (the sketch's axes) or `{"line": <id>}` (a line entity of the sketch, from its start to its end), `side`: `"one"` (the right-hand way about the axis), `"flip"` (the other way) or `"both"` (half each way). Every closed shape of the sketch turns about the axis. `operation` as for Extrude |
 | `Sweep` | `sketch`: the Sketch step whose closed shapes are swept; `path`: the Sketch step whose lines, arcs and splines, joined end to end, they follow (none for a helix); `body`: step id, for a join or cut | `operation` as for Extrude. For a helix instead of a path, `helix`: `axis` as for Revolve, `pitch` mm per turn, `turns`, and `hand`: `"right"` or `"left"` |
 | `Loft` | `sections`: a list of Sketch steps' ids, in order, two or more; `body`: step id, for a join or cut | `sides`: `"smooth"` or `"straight"`; `operation` as for Extrude |
@@ -726,7 +726,8 @@ name with another size, or has the wrong number of edges for its kind.
   the sketch on its `plane` instead. So is an Extrude's `operation`: an older
   SketchBillet makes a body of its own instead of joining or cutting. `Revolve`,
   `Hole`, `Pattern`, `Mirror`, `Plane` and `Shell` steps (Nov 2026), and `Sweep` steps (Dec 2026),
-  are new step types, like `Fillet`; so are `Loft`, `Rib` and `Draft` steps (Dec 2026). A `Sweep` with a `helix` (Dec 2026) and no `path` is new
+  are new step types, like `Fillet`; so are `Loft`, `Rib` and `Draft` steps (Dec 2026). An Extrude's `taper` (Dec 2026) is new too: an
+  older SketchBillet makes its sides straight. A `Sweep` with a `helix` (Dec 2026) and no `path` is new
   too: the SketchBillet that first read Sweep steps won't open the design, and says the step has a
   bad or missing input path.
   A `Sketch` can have the input `on`, a Plane step's id: an older SketchBillet

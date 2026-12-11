@@ -5153,6 +5153,33 @@ TEST_CASE("Shell: click it, pick faces, click it again; Properties changes the t
     CHECK(app.shell->button("sb.modeling.shell") != nullptr);
 }
 
+TEST_CASE("Properties: an Extrude's taper slopes its sides", "[app][taper]") {
+    App app;
+    const auto doc = app.shell->activeDesign();
+    auto& docs = app.host.documents();
+    REQUIRE(docs.run(doc, "feature.add_sketch", {{"plane", std::string("xy")}}).empty());
+    const auto sketch = app.doc().featureAt(0).id();
+    REQUIRE(docs.run(doc, "sketch.add_rectangle",
+                     {{"sketch", sketch}, {"from", sketch::Point2{-10, -10}}, {"to", sketch::Point2{10, 10}}})
+                .empty());
+    REQUIRE(docs.run(doc, "feature.add_extrude", {{"sketch", sketch}, {"distance", 10.0}}).empty());
+    settle();
+    const auto id = app.doc().featureAt(1).id();
+    app.pickRows({1});
+    const auto volume = [&] { return docs.kernel()->massProps(*docs.lastRebuild(doc)->shapeOf(id)).volume; };
+    CHECK(volume() == Approx(4000));
+    auto* taper = app.field<QDoubleSpinBox>("taper");
+    REQUIRE(taper);
+    CHECK(taper->value() == Approx(0));
+    taper->setValue(5);
+    settle();
+    CHECK(static_cast<const model::ExtrudeFeature&>(app.doc().featureAt(1)).taper() ==
+          Approx(5 * std::numbers::pi / 180));
+    // A frustum: 20 mm square at the bottom, 20 - 20 tan 5 degrees at the top.
+    const double top = 20 - 20 * std::tan(5 * std::numbers::pi / 180);
+    CHECK(volume() == Approx(10.0 / 3 * (400 + top * top + 20 * top)).epsilon(1e-9));
+}
+
 TEST_CASE("Draft: pick a box's sides, click it; Properties changes the angle and pull", "[app][draft]") {
     App app;
     const auto doc = app.shell->activeDesign();

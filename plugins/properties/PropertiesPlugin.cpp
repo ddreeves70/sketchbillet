@@ -1434,6 +1434,27 @@ private:
                                        {tr("One side (out of the sketch's front)"),
                                         tr("Flipped (the other way)"), tr("Both sides (half each way)")},
                                        tr("Which way the shape goes from its sketch."));
+        // Taper: degrees for the student, radians inside.
+        auto* taper = new ui::FormulaBox(form_);
+        taper->setObjectName(QStringLiteral("taper"));
+        taper->setDecimals(2);
+        taper->setRange(-44.99, 44.99);
+        taper->setSingleStep(1);
+        taper->setSuffix(QStringLiteral("°"));
+        taper->setKeyboardTracking(false);
+        form->addRow(tr("Taper"), taper);
+        connect(taper, &QDoubleSpinBox::valueChanged, this, [this](double degrees) {
+            edit(QStringLiteral("taper"), [degrees](model::Feature& g) {
+                static_cast<model::ExtrudeFeature&>(g).setTaper(degrees * std::numbers::pi / 180.0);
+            });
+        });
+        updaters_.push_back([this, taper](const model::Feature& g) {
+            taper->setValue(static_cast<const model::ExtrudeFeature&>(g).taper() * 180.0 / std::numbers::pi);
+            const auto tip = formulaTip(g, QStringLiteral("taper"));
+            taper->setToolTip(tip.isEmpty() ? tr("How much the sides slope, in degrees: more than 0 makes it "
+                                                 "narrower as it goes, less than 0 wider, 0 straight.")
+                                            : tip);
+        });
         addOperation<model::ExtrudeFeature>(form, tr("(a pocket, a hole)"));
     }
 

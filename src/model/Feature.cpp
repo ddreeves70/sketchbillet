@@ -419,8 +419,47 @@ Built ExtrudeFeature::build(kernel::IKernel& kernel, const ResultLookup& earlier
     const kernel::Plane plane{
         {axes.origin.x + n.x * back, axes.origin.y + n.y * back, axes.origin.z + n.z * back}, axes.x, axes.y};
 
-    Built out = sweepShapes(kernel, shapes, plane, id(),
-                            [&](const kernel::ShapeHandle& face) { return kernel.extrude(face, sweep); });
+    constexpr double kDegree = std::numbers::pi / 180;
+    if (!(std::abs(taper_) < 45 * kDegree)) {
+        return extrudeFailed("extrude.taper",
+                             name() +
+                                 "'s taper must be less than 45 degrees either way, like 5. Type one in "
+                                 "Properties, or 0 for straight sides.");
+    }
+    // A taper: the extrude, then its sides drafted about where it starts, toward
+    // its end (narrowing) or its start (widening). The faces keep the extrude's
+    // history, so they're named the same.
+    const auto extrude = [&](const kernel::ShapeHandle& face) {
+        auto straight = kernel.extrude(face, sweep);
+        if (!straight.ok() || std::abs(taper_) < 1e-12) return straight;
+        std::vector<int> sides;
+        for (std::size_t i = 0; i < straight.history.faces.size(); ++i) {
+            const auto& o = straight.history.faces[i];
+            if (!o.empty() && o.front().kind == kernel::OriginKind::Edge)
+                sides.push_back(static_cast<int>(i));
+        }
+        const double way = taper_ > 0 ? 1 : -1;
+        auto sloped = kernel.draft(straight.shape, sides, {sweep.x * way, sweep.y * way, sweep.z * way},
+                                   plane.origin, std::abs(taper_));
+        if (!sloped.ok()) {
+            if (!sloped.issues.empty()) {
+                sloped.issues.front().code = "extrude.taper_failed";
+                sloped.issues.front().message =
+                    name() +
+                    "'s sides can't slope that much over its distance: they'd meet, or a curve in the "
+                    "sketch can't slope. Try a smaller taper.";
+            }
+            return sloped;
+        }
+        for (auto& origins : sloped.history.faces) {
+            if (origins.empty() || origins.front().kind != kernel::OriginKind::Face) continue;
+            const auto at = static_cast<std::size_t>(origins.front().index);
+            origins = at < straight.history.faces.size() ? straight.history.faces[at]
+                                                         : std::vector<kernel::Origin>{};
+        }
+        return sloped;
+    };
+    Built out = sweepShapes(kernel, shapes, plane, id(), extrude);
     if (!out.op.ok()) return out;
     if (op_ != ExtrudeOp::NewBody) {
         const StepTool tool{out.op.shape, out.names, op_ == ExtrudeOp::Cut};
@@ -968,18 +1007,25 @@ bool MoveFeature::setNumber(std::string_view key, double value) {
 }
 
 std::vector<StepNumber> ExtrudeFeature::numbers() const {
-    return {{"distance", kLength, true}};
+    return {{"distance", kLength, true}, {"taper", kAngle, false}};
 }
 
 std::optional<double> ExtrudeFeature::number(std::string_view key) const {
     if (key == "distance") return distance_;
+    if (key == "taper") return taper_;
     return std::nullopt;
 }
 
 bool ExtrudeFeature::setNumber(std::string_view key, double value) {
-    if (key != "distance") return false;
-    distance_ = value;
-    return true;
+    if (key == "distance") {
+        distance_ = value;
+        return true;
+    }
+    if (key == "taper") {
+        taper_ = value;
+        return true;
+    }
+    return false;
 }
 
 std::vector<StepNumber> RevolveFeature::numbers() const {
