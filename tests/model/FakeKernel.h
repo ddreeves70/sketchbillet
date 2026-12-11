@@ -141,6 +141,12 @@ public:
         if (line.pieces.empty() || !(front + back > 0)) return fail();
         return make(volumeOf(body) + front + back);
     }
+    kernel::OpResult draft(const kernel::ShapeHandle& shape, const std::vector<int>& faces,
+                           const kernel::Vec3&, const kernel::Point3&, double angle) override {
+        ++calls;
+        if (faces.empty() || !(angle > 0)) return fail();
+        return make(volumeOf(shape) * (1 - angle));
+    }
     kernel::OpResult mirror(const kernel::ShapeHandle& shape, const kernel::Point3&,
                             const kernel::Vec3& n) override {
         ++calls;

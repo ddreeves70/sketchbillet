@@ -41,6 +41,7 @@ enum class FeatureType {
     Sweep,     ///< A SweepFeature (sb/model/Sweep.h): shapes carried along a path.
     Loft,      ///< A LoftFeature (sb/model/Loft.h): a solid blending through two or more shapes.
     Rib,       ///< A RibFeature (sb/model/Rib.h): a thin wall from a sketch's line, onto a body.
+    Draft,     ///< A DraftFeature (sb/model/Draft.h): faces of a body tilted, to pull out of a mold.
 };
 
 /// The flat plane a sketch is drawn on.

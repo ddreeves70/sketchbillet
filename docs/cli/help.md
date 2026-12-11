@@ -58,6 +58,7 @@ Commands for sketchbillet_cli run:
   feature.add_box          Add box
   feature.add_chamfer      Chamfer
   feature.add_cylinder     Add cylinder
+  feature.add_draft        Draft
   feature.add_extrude      Extrude
   feature.add_fillet       Fillet
   feature.add_hole         Hole

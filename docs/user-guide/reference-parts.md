@@ -384,6 +384,29 @@ Then, to make the change:
 $ sketchbillet_cli run --open part.sb --save part.sb feature.set_value feature=TopPlane setting=offset value=70
 ```
 
+### Ice tray mold
+
+![A rectangular block with two rectangular cups in its top, their walls sloping outward](images/ref-ice-tray-mold.png)
+
+A small tray with two cups, 22 x 28 mm and 10 mm deep, in a 60 x 40 x 15 mm block: a mold for ice cubes, chocolate or soap. Each cup's four walls are drafted 3 degrees so what sets in it slides out: they lean out, so each cup is wider at its top than at its floor.
+
+**Uses:** boxes and cut, draft. **Try:** tilt the walls 5 degrees instead of 3 (Draft's Angle), so what's in the cups comes out more easily.
+
+```console
+$ sketchbillet_cli run --save part.sb feature.add_box size=60,40,15 name=Block
+$ sketchbillet_cli run --open part.sb --save part.sb feature.add_box corner=6,6,5 size=22,28,11 name=CupA
+$ sketchbillet_cli run --open part.sb --save part.sb feature.add_box corner=32,6,5 size=22,28,11 name=CupB
+$ sketchbillet_cli run --open part.sb --save part.sb feature.add_boolean operation=cut a=Block b=CupA name=OneCup
+$ sketchbillet_cli run --open part.sb --save part.sb feature.add_boolean operation=cut a=OneCup b=CupB name=Tray
+$ sketchbillet_cli run --open part.sb --save part.sb feature.add_draft body=Tray faces=8,9,10,11,12,13,14,15 neutral=2 pull=z angle=3 name=Draft
+```
+
+Then, to make the change:
+
+```console
+$ sketchbillet_cli run --open part.sb --save part.sb feature.set_value feature=Draft setting=angle value=5
+```
+
 ## Knobs
 
 ### D-shaft knob

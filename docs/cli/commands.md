@@ -46,6 +46,7 @@ volumes and sketch lengths in the design's unit. Positions and sizes are written
 | [`feature.add_pattern`](#featureadd_pattern) | Repeats holes, joins and cuts, or copies a body, in a row, a grid or round a circle |
 | [`feature.add_mirror`](#featureadd_mirror) | A mirror image of holes, joins and cuts, or of a body, across a plane |
 | [`feature.add_shell`](#featureadd_shell) | Hollows a body out to thin walls, leaving faces open |
+| [`feature.add_draft`](#featureadd_draft) | Tilts faces of a body by a small angle, so the part comes out of a mold |
 | [`feature.add_plane`](#featureadd_plane) | A construction plane to sketch on: moved out, or tilted |
 | [`feature.add_fillet`](#featureadd_fillet) | Rounds edges of a body |
 | [`feature.add_chamfer`](#featureadd_chamfer) | Bevels edges of a body |
@@ -2714,6 +2715,78 @@ A sketch can't be repeated:
 ```console
 $ sketchbillet_cli run --open ring.sb feature.add_pattern steps=Sketch1
 error [pattern.not_repeatable]: Sketch1 can't be repeated: a pattern of steps repeats holes, and extrudes and revolves that join or cut. For copies of a whole body, use body= instead.
+```
+
+## feature.add_draft
+
+Tilts faces of a body by a small angle, so the part pulls out of a mold: a
+box's sides slope in toward its top, and a pocket's walls lean out so it opens
+wider. Each face turns about the line where it meets the neutral face's plane,
+leaning so it can slide out along the pull. A tilted face keeps its name. See
+[Draft](../user-guide/draft.md).
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `body` | step name | yes | The step whose body to change |
+| `faces` | face numbers | yes | The faces to tilt, like `2,3,4,5`, as `open --faces` numbers them. Not ones facing the pull, like the top |
+| `angle` | number (degrees) | no | How far each face tilts: 0.5 to 45. Default `3` |
+| `pull` | `auto`, `z`, `-z`, `x`, `-x`, `y` or `-y` | no | Which way the part comes out: `auto` is straight away from the neutral face, or up (`z`) if none is given. Default `auto` |
+| `neutral` | a face number | no | The face the others keep their place at, like the bottom. Default the flat face facing most against the pull |
+| `name` | text | no | Step name. Default `Draft1`, `Draft2`, ... |
+
+A 40 × 40 × 20 mm box with its sides (faces 2 to 5) tilted 3° in toward the top.
+It's a frustum, 40 mm square at the bottom and 40 − 2 × 20 × tan 3° = 37.90 mm at
+the top: 20 ÷ 3 × (40² + 37.90² + 40 × 37.90) = 30352.25 mm³. Every face keeps its
+name:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --save mold.sb feature.add_box size=40,40,20 name=Mold
+mold: 1 step
+  Mold         ok  volume 32000.00 mm^3  mass 39.68 g (PLA)
+wrote mold.sb
+$ sketchbillet_cli run --open mold.sb --save mold.sb feature.add_draft body=Mold faces=2,3,4,5 angle=3 name=Draft1
+mold: 2 steps
+  Mold         ok  volume 32000.00 mm^3
+  Draft1       ok  volume 30352.25 mm^3  mass 37.64 g (PLA)
+wrote mold.sb
+$ sketchbillet_cli open mold.sb --faces Draft1
+mold: 2 steps
+  Mold         ok  volume 32000.00 mm^3
+  Draft1       ok  volume 30352.25 mm^3  mass 37.64 g (PLA)
+faces of Draft1: 6
+   1  flat       1600.00 mm^2  at 20.00,20.00,0.00  bottom of Mold
+   2  flat        780.11 mm^2  at 20.00,0.52,9.91  front side of Mold
+   3  flat        780.11 mm^2  at 0.52,20.00,9.91  left side of Mold
+   4  flat        780.11 mm^2  at 39.48,20.00,9.91  right side of Mold
+   5  flat        780.11 mm^2  at 20.00,39.48,9.91  back side of Mold
+   6  flat       1436.69 mm^2  at 20.00,20.00,20.00  top of Mold
+```
+
+About the top instead, pulled up: the top keeps its size and the bottom grows,
+2 × 20 × tan 3° = 2.10 mm wider. A fresh box, its top (face 6) the neutral face:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --save wider.sb feature.add_box size=40,40,20 name=Mold
+wider: 1 step
+  Mold         ok  volume 32000.00 mm^3  mass 39.68 g (PLA)
+wrote wider.sb
+$ sketchbillet_cli run --open wider.sb feature.add_draft body=Mold faces=2,3,4,5 neutral=6 pull=z name=Wider
+wider: 2 steps
+  Mold         ok  volume 32000.00 mm^3
+  Wider        ok  volume 33706.35 mm^3  mass 41.80 g (PLA)
+```
+
+The top faces straight along the pull, so it can't be tilted:
+
+<!-- cli-example exit=1 -->
+```console
+$ sketchbillet_cli run --open wider.sb feature.add_draft body=Mold faces=6 name=Lid
+wider: 2 steps
+  Mold         ok  volume 32000.00 mm^3
+  Lid          failed
+    error [kernel.draft.facing]: Lid: Face 6 faces straight along the pull, like a top or bottom, so it has no way to tilt. Pick only the sides.
 ```
 
 ## feature.add_mirror

@@ -2633,6 +2633,11 @@
       "out": "docs/user-guide/images/ref-ribbed-angle-bracket.png",
       "part": "ribbed-angle-bracket",
       "size": "480x320"
+    },
+    {
+      "out": "docs/user-guide/images/ref-ice-tray-mold.png",
+      "part": "ice-tray-mold",
+      "size": "480x320"
     }
   ]
 }

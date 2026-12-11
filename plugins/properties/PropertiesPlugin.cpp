@@ -36,6 +36,7 @@
 #include "sb/model/Commands.h"
 #include "sb/model/ConstructionPlane.h"
 #include "sb/model/Document.h"
+#include "sb/model/Draft.h"
 #include "sb/model/Expression.h"
 #include "sb/model/Formulas.h"
 #include "sb/model/Holes.h"
@@ -1248,6 +1249,86 @@ private:
                     [](model::Feature& g, double v) {
                         static_cast<model::ShellFeature&>(g).setThickness(v);
                     });
+                break;
+            }
+            case model::FeatureType::Draft: {
+                using Draft = model::DraftFeature;
+                auto* body = new QLabel(form_);
+                body->setObjectName(QStringLiteral("body"));
+                form->addRow(tr("Body"), body);
+                auto* tilted = new QLabel(form_);
+                tilted->setObjectName(QStringLiteral("faces"));
+                tilted->setToolTip(
+                    tr("How many faces it tilts. To change them, delete this step and add it again with the "
+                       "faces picked."));
+                form->addRow(tr("Faces"), tilted);
+                updaters_.push_back([this, body, tilted](const model::Feature& g) {
+                    const auto& d = static_cast<const Draft&>(g);
+                    const auto* design = ctx_.documents().find(ctx_.selection().doc());
+                    const auto* s = design ? design->find(d.body()) : nullptr;
+                    body->setText(s ? QString::fromStdString(s->name()) : tr("(missing)"));
+                    tilted->setText(QString::number(d.faces().size()));
+                });
+                // Angle: degrees for the student, radians inside.
+                auto* angle = new ui::FormulaBox(form_);
+                angle->setObjectName(QStringLiteral("angle"));
+                angle->setDecimals(2);
+                angle->setRange(0.5, 45.0);
+                angle->setSingleStep(0.5);
+                angle->setSuffix(QStringLiteral("°"));
+                angle->setKeyboardTracking(false);
+                form->addRow(tr("Angle"), angle);
+                connect(angle, &QDoubleSpinBox::valueChanged, this, [this](double degrees) {
+                    edit(QStringLiteral("angle"), [degrees](model::Feature& g) {
+                        static_cast<Draft&>(g).setAngle(degrees * std::numbers::pi / 180.0);
+                    });
+                });
+                updaters_.push_back([this, angle](const model::Feature& g) {
+                    angle->setValue(static_cast<const Draft&>(g).angle() * 180.0 / std::numbers::pi);
+                    const auto tip = formulaTip(g, QStringLiteral("angle"));
+                    angle->setToolTip(
+                        tip.isEmpty() ? tr("How far each face tilts, in degrees: 1 to 3 is usual.") : tip);
+                });
+                auto* pull = new QComboBox(form_);
+                pull->setObjectName(QStringLiteral("pull"));
+                const std::pair<QString, model::DraftPull> pulls[] = {
+                    {tr("Away from the neutral face, or up"), model::DraftPull::Auto},
+                    {tr("Up (+z)"), model::DraftPull::Z},
+                    {tr("Down (-z)"), model::DraftPull::NegZ},
+                    {tr("+x"), model::DraftPull::X},
+                    {tr("-x"), model::DraftPull::NegX},
+                    {tr("+y"), model::DraftPull::Y},
+                    {tr("-y"), model::DraftPull::NegY}};
+                for (const auto& [text, value] : pulls) pull->addItem(text, static_cast<int>(value));
+                pull->setToolTip(
+                    tr("Which way the part comes out of its mold. The faces lean so it slides out "
+                       "that way."));
+                form->addRow(tr("Pull"), pull);
+                connect(pull, &QComboBox::activated, this, [this, pull](int index) {
+                    const auto value = static_cast<model::DraftPull>(pull->itemData(index).toInt());
+                    edit(QStringLiteral("pull"),
+                         [value](model::Feature& g) { static_cast<Draft&>(g).setPull(value); });
+                });
+                updaters_.push_back([pull](const model::Feature& g) {
+                    pull->setCurrentIndex(
+                        pull->findData(static_cast<int>(static_cast<const Draft&>(g).pull())));
+                });
+                auto* neutral = new QLabel(form_);
+                neutral->setObjectName(QStringLiteral("neutral"));
+                neutral->setWordWrap(true);
+                neutral->setToolTip(
+                    tr("The face the tilted faces keep their place at, like a tray's bottom."));
+                form->addRow(tr("Neutral face"), neutral);
+                updaters_.push_back([this, neutral](const model::Feature& g) {
+                    const auto& d = static_cast<const Draft&>(g);
+                    const auto* design = ctx_.documents().find(ctx_.selection().doc());
+                    if (!d.neutral() || !design) {
+                        neutral->setText(tr("The one facing most against the pull"));
+                        return;
+                    }
+                    neutral->setText(QString::fromStdString(
+                        model::describeElement(*design, kernel::TopoKind::Face, d.neutral()->name)));
+                });
                 break;
             }
             case model::FeatureType::Move: {

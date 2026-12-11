@@ -250,6 +250,24 @@ public:
     virtual OpResult rib(const ShapeHandle& body, const SweepPath& line, double front, double back,
                          RibGrow grow) = 0;
 
+    /// Tilts faces of a solid by an angle, so the part pulls out of a mold: like
+    /// the sides of a box sloping in toward its top. Each face turns about the line
+    /// where it meets the neutral plane, its outward direction tilting toward the
+    /// pull: an outside face leans in, a pocket's wall leans out.
+    /// @param shape The solid.
+    /// @param faces The faces to tilt, by their numbers in elements().faces. None
+    ///        may face the pull direction.
+    /// @param pull The way the part comes out of the mold (any length but 0).
+    /// @param neutral A point on the neutral plane, square to the pull: where the
+    ///        faces keep their place (mm).
+    /// @param angle How far each face tilts (radians, more than 0 and less than a
+    ///        quarter turn).
+    /// @return The solid with the faces tilted, or diagnostics if a face can't be
+    ///         tilted that way. Its history: each face from its Face (input 0), the
+    ///         tilted ones too.
+    virtual OpResult draft(const ShapeHandle& shape, const std::vector<int>& faces, const Vec3& pull,
+                           const Point3& neutral, double angle) = 0;
+
     /// Reflects a copy of a shape across a plane, as in a mirror: a left-hand
     /// part becomes a right-hand one. The shape itself isn't changed.
     /// @param shape The shape to reflect.

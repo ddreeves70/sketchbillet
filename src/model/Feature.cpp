@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "sb/model/ConstructionPlane.h"
+#include "sb/model/Draft.h"
 #include "sb/model/Holes.h"
 #include "sb/model/Loft.h"
 #include "sb/model/Mirror.h"
@@ -2011,6 +2012,165 @@ Built ShellFeature::build(kernel::IKernel& kernel, const ResultLookup& earlier) 
             }
             return std::string();
         });
+    if (out.op.ok()) out.op.issues.insert(out.op.issues.end(), notes.begin(), notes.end());
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Draft
+// ---------------------------------------------------------------------------
+
+DraftFeature::DraftFeature(std::string name, FeatureId body, std::vector<GeometryRef> faces, double angle)
+    : DraftFeature(FeatureId::generate(), std::move(name), body, std::move(faces), angle) {}
+
+DraftFeature::DraftFeature(FeatureId id, std::string name, FeatureId body, std::vector<GeometryRef> faces,
+                           double angle)
+    : Feature(id, std::move(name)), body_(body), faces_(std::move(faces)), angle_(angle) {}
+
+std::vector<StepNumber> DraftFeature::numbers() const {
+    return {{"angle", kAngle, true}};
+}
+
+std::optional<double> DraftFeature::number(std::string_view key) const {
+    if (key == "angle") return angle_;
+    return std::nullopt;
+}
+
+bool DraftFeature::setNumber(std::string_view key, double value) {
+    if (key != "angle") return false;
+    angle_ = value;
+    return true;
+}
+
+void DraftFeature::remap(const std::map<FeatureId, FeatureId>& map, bool renameRefs) {
+    if (auto it = map.find(body_); it != map.end()) body_ = it->second;
+    if (!renameRefs) return;
+    for (auto& f : faces_) remapRef(f, map);
+    if (neutral_) remapRef(*neutral_, map);
+}
+
+Built DraftFeature::build(kernel::IKernel& kernel, const ResultLookup& earlier) const {
+    constexpr double kDegree = std::numbers::pi / 180;
+    if (!(angle_ >= 0.5 * kDegree - 1e-12) || !(angle_ <= 45 * kDegree + 1e-12)) {
+        return stepFailed("draft.angle",
+                          name() +
+                              "'s angle must be from 0.5 to 45 degrees. 1 to 3 degrees is usual. "
+                              "Type one in Properties.");
+    }
+    if (faces_.empty()) {
+        return stepFailed("draft.no_faces",
+                          name() + " has no faces to tilt. Pick at least one, like a side.");
+    }
+    const auto* shape = earlier.shapeOf(body_);
+    if (!shape) return missingInput();
+    const ShapeNames* names = namesOf(earlier, body_);
+
+    // Find each face again. Anything less than sure stops the step.
+    Diagnostics notes;
+    const auto find = [&](const GeometryRef& ref, const char* what) -> std::optional<int> {
+        const auto where = names ? resolve(ref, *names) : Resolution{};
+        if (!where.found()) return std::nullopt;
+        if (where.status == ResolveStatus::Matched && notes.empty()) {
+            notes.push_back(
+                {"draft.face_matched",
+                 Severity::Info,
+                 name() + " found " + what +
+                     " by where it is, because an earlier change renamed it. Check it's the right one.",
+                 {}});
+        }
+        return where.index;
+    };
+    std::vector<int> found;
+    for (const auto& ref : faces_) {
+        const auto at = find(ref, "a face");
+        if (!at) {
+            return stepFailed("draft.face_missing",
+                              name() +
+                                  " can't find a face it tilts: an earlier change took it away or made "
+                                  "several like it. Delete " +
+                                  name() + " and add it again with the faces to tilt.");
+        }
+        if (std::find(found.begin(), found.end(), *at) == found.end()) found.push_back(*at);
+    }
+
+    // The neutral face, and the pull: away from it, or the axis picked.
+    const auto parts = kernel.elements(*shape);
+    std::optional<int> neutral;
+    if (neutral_) {
+        neutral = find(*neutral_, "its neutral face");
+        if (!neutral || parts.faces[static_cast<std::size_t>(*neutral)].geom != kernel::GeomKind::Plane) {
+            return stepFailed("draft.neutral",
+                              name() +
+                                  " needs a flat neutral face, like the bottom, for the faces to tilt about. "
+                                  "Pick one in Properties, or none for the default.");
+        }
+    }
+    kernel::Vec3 pull{0, 0, 1};
+    switch (pull_) {
+        case DraftPull::Auto:
+            if (neutral) {
+                const auto& n = parts.faces[static_cast<std::size_t>(*neutral)].direction;
+                pull = {-n.x, -n.y, -n.z};
+            }
+            break;
+        case DraftPull::X:
+            pull = {1, 0, 0};
+            break;
+        case DraftPull::NegX:
+            pull = {-1, 0, 0};
+            break;
+        case DraftPull::Y:
+            pull = {0, 1, 0};
+            break;
+        case DraftPull::NegY:
+            pull = {0, -1, 0};
+            break;
+        case DraftPull::Z:
+            pull = {0, 0, 1};
+            break;
+        case DraftPull::NegZ:
+            pull = {0, 0, -1};
+            break;
+    }
+    const auto along = [&](const kernel::Point3& p) { return p.x * pull.x + p.y * pull.y + p.z * pull.z; };
+    if (!neutral) {
+        // The flat face facing most against the pull (the lowest, if several do).
+        double best = -0.99;
+        for (std::size_t i = 0; i < parts.faces.size(); ++i) {
+            const auto& f = parts.faces[i];
+            if (f.geom != kernel::GeomKind::Plane) continue;
+            if (std::find(found.begin(), found.end(), static_cast<int>(i)) != found.end()) continue;
+            const double facing = f.direction.x * pull.x + f.direction.y * pull.y + f.direction.z * pull.z;
+            if (facing < best - 1e-9 ||
+                (neutral && std::abs(facing - best) <= 1e-9 &&
+                 along(f.center) < along(parts.faces[static_cast<std::size_t>(*neutral)].center))) {
+                best = facing;
+                neutral = static_cast<int>(i);
+            }
+        }
+    }
+    kernel::Point3 point;
+    if (neutral) {
+        point = parts.faces[static_cast<std::size_t>(*neutral)].center;
+    } else {
+        // None faces the other way: the body's lowest point along the pull.
+        const auto box = kernel.bounds(*shape);
+        point = {pull.x > 0   ? box.min.x
+                 : pull.x < 0 ? box.max.x
+                              : 0,
+                 pull.y > 0   ? box.min.y
+                 : pull.y < 0 ? box.max.y
+                              : 0,
+                 pull.z > 0   ? box.min.z
+                 : pull.z < 0 ? box.max.z
+                              : 0};
+    }
+
+    auto made = kernel.draft(*shape, found, pull, point, angle_);
+    if (!made.ok() && !made.issues.empty())
+        made.issues.front().message = name() + ": " + made.issues.front().message;
+    auto out =
+        carried(kernel, std::move(made), {names}, id(), [](const kernel::Origin&) { return std::string(); });
     if (out.op.ok()) out.op.issues.insert(out.op.issues.end(), notes.begin(), notes.end());
     return out;
 }

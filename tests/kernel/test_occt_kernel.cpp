@@ -1196,3 +1196,107 @@ TEST_CASE("a rib explains what's wrong", "[kernel][occt][rib]") {
     CHECK(k->rib(body, SweepPath{kMiddle, {}, false}, 2, 2, RibGrow::Auto).issues.at(0).code ==
           "kernel.rib.line");
 }
+
+// --- Draft -------------------------------------------------------------------------
+
+namespace {
+
+// The faces of a shape whose outward direction is square to z: its sides.
+std::vector<int> sidesOf(IKernel& k, const ShapeHandle& s) {
+    std::vector<int> out;
+    const auto parts = k.elements(s);
+    for (std::size_t i = 0; i < parts.faces.size(); ++i)
+        if (parts.faces[i].geom == GeomKind::Plane && std::abs(parts.faces[i].direction.z) < 1e-9)
+            out.push_back(static_cast<int>(i));
+    return out;
+}
+
+// A frustum of squares: h / 3 (A1 + A2 + sqrt(A1 A2)).
+double squareFrustum(double a, double b, double h) {
+    return h / 3 * (a * a + b * b + a * b);
+}
+
+}  // namespace
+
+TEST_CASE("draft tilts a box's sides in toward the top", "[kernel][occt][draft]") {
+    auto k = sb::kernel::makeOcctKernel();
+    const auto box = k->makeBox({0, 0, 0}, 40, 40, 20);
+    const auto sides = sidesOf(*k, box.shape);
+    REQUIRE(sides.size() == 4);
+    const double angle = 3 * kPi / 180;
+    const auto drafted = k->draft(box.shape, sides, {0, 0, 1}, {0, 0, 0}, angle);
+    REQUIRE(drafted.ok());
+    CHECK(k->validate(drafted.shape).empty());
+    // The bottom stays 40 mm square; each side leans in 20 tan 3 degrees by the top.
+    const double top = 40 - 2 * 20 * std::tan(angle);
+    CHECK(k->massProps(drafted.shape).volume == Approx(squareFrustum(40, top, 20)).epsilon(1e-9));
+    const auto b = k->bounds(drafted.shape);
+    CHECK(b.min.x == Approx(0).margin(1e-9));
+    CHECK(b.max.x == Approx(40).margin(1e-9));
+    // Every face is the same face, tilted or not.
+    REQUIRE(drafted.history.faces.size() == 6);
+    std::set<int> from;
+    for (const auto& o : drafted.history.faces) {
+        REQUIRE(o.size() == 1);
+        CHECK(o[0].kind == OriginKind::Face);
+        from.insert(o[0].index);
+    }
+    CHECK(from.size() == 6);
+}
+
+TEST_CASE("draft about the top grows the bottom instead", "[kernel][occt][draft]") {
+    auto k = sb::kernel::makeOcctKernel();
+    const auto box = k->makeBox({0, 0, 0}, 40, 40, 20);
+    const double angle = 2 * kPi / 180;
+    const auto drafted = k->draft(box.shape, sidesOf(*k, box.shape), {0, 0, 1}, {0, 0, 20}, angle);
+    REQUIRE(drafted.ok());
+    // The top stays 40 mm square; the bottom is 20 tan 2 degrees wider each side.
+    const double bottom = 40 + 2 * 20 * std::tan(angle);
+    CHECK(k->massProps(drafted.shape).volume == Approx(squareFrustum(bottom, 40, 20)).epsilon(1e-9));
+    CHECK(k->bounds(drafted.shape).min.x == Approx(-20 * std::tan(angle)).margin(1e-9));
+}
+
+TEST_CASE("draft leans a pocket's walls out, so it opens wider at the top", "[kernel][occt][draft]") {
+    auto k = sb::kernel::makeOcctKernel();
+    const auto block = k->makeBox({0, 0, 0}, 40, 40, 20);
+    const auto hole = k->makeBox({10, 10, 10}, 20, 20, 20);
+    const auto pocket = k->boolean(BoolOp::Cut, block.shape, hole.shape);
+    REQUIRE(pocket.ok());
+    // The pocket's four walls: the sides that aren't on the outside.
+    std::vector<int> walls;
+    const auto parts = k->elements(pocket.shape);
+    for (const int f : sidesOf(*k, pocket.shape)) {
+        const auto& c = parts.faces[static_cast<std::size_t>(f)].center;
+        if (c.x > 1 && c.x < 39 && c.y > 1 && c.y < 39) walls.push_back(f);
+    }
+    REQUIRE(walls.size() == 4);
+    const double angle = 5 * kPi / 180;
+    const auto drafted = k->draft(pocket.shape, walls, {0, 0, 1}, {0, 0, 10}, angle);
+    REQUIRE(drafted.ok());
+    CHECK(k->validate(drafted.shape).empty());
+    // The pocket's floor stays 20 mm square; its opening, 10 mm up, is wider.
+    const double opening = 20 + 2 * 10 * std::tan(angle);
+    CHECK(k->massProps(drafted.shape).volume ==
+          Approx(40.0 * 40 * 20 - squareFrustum(20, opening, 10)).epsilon(1e-9));
+}
+
+TEST_CASE("draft explains what's wrong", "[kernel][occt][draft]") {
+    auto k = sb::kernel::makeOcctKernel();
+    const auto box = k->makeBox({0, 0, 0}, 40, 40, 20);
+    const auto sides = sidesOf(*k, box.shape);
+    const double angle = 3 * kPi / 180;
+    // The top faces the pull.
+    int top = -1;
+    const auto parts = k->elements(box.shape);
+    for (std::size_t i = 0; i < parts.faces.size(); ++i)
+        if (parts.faces[i].direction.z > 0.5) top = static_cast<int>(i);
+    const auto facing = k->draft(box.shape, {top}, {0, 0, 1}, {0, 0, 0}, angle);
+    REQUIRE_FALSE(facing.ok());
+    CHECK(facing.issues.at(0).code == "kernel.draft.facing");
+    CHECK(facing.issues.at(0).message.find("Face " + std::to_string(top + 1) +
+                                           " faces straight along the pull") == 0);
+    CHECK(k->draft(box.shape, {}, {0, 0, 1}, {0, 0, 0}, angle).issues.at(0).code == "kernel.draft.no_faces");
+    CHECK(k->draft(box.shape, sides, {0, 0, 0}, {0, 0, 0}, angle).issues.at(0).code == "kernel.draft.pull");
+    CHECK(k->draft(box.shape, sides, {0, 0, 1}, {0, 0, 0}, 0).issues.at(0).code == "kernel.draft.angle");
+    CHECK(k->draft(box.shape, {99}, {0, 0, 1}, {0, 0, 0}, angle).issues.at(0).code == "kernel.draft.face");
+}

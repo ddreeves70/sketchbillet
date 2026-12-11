@@ -15,6 +15,7 @@
 #include "sb/model/Commands.h"
 #include "sb/model/ConstructionPlane.h"
 #include "sb/model/Document.h"
+#include "sb/model/Draft.h"
 #include "sb/model/Formulas.h"
 #include "sb/model/Holes.h"
 #include "sb/model/Import.h"
@@ -1220,6 +1221,61 @@ CommandRegistry makeBuiltin() {
             return std::make_unique<AddFeatureCommand>(std::make_unique<ShellFeature>(
                 argText(a, "name", doc.uniqueName("Shell")), argFeature(a, "body"), argGeometry(a, "faces"),
                 argNumber(a, "thickness", 2)));
+        });
+
+    r.add(
+        {"feature.add_draft",
+         "Draft",
+         "Tilts faces of a body by a small angle, so the part pulls out of a mold: the sides of a box slope "
+         "in "
+         "toward its top, and a pocket's walls lean out so it opens wider. Each face turns about the line "
+         "where "
+         "it meets the neutral face, like the bottom.",
+         {{"body", ArgType::FeatureRef, "The step whose body to change, like Box1.", true, {}},
+          {"faces",
+           ArgType::FaceList,
+           "The faces to tilt, like 1,2,3,4, as `sketchbillet_cli open <design.sb> --faces <body>` numbers "
+           "them. Not ones facing the pull, like the top.",
+           true,
+           {}},
+          {"angle", ArgType::Number, "How far each face tilts, in degrees: 0.5 to 45. Default 3.", false, {}},
+          {"pull",
+           ArgType::Choice,
+           "Which way the part comes out of its mold: auto (straight away from the neutral face, or up if "
+           "none is given), z (up), -z, x, -x, y or -y. Default auto.",
+           false,
+           {"auto", "z", "-z", "x", "-x", "y", "-y"}},
+          {"neutral",
+           ArgType::Face,
+           "The face the others keep their place at, like the bottom, numbered like faces. Default the flat "
+           "face facing most against the pull.",
+           false,
+           {}},
+          {"name", ArgType::Text, "Step name. Default Draft1, Draft2, ...", false, {}}}},
+        [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
+            auto problem = [](std::string code, std::string message) {
+                return std::make_unique<ProblemCommand>(
+                    Diagnostic{std::move(code), Severity::Error, std::move(message), {}});
+            };
+            const double degrees = a.count("angle") ? argNumber(a, "angle") : 3.0;
+            if (!(degrees >= 0.5) || !(degrees <= 45)) {
+                return problem(
+                    "draft.angle",
+                    "Draft's angle must be from 0.5 to 45 degrees, like angle=3. 1 to 3 degrees is "
+                    "usual.");
+            }
+            const auto neutral = argFace(a, "neutral");
+            auto step = std::make_unique<DraftFeature>(argText(a, "name", doc.uniqueName("Draft")),
+                                                       argFeature(a, "body"), argGeometry(a, "faces"),
+                                                       degrees * std::numbers::pi / 180.0);
+            if (neutral) step->setNeutral(*neutral);
+            static constexpr std::pair<const char*, DraftPull> kPulls[] = {
+                {"auto", DraftPull::Auto}, {"z", DraftPull::Z}, {"-z", DraftPull::NegZ}, {"x", DraftPull::X},
+                {"-x", DraftPull::NegX},   {"y", DraftPull::Y}, {"-y", DraftPull::NegY}};
+            const std::string pull = argText(a, "pull", "auto");
+            for (const auto& [text, value] : kPulls)
+                if (pull == text) step->setPull(value);
+            return std::make_unique<AddFeatureCommand>(std::move(step));
         });
 
     r.add(

@@ -27,6 +27,7 @@
 #include <BRepGProp_Face.hxx>
 #include <BRepLib.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
+#include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepOffsetAPI_MakePipe.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
@@ -1605,6 +1606,90 @@ public:
             return result;
         } catch (const Standard_Failure& e) {
             return failed("kernel.rib.failed", "The rib couldn't be joined onto the body.", describe(e));
+        }
+    }
+
+    OpResult draft(const ShapeHandle& shape, const std::vector<int>& faces, const Vec3& pull,
+                   const Point3& neutral, double angle) override {
+        const TopoDS_Shape* s = unwrap(shape);
+        if (!s) return failed("kernel.draft.input", "Draft needs a body to change.");
+        if (faces.empty())
+            return failed("kernel.draft.no_faces", "Draft needs faces to tilt. Pick at least one.");
+        const double len = std::sqrt(pull.x * pull.x + pull.y * pull.y + pull.z * pull.z);
+        if (!(len > 1e-12)) return failed("kernel.draft.pull", "Draft's pull direction can't be 0, 0, 0.");
+        if (!(angle > 0) || !(angle < std::numbers::pi / 2)) {
+            return failed("kernel.draft.angle",
+                          "Draft's angle must be more than 0 and less than 90 degrees, like 3.");
+        }
+        try {
+            const Maps in(*s);
+            const gp_Dir up(pull.x / len, pull.y / len, pull.z / len);
+            const gp_Pln plane(gp_Pnt(neutral.x, neutral.y, neutral.z), up);
+            BRepOffsetAPI_DraftAngle mk(*s);
+            for (const int f : faces) {
+                if (f < 0 || f >= in.faces.Extent()) {
+                    return failed("kernel.draft.face", "One of the faces to tilt isn't on this body.");
+                }
+                const TopoDS_Face& face = TopoDS::Face(in.faces(f + 1));
+                // Square to the pull: a top or bottom, which has nothing to tilt toward.
+                BRepGProp_Face props(face);
+                double u1, u2, v1, v2;
+                props.Bounds(u1, u2, v1, v2);
+                gp_Pnt at;
+                gp_Vec normal;
+                props.Normal((u1 + u2) / 2, (v1 + v2) / 2, at, normal);
+                if (normal.Magnitude() > 1e-12 && std::abs(gp_Dir(normal).Dot(up)) > 1 - 1e-9) {
+                    return failed(
+                        "kernel.draft.facing",
+                        "Face " + std::to_string(f + 1) +
+                            " faces straight along the pull, like a top or bottom, so it has no way to "
+                            "tilt. Pick only the sides.");
+                }
+                mk.Add(face, up, angle, plane);
+                if (!mk.AddDone()) {
+                    return failed(
+                        "kernel.draft.face",
+                        "Face " + std::to_string(f + 1) +
+                            " can't be tilted: it may be curved the wrong way, or its neighbors can't "
+                            "follow it. Try a smaller angle, or leave that face out.");
+                }
+            }
+            mk.Build();
+            if (!mk.IsDone() || mk.Shape().IsNull()) {
+                return failed("kernel.draft.failed",
+                              "The faces couldn't be tilted together. Try a smaller angle, or fewer faces.");
+            }
+            TopoDS_Shape made = mk.Shape();
+            int solids = 0;
+            for (TopExp_Explorer ex(made, TopAbs_SOLID); ex.More(); ex.Next()) {
+                made = ex.Current();
+                ++solids;
+            }
+            if (solids != 1 || !BRepCheck_Analyzer(made).IsValid() || !(volumeOf(made) > 1e-9)) {
+                return failed("kernel.draft.failed",
+                              "Tilting the faces would make the body cross itself. Try a smaller angle.");
+            }
+            OpResult result{wrap(made), {}, {}};
+            const Maps res(made);
+            result.history.faces.resize(static_cast<std::size_t>(res.faces.Extent()));
+            for (int i = 1; i <= in.faces.Extent(); ++i) {
+                std::vector<TopoDS_Shape> now;
+                if (res.faces.FindIndex(in.faces(i)) > 0) now.push_back(in.faces(i));
+                // A shape modifier: each face's new version, tilted or trimmed.
+                if (const TopoDS_Shape& m = mk.ModifiedShape(in.faces(i)); !m.IsNull()) now.push_back(m);
+                for (const auto& m : mk.Modified(in.faces(i))) now.push_back(m);
+                for (const auto& g : now) {
+                    const int at = res.faces.FindIndex(g);
+                    if (at > 0)
+                        result.history.faces[static_cast<std::size_t>(at - 1)] = {
+                            {0, OriginKind::Face, i - 1}};
+                }
+            }
+            return result;
+        } catch (const Standard_Failure& e) {
+            return failed("kernel.draft.failed",
+                          "The faces couldn't be tilted together. Try a smaller angle, or fewer faces.",
+                          describe(e));
         }
     }
 
