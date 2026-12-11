@@ -322,9 +322,22 @@ std::string describeFace(const Document& doc, std::string_view name) {
     const std::string_view stem = nameStem(name);
     std::string piece;
     if (stem.size() < name.size()) piece = " (piece " + std::string(name.substr(name.rfind('#') + 1)) + ")";
-    // Faces merged into one: say the first.
+    // Faces merged into one: say the one from the earliest step in the design (not
+    // the first by name: names start with random ids, so that would change from run
+    // to run).
     if (const auto parts = topLevelParts(stem, TopoKind::Face); parts.size() > 1) {
-        return describeFace(doc, parts.front()) + " and others joined" + piece;
+        const auto place = [&](std::string_view part) {
+            const auto slash = part.find('/');
+            const std::string_view id8 =
+                part.substr(0, slash == std::string_view::npos ? part.size() : slash);
+            for (std::size_t i = 0; i < doc.featureCount(); ++i)
+                if (shortId(doc.featureAt(i).id().toString()) == id8) return i;
+            return doc.featureCount();
+        };
+        auto first = parts.front();
+        for (const auto& part : parts)
+            if (place(part) < place(first)) first = part;
+        return describeFace(doc, first) + " and others joined" + piece;
     }
     const auto slash = stem.find('/');
     if (slash == std::string_view::npos) return std::string(stem) + piece;

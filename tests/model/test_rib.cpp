@@ -232,3 +232,24 @@ TEST_CASE("Rib saves and opens", "[model][rib][occt][file]") {
     CHECK(step.side() == ExtrudeSide::Flip);
     CHECK(step.grow() == kernel::RibGrow::Right);
 }
+
+TEST_CASE("Faces joined from two steps are described by the earlier step", "[model][rib][naming][occt]") {
+    // Ids are random, so build it a few times: the description mustn't depend on
+    // which id sorts first.
+    for (int i = 0; i < 6; ++i) {
+        Design d;
+        const auto bracket = d.bracket();
+        const auto report = d.rebuild();
+        REQUIRE(report.ok());
+        std::vector<std::string> joined;
+        for (const auto& n : report.result(bracket)->names->faces) {
+            const auto text = describeElement(d.doc, kernel::TopoKind::Face, n);
+            if (text.find("and others joined") != std::string::npos) joined.push_back(text);
+        }
+        std::sort(joined.begin(), joined.end());
+        // The base and the upright share their bottom, front, left and back at the corner.
+        CHECK(joined == std::vector<std::string>{
+                            "back side of Base and others joined", "bottom of Base and others joined",
+                            "front side of Base and others joined", "left side of Base and others joined"});
+    }
+}
