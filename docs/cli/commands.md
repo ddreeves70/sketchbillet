@@ -1870,6 +1870,7 @@ the solid. See [Extrude](../user-guide/extrude.md).
 | `sketch` | step name | yes | The sketch |
 | `distance` | number (mm) | no | How far. Default `10` |
 | `side` | `one`, `flip` or `both` | no | `one`: out of the sketch's front (up, for a sketch on XY); `flip`: the other way; `both`: half the distance each way. Default `one`, but `flip` for a cut from a sketch on a face (into the body) |
+| `taper` | number (degrees) | no | How much the sides slope, less than 45 either way: more than 0 narrows it as it goes (a boss smaller at its top, a pocket narrowing as it goes in), less than 0 widens it. They slope from where it starts: the sketch, or the back end for `both`. Default `0`, straight |
 | `operation` | `new`, `join` or `cut` | no | `new`: a body of its own; `join`: added to a body (a peg, a tab); `cut`: taken out of a body (a pocket, a hole). Default `join` for a [sketch on a face](#featureadd_sketch) of a body, otherwise `new` |
 | `body` | step name | no | For `join` or `cut`: the body. Default the body the sketch is on |
 | `name` | text | no | Step name. Default `Extrude1`, `Extrude2`, ... |

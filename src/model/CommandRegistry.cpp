@@ -575,62 +575,77 @@ CommandRegistry makeBuiltin() {
             return std::make_unique<AddFeatureCommand>(std::move(step));
         });
 
-    r.add({"feature.add_extrude",
-           "Extrude",
-           "Turns every closed shape of a sketch into a solid, by sweeping it straight out of the sketch. "
-           "Holes in a shape go all the way through. The solid can be a new body, or join onto a body, or be "
-           "cut out of one.",
-           {{"sketch", ArgType::FeatureRef, "The sketch, like Sketch1.", true, {}},
-            {"distance", ArgType::Number, "How far, in mm. Default 10.", false, {}},
-            {"side",
-             ArgType::Choice,
-             "Which way: one (out of the sketch's front: up for XY), flip (the other way) or both (half "
-             "each way). Default one; for a cut from a sketch on a face, flip (into the body).",
-             false,
-             {"one", "flip", "both"}},
-            {"operation",
-             ArgType::Choice,
-             "new (a body of its own), join (added to a body) or cut (taken out of a body). Default join for "
-             "a sketch on a face of a body, otherwise new.",
-             false,
-             {"new", "join", "cut"}},
-            {"body",
-             ArgType::FeatureRef,
-             "For join or cut: the body, like Box1. Default the body the sketch is on.",
-             false,
-             {}},
-            {"name", ArgType::Text, "Step name. Default Extrude1, Extrude2, ...", false, {}}}},
-          [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
-              // A sketch on a face joins onto (or cuts) that face's body unless told otherwise.
-              const auto* sketch = dynamic_cast<const SketchFeature*>(doc.find(argFeature(a, "sketch")));
-              const bool onFace = sketch && sketch->face();
-              const std::string op = argText(a, "operation", onFace ? "join" : "new");
-              const auto operation = op == "join"  ? ExtrudeOp::Join
-                                     : op == "cut" ? ExtrudeOp::Cut
-                                                   : ExtrudeOp::NewBody;
-              const std::string side =
-                  argText(a, "side", operation == ExtrudeOp::Cut && onFace ? "flip" : "one");
-              const auto s = side == "flip"   ? ExtrudeSide::Flip
-                             : side == "both" ? ExtrudeSide::Both
-                                              : ExtrudeSide::One;
-              const double distance = a.count("distance") ? argNumber(a, "distance") : 10.0;
-              FeatureId body = argFeature(a, "body");
-              if (body.isNil() && onFace)
-                  body = doc.latestBody(sketch->face()->body);  // the body as it is now
-              if (body.isNil() && operation != ExtrudeOp::NewBody) {
-                  return std::make_unique<ProblemCommand>(
-                      Diagnostic{"extrude.no_body",
-                                 Severity::Error,
-                                 std::string("To ") + (operation == ExtrudeOp::Join ? "join" : "cut") +
-                                     ", say which body with body=, like body=Box1, or draw the sketch on a "
-                                     "face of the body.",
-                                 {}});
-              }
-              auto step = std::make_unique<ExtrudeFeature>(argText(a, "name", doc.uniqueName("Extrude")),
-                                                           argFeature(a, "sketch"), distance, s);
-              step->setOperation(operation, body);
-              return std::make_unique<AddFeatureCommand>(std::move(step));
-          });
+    r.add(
+        {"feature.add_extrude",
+         "Extrude",
+         "Turns every closed shape of a sketch into a solid, by sweeping it straight out of the sketch. "
+         "Holes in a shape go all the way through. The solid can be a new body, or join onto a body, or be "
+         "cut out of one.",
+         {{"sketch", ArgType::FeatureRef, "The sketch, like Sketch1.", true, {}},
+          {"distance", ArgType::Number, "How far, in mm. Default 10.", false, {}},
+          {"side",
+           ArgType::Choice,
+           "Which way: one (out of the sketch's front: up for XY), flip (the other way) or both (half "
+           "each way). Default one; for a cut from a sketch on a face, flip (into the body).",
+           false,
+           {"one", "flip", "both"}},
+          {"taper",
+           ArgType::Number,
+           "How much its sides slope, in degrees, less than 45 either way: more than 0 narrows it as it goes "
+           "(a boss smaller at its top), less than 0 widens it. Default 0, straight sides.",
+           false,
+           {}},
+          {"operation",
+           ArgType::Choice,
+           "new (a body of its own), join (added to a body) or cut (taken out of a body). Default join for "
+           "a sketch on a face of a body, otherwise new.",
+           false,
+           {"new", "join", "cut"}},
+          {"body",
+           ArgType::FeatureRef,
+           "For join or cut: the body, like Box1. Default the body the sketch is on.",
+           false,
+           {}},
+          {"name", ArgType::Text, "Step name. Default Extrude1, Extrude2, ...", false, {}}}},
+        [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
+            // A sketch on a face joins onto (or cuts) that face's body unless told otherwise.
+            const auto* sketch = dynamic_cast<const SketchFeature*>(doc.find(argFeature(a, "sketch")));
+            const bool onFace = sketch && sketch->face();
+            const std::string op = argText(a, "operation", onFace ? "join" : "new");
+            const auto operation = op == "join"  ? ExtrudeOp::Join
+                                   : op == "cut" ? ExtrudeOp::Cut
+                                                 : ExtrudeOp::NewBody;
+            const std::string side =
+                argText(a, "side", operation == ExtrudeOp::Cut && onFace ? "flip" : "one");
+            const auto s = side == "flip"   ? ExtrudeSide::Flip
+                           : side == "both" ? ExtrudeSide::Both
+                                            : ExtrudeSide::One;
+            const double distance = a.count("distance") ? argNumber(a, "distance") : 10.0;
+            FeatureId body = argFeature(a, "body");
+            if (body.isNil() && onFace) body = doc.latestBody(sketch->face()->body);  // the body as it is now
+            if (body.isNil() && operation != ExtrudeOp::NewBody) {
+                return std::make_unique<ProblemCommand>(
+                    Diagnostic{"extrude.no_body",
+                               Severity::Error,
+                               std::string("To ") + (operation == ExtrudeOp::Join ? "join" : "cut") +
+                                   ", say which body with body=, like body=Box1, or draw the sketch on a "
+                                   "face of the body.",
+                               {}});
+            }
+            const double taper = a.count("taper") ? argNumber(a, "taper") : 0.0;
+            if (!(std::abs(taper) < 45)) {
+                return std::make_unique<ProblemCommand>(
+                    Diagnostic{"extrude.taper",
+                               Severity::Error,
+                               "Extrude's taper must be less than 45 degrees either way, like taper=5.",
+                               {}});
+            }
+            auto step = std::make_unique<ExtrudeFeature>(argText(a, "name", doc.uniqueName("Extrude")),
+                                                         argFeature(a, "sketch"), distance, s);
+            step->setOperation(operation, body);
+            step->setTaper(taper * std::numbers::pi / 180.0);
+            return std::make_unique<AddFeatureCommand>(std::move(step));
+        });
 
     r.add(
         {"feature.add_revolve",

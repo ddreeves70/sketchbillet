@@ -18,7 +18,7 @@ works in either.
 | --- | --- |
 | Boxes, cylinders, union, cut, intersect | Pulling a face of a solid |
 | Sketches with constraints and dimensions, drawn in the app or with `sketchbillet_cli` | |
-| Extrude a sketch into a solid; revolve one around a line, for round parts; sweep one along a path or a helix, for bent rods, handles and springs; loft through two or more, for vases, funnels and nose cones | A taper on Extrude, and threads |
+| Extrude a sketch into a solid; revolve one around a line, for round parts; sweep one along a path or a helix, for bent rods, handles and springs; loft through two or more, for vases, funnels and nose cones; extrude with a taper | Threads |
 | Ribs: thin walls from a sketch's line, grown until they meet the body | |
 | Draft: tilt faces a few degrees so a part comes out of its mold | |
 | Fillet and chamfer edges, picked in the 3D view; they stay on the same edges when earlier steps change | |

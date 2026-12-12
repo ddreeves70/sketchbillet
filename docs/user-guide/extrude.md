@@ -21,12 +21,13 @@ the sketch (drag a line, change a dimension) and the solid rebuilds to match.
 SketchBillet adds `Extrude1`, 10 mm thick. Pick it to change it in **Properties** (the name tag from
 [Tutorial 3](../tutorials/03-name-tag.md), 3 mm thick):
 
-![The name tag's Extrude1 picked: Properties shows its sketch, distance, side, operation and body](images/app-extrude.png)
+![The name tag's Extrude1 picked: Properties shows its sketch, distance, side, taper, operation and body](images/app-extrude.png)
 
 | Setting | What it does |
 | --- | --- |
 | **Distance** | How far the shape is swept, in mm. |
 | **Side** | **One**: out of the front of the sketch (up, for a sketch on XY). **Flipped**: the other way. **Both**: half the distance each way, so the sketch is in the middle of the solid. |
+| **Taper** | How much the sides slope, in degrees: more than 0 makes it narrower as it goes, less than 0 wider, 0 (the default) straight. See [Taper](#taper). |
 | **Operation** | **New body**: a body of its own. **Join**: added to a body. **Cut**: taken out of a body. See [Join and cut](#join-and-cut). |
 | **Body** | For Join or Cut: which body. |
 
@@ -120,6 +121,40 @@ wrote pocket.sb
 ```
 
 The pocket takes 20 × 10 × 4 = 800 mm³ out of the 8000 mm³ block.
+
+## Taper
+
+A **taper** slopes the sides as the shape goes, so a boss is smaller at its
+top, or a pocket narrows as it goes in: the [draft](draft.md) a molded part
+needs, in the same step. Type an angle in degrees in **Taper**: more than 0
+narrows it, less than 0 widens it. Each side leans that far from straight,
+starting at the sketch (for **Both**, at the back end, so it's one slope
+through the sketch).
+
+A 20 mm square, 10 mm tall, tapered 5°: each side leans in 10 × tan 5° =
+0.87 mm by the top, so the top is 18.25 mm across:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --save boss.sb feature.add_sketch plane=xy name=Base
+boss: 1 step
+  Base         ok  empty
+wrote boss.sb
+$ sketchbillet_cli run --open boss.sb --save boss.sb sketch.add_rectangle sketch=Base from=-10,-10 to=10,10
+boss: 1 step
+  Base         ok  4 lines, 8 constraints, free to move 4 ways
+wrote boss.sb
+$ sketchbillet_cli run --open boss.sb --save boss.sb feature.add_extrude sketch=Base distance=10 taper=5 name=Boss
+boss: 2 steps
+  Base         ok  4 lines, 8 constraints, free to move 4 ways
+  Boss         ok  volume 3660.25 mm^3  mass 4.54 g (PLA)
+wrote boss.sb
+```
+
+It's a frustum: 10 ÷ 3 × (20² + 18.25² + 20 × 18.25) = 3660.25 mm³, where a
+straight one is 4000 mm³. The faces are named just as a straight extrude's
+are. Too much taper for the distance, and the sides would meet: SketchBillet
+says so; try a smaller taper.
 
 ## What gets extruded
 
