@@ -133,6 +133,49 @@ fat: 2 steps
     error [kernel.thread.size]: Thread1 (M6): An outside thread 6.00 mm across goes on a shaft 6.00 mm across, but this one is 8.00 mm across. Make the shaft 6.00 mm, or pick the thread that fits.
 ```
 
+## On a drawing
+
+Drawing every turn of a thread would make a mess of lines, so a
+[drawing](drawings.md) shows a thread the way engineers have always drawn
+one: the part is drawn as if it had no thread, plus thin lines that stand for
+it, and a label like `M6x1` (size 6 mm, pitch 1 mm) beside it.
+
+![A threaded rod on a drawing sheet: thin lines just inside its sides, a three-quarter circle in the top view, and the label M6x1](images/app-drawing-thread.png)
+
+- **From the side,** an outside thread gets a thin line along each side, at
+  the bottom of its groove.
+- **From the end,** a thread gets a thin circle with a quarter left out: for a
+  rod, at the bottom of the groove; for a hole, at the outside of the thread.
+- **The label** says the size, then `square` or `round` if it isn't the usual
+  shape, then `LH` if it's left-handed: `10x2 square LH`. Each thread's label
+  shows once on a sheet.
+- A [section view](drawings.md#section-views) cuts the thread as it really is.
+
+The same rod on a sheet, from sketchbillet_cli:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --open rod.sb --save rod.sb --projection third drawing.add_sheet paper=letter scale=3:1 date=2026-12-12
+rod: 2 steps
+  Rod          ok  volume 282.74 mm^3
+  Thread1      ok  volume 196.96 mm^3  mass 0.24 g (PLA)
+Drawings, third-angle projection: Sheet 1 (3 views)
+wrote rod.sb
+$ sketchbillet_cli open rod.sb --sheets
+rod: 2 steps
+  Rod          ok  volume 282.74 mm^3
+  Thread1      ok  volume 196.96 mm^3  mass 0.24 g (PLA)
+Drawings, third-angle projection:
+  Sheet 1: letter landscape, 279.4 x 215.9 mm, scale 3:1
+    title block: rod, PLA, drawn by -, class -, teacher -, date 2026-12-12
+    Front      front, at 124.45, 105.7 mm (placed by itself), 18 x 30 mm, 4 lines, 0 hidden, 2 thread lines
+      size Rod.height:      10.00
+    Top        top, from Front, at 124.45, 150.7 mm (placed by itself), 18 x 18 mm, 1 line, 0 hidden, 1 thread line
+      size overall.x:       6.00
+    Right      right, from Front, at 162.45, 105.7 mm (placed by itself), 18 x 30 mm, 4 lines, 0 hidden, 2 thread lines
+      size overall.y:       6.00
+```
+
 ## Tips
 
 - **Print threads standing up,** the axis upright, so each turn is printed

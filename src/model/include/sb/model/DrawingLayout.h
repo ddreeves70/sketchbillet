@@ -199,6 +199,12 @@ struct DrawnView {
     std::vector<SheetArrow> cutArrows;  ///< The cutting lines' arrows: 4 mm long.
     /// An assembly's balloons, if they're on this view (see drawSheet()).
     std::vector<DrawnBalloon> balloons;
+    /// Its threads, drawn the usual way (ISO 6410), as the body is drawn without
+    /// them: a thin line along each outside thread's root where it's seen
+    /// side-on, and a thin three-quarter circle at an outside thread's root or an
+    /// inside thread's outside where it's seen end-on (Pen::Thin). Not on
+    /// section views. Their labels, like "M6x1", are in DrawnSheet::texts.
+    std::vector<SheetLine> threads;
 };
 
 /// A sheet as it's drawn.

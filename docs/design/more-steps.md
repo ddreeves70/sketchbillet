@@ -2,7 +2,7 @@
 
 > **Draft, for review.** Phase 4's last item (see the [roadmap](roadmap.md)),
 > after [Assemblies](assemblies.md) and [Drawings](drawings.md): "More features:
-> sweep, loft, draft, rib, thread." Parts 1 to 5, and Thread, are built (see
+> sweep, loft, draft, rib, thread." Parts 1 to 6 are built (see
 > [Building it](#building-it)). The five questions were settled on Dec 10,
 > 2026, when this plan was merged as drafted (see [Choices](#choices)). Changes
 > to `sb_model`, `sb_kernel`, naming and the file format need a line-by-line
@@ -28,7 +28,7 @@ This page plans five new kinds of step for them, in the order they get built:
 | 3. Loft | A solid that blends from one sketch's shape to the next, through two or more | Done |
 | 4. Rib | A thin wall from a sketch line, grown until it meets the body | Done |
 | 5. Draft | Faces tilted a few degrees from a pull direction; and an extrude that tapers | Done |
-| 6. Thread | A real thread on a round face, outside or inside, from the screw sizes, with room to fit when printed | Thread done; profiles and drawings next |
+| 6. Thread | A real thread on a round face, outside or inside, from the screw sizes, with room to fit when printed | Done |
 | 7. Guides | The user's guide, reference parts, two tutorials | Planned |
 
 ## Words
@@ -340,7 +340,17 @@ the diameter less the pitch. Square: a groove P/2 wide with straight sides.
 Round: the same, with a half circle P/4 across at its bottom and the ridges'
 edges rounded P/8, stopping 0.05 P short of the tips so no curve touches the
 round face. Checked by adding up the groove's width at each depth, and the
-square one exactly (`thread-square-rod`). Threads on drawings are next.
+square one exactly (`thread-square-rod`).
+
+**As built (Dec 2026), threads on drawings:** a drawing shows each body as it
+was before its Thread steps (each step's face and size come from the names of
+the body before it), and draws the thread the usual way (ISO 6410): seen
+side-on, an outside thread gets a thin line each side at its root; seen
+end-on, any thread gets a thin three-quarter circle, at the root for an outside
+thread and at the outside for an inside one. Each thread's label (`M6x1`,
+`10x2 square LH`) goes beside it once per sheet. Section views stay as cut.
+They are `DrawnView::threads`, drawn in the app, the PDF and a DXF layer
+`THREADS`.
 
 ## 7. Guides
 
@@ -416,7 +426,8 @@ thread (part 6) is a sweep along a helix.
 6. Thread (done, Dec 12, 2026, 6a): `IKernel::thread`, `feature.add_thread`,
    the **Thread** button, the M6 threaded rod and square nut reference parts and
    the `thread-m6-rod` corpus case. Square and round profiles (done, Dec 12,
-   2026, 6b), with the `thread-square-rod` corpus case. Then threads on drawings.
+   2026, 6b), with the `thread-square-rod` corpus case, and threads on drawings
+   (done, Dec 12, 2026).
 7. Guides, tutorials 13 and 14, and the reference parts (each part above
    brings its own reference part and corpus case; this finishes the set).
 

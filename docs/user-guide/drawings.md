@@ -204,6 +204,12 @@ Every change can be undone with **Ctrl+Z**.
 - For a **laser cutter** or a CNC router, export just one view by itself at
   1:1, with no border: see [Export a drawing](../cli/open.md#export-a-drawing).
 
+## Threads
+
+A [thread](thread.md) is drawn the usual way, not turn by turn: thin lines
+along an outside thread's sides, a thin three-quarter circle seen from the end,
+and its size, like `M6x1`, beside it. See [Thread on a drawing](thread.md#on-a-drawing).
+
 ## Section views
 
 A **section view** shows the inside of a part: it's cut through, like a loaf

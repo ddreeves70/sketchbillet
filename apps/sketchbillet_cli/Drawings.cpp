@@ -148,6 +148,7 @@ void printSheets(const model::Document& doc, const model::RebuildReport& report,
             how += ", " + mm(w.size.x) + " x " + mm(w.size.y) + " mm, " +
                    plural(w.visible.size(), "line", "lines");
             if (v.hidden) how += ", " + std::to_string(w.hidden.size()) + " hidden";
+            if (!w.threads.empty()) how += ", " + plural(w.threads.size(), "thread line", "thread lines");
             if (v.smooth) how += ", smooth edges";
             std::printf("    %-10s %s\n", v.name.c_str(), how.c_str());
             // Each size, by its name, with its text in plain letters so every

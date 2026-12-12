@@ -64,6 +64,7 @@ void paintSheet(QPainter& p, const model::DrawnSheet& sheet, const SheetPlacemen
         for (const auto& l : v.visible) p.strokePath(pathOf(l.curve, shift), penFor(model::Pen::Visible));
         for (const auto& l : v.centerLines) p.strokePath(pathOf(l.curve, shift), penFor(model::Pen::Center));
         for (const auto& l : v.hatch) p.strokePath(pathOf(l.curve, shift), penFor(model::Pen::Hatch));
+        for (const auto& l : v.threads) p.strokePath(pathOf(l.curve, shift), penFor(model::Pen::Thin));
         // Sections' cutting lines across this view, and their arrows.
         for (const auto& l : v.cutLines) p.strokePath(pathOf(l.curve, shift), penFor(l.pen));
         for (const auto& a : v.cutArrows) {
