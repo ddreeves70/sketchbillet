@@ -119,8 +119,15 @@ struct Helix {
     bool leftHanded = false;  ///< True to turn the left-hand way about the direction (a left-hand thread).
 };
 
-/// A screw thread to cut into a round face (see IKernel::thread()): the ISO
-/// metric thread's 60 degree shape.
+/// A thread's shape, seen cut along its axis.
+enum class ThreadProfile {
+    Iso,     ///< The ISO metric thread: 60 degree ridges with flat tips.
+    Square,  ///< Square ridges and grooves, each half the pitch wide and deep: strong, and easy to print big.
+    Round,   ///< Like Square, with the groove's bottom and the ridges' edges rounded: kind to print, and to
+             ///< hands.
+};
+
+/// A screw thread to cut into a round face (see IKernel::thread()).
 struct ThreadSpec {
     double diameter = 6;      ///< Its size: the outside thread's diameter, like 6 for M6 (mm).
     double pitch = 1;         ///< How far it climbs in one turn (mm).
@@ -130,6 +137,7 @@ struct ThreadSpec {
     /// much toward the axis, of an inside thread away from it. 0 for a thread
     /// that's cut or tapped.
     double fit = 0;
+    ThreadProfile profile = ThreadProfile::Iso;  ///< Its shape.
 };
 
 /// Which way a rib grows from its line, in the line's plane (see IKernel::rib()).

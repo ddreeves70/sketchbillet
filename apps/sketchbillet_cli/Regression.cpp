@@ -225,6 +225,10 @@ Outcome build(IKernel& k, const json& c, const std::filesystem::path& dir) {
             spec.length = step.value("length", 0.0);
             spec.fit = step.value("fit", 0.0);
             spec.leftHanded = step.value("hand", std::string("right")) == "left";
+            const std::string profile = step.value("profile", std::string("iso"));
+            spec.profile = profile == "square"  ? kernel::ThreadProfile::Square
+                           : profile == "round" ? kernel::ThreadProfile::Round
+                                                : kernel::ThreadProfile::Iso;
             r = k.thread(shapes.at(step.at("body").get<std::string>()), step.at("face").get<int>(), spec);
         } else if (op == "mirror") {
             r = k.mirror(shapes.at(step.at("body").get<std::string>()),

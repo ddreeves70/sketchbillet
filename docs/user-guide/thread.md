@@ -7,8 +7,9 @@ a jar.
 
 ![A short rod with a screw thread wound along its whole length](images/ref-m6-threaded-rod.png)
 
-The thread is the usual metric shape: its ridges are 60° triangles with their
-tips cut flat, the same as a store-bought M6 screw's.
+The thread is the usual metric shape unless you pick another: its ridges are
+60° triangles with their tips cut flat, the same as a store-bought M6 screw's.
+See [Shapes](#shapes) for square and round ones.
 
 ## Sizes
 
@@ -30,6 +31,37 @@ A hole's size is the **tap drill** size: the diameter less the pitch. It's the
 same as a [hole](holes.md)'s **Tap** size, so a tapped hole is ready for a
 thread. If the face is the wrong size, SketchBillet says which size it should
 be.
+
+## Shapes
+
+| Shape | What it's like | Use it for |
+| --- | --- | --- |
+| **ISO** (the default) | 60° ridges with flat tips | Screws and nuts that fit store-bought ones |
+| **Square** | Ridges and grooves half the pitch wide and deep, with straight sides | Big, strong threads: a vise's screw, a clamp |
+| **Round** | Like square, with the groove's bottom and the ridges' edges rounded | Lids and caps: kind to print, and to fingers |
+
+Square and round threads print best with a big pitch, 2 mm or more, so pick
+**Its own diameter and pitch** for them. Their holes are the same size as an
+ISO thread's: the diameter less the pitch.
+
+A square thread 10 mm across, 2 mm a turn, on a rod 10 mm across:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --save vise.sb feature.add_cylinder radius=5 height=10 name=Screw
+vise: 1 step
+  Screw        ok  volume 785.40 mm^3  mass 0.97 g (PLA)
+wrote vise.sb
+$ sketchbillet_cli run --open vise.sb --save vise.sb feature.add_thread body=Screw face=2 diameter=10 pitch=2 profile=square fit=0
+vise: 2 steps
+  Screw        ok  volume 785.40 mm^3
+  Thread1      ok  volume 644.03 mm^3  mass 0.80 g (PLA)
+wrote vise.sb
+```
+
+The groove is 1 mm wide and 1 mm deep, its middle 4.5 mm from the axis, and
+it goes round 5 times: it takes 1 × 2π × 4.5 × 5 = 141.37 mm³ out of the rod's
+785.40 mm³.
 
 ## Fit
 
@@ -63,6 +95,7 @@ into the shoulder. **Length** makes it shorter, measured from where it starts;
 | **Length** | How long, in mm, from where it starts; 0 for the whole face. |
 | **Fit** | Room for printing, in mm. |
 | **Hand** | **Right**, like most screws, or **Left**. |
+| **Shape** | **ISO**, **Square** or **Round**: see [Shapes](#shapes). |
 
 ## Example with sketchbillet_cli
 

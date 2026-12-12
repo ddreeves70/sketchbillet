@@ -706,6 +706,9 @@ json featureToJson(const Feature& f) {
                            {"fit", t.fit()},
                            {"hand", t.leftHanded() ? "left" : "right"}};
             if (!t.size().empty()) j["params"]["size"] = t.size();
+            // Square or round (an older SketchBillet makes the ISO shape).
+            if (t.profile() != kernel::ThreadProfile::Iso)
+                j["params"]["profile"] = t.profile() == kernel::ThreadProfile::Square ? "square" : "round";
             break;
         }
         case FeatureType::Draft: {
@@ -1148,6 +1151,11 @@ std::unique_ptr<Feature> stepFromJson(const json& j, const FeatureId& id, std::s
         const std::string hand = params.value("hand", std::string("right"));
         if (hand != "right" && hand != "left") return bad("hand");
         step->setLeftHanded(hand == "left");
+        const std::string profile = params.value("profile", std::string("iso"));
+        if (profile != "iso" && profile != "square" && profile != "round") return bad("profile");
+        step->setProfile(profile == "square"  ? kernel::ThreadProfile::Square
+                         : profile == "round" ? kernel::ThreadProfile::Round
+                                              : kernel::ThreadProfile::Iso);
         return step;
     }
     if (type == "Draft") {

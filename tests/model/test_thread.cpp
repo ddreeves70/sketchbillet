@@ -216,7 +216,11 @@ TEST_CASE("Thread saves and opens", "[model][thread][occt][file]") {
     d.run("feature.add_thread",
           {{"body", rod}, {"face", side}, {"length", 5.0}, {"fit", 0.1}, {"hand", std::string("left")}});
     const auto m6 = d.last();
-    d.run("feature.add_thread", {{"body", rod}, {"face", side}, {"diameter", 6.0}, {"pitch", 0.75}});
+    d.run("feature.add_thread", {{"body", rod},
+                                 {"face", side},
+                                 {"diameter", 6.0},
+                                 {"pitch", 0.75},
+                                 {"profile", std::string("round")}});
     const auto fine = d.last();
     const auto file = std::filesystem::temp_directory_path() / "sb-test-thread.sb";
     REQUIRE(io::saveFile(d.doc, file).empty());
@@ -233,4 +237,23 @@ TEST_CASE("Thread saves and opens", "[model][thread][occt][file]") {
     CHECK(b.size().empty());
     CHECK(b.diameter() == 6);
     CHECK(b.pitch() == 0.75);
+    CHECK(b.profile() == kernel::ThreadProfile::Round);
+    CHECK(a.profile() == kernel::ThreadProfile::Iso);
+}
+
+TEST_CASE("Thread: a square one, half the pitch deep", "[model][thread][occt]") {
+    Design d;
+    const auto rod = d.rod(5, 8);
+    auto report = d.rebuild();
+    d.run("feature.add_thread", {{"body", rod},
+                                 {"face", std::vector<GeometryRef>{d.round(report, rod, 5)}},
+                                 {"diameter", 10.0},
+                                 {"pitch", 2.0},
+                                 {"fit", 0.0},
+                                 {"profile", std::string("square")}});
+    const auto thread = d.last();
+    report = d.rebuild();
+    REQUIRE(report.ok());
+    // The groove: 1 mm wide, 1 mm deep, its middle 4.5 mm out, 4 turns.
+    CHECK(d.volume(report, thread) == Approx(kPi * 25 * 8 - 1.0 * 2 * kPi * 4.5 * 4).epsilon(1e-5));
 }

@@ -21,7 +21,7 @@ works in either.
 | Extrude a sketch into a solid; revolve one around a line, for round parts; sweep one along a path or a helix, for bent rods, handles and springs; loft through two or more, for vases, funnels and nose cones; extrude with a taper | |
 | Ribs: thin walls from a sketch's line, grown until they meet the body | |
 | Draft: tilt faces a few degrees so a part comes out of its mold | |
-| Threads: cut a screw thread on a shaft or in a hole, M2 to M8 or a size of your own | Square and round thread shapes; threads drawn the usual way on drawings |
+| Threads: cut a screw thread on a shaft or in a hole, M2 to M8 or a size of your own; ISO, square or round | Threads drawn the usual way on drawings |
 | Fillet and chamfer edges, picked in the 3D view; they stay on the same edges when earlier steps change | |
 | Sketch on a flat face of a body; the sketch follows the face | |
 | Extrude, revolve, sweep and loft that join onto a body or cut into it (a peg, a pocket, a groove) | |
