@@ -2812,6 +2812,7 @@ thread's faces are named for it; the others keep their names. See
 | `length` | number (mm) | no | How long it is, from where it starts. Default `0`, the whole face |
 | `fit` | number (mm) | no | Room for printing: an outside thread is this much smaller all round, an inside one bigger. 0 to 1. Default `0.2`; `0` for a cut or tapped thread |
 | `hand` | `right` or `left` | no | Which way it winds. Default `right`, like most screws |
+| `profile` | `iso`, `square` or `round` | no | Its shape: `iso`, 60° ridges like a store-bought screw's; `square`, ridges and grooves half the pitch wide and deep; `round`, the same with the edges rounded. Default `iso` |
 | `name` | text | no | Step name. Default `Thread1`, `Thread2`, ... |
 
 A square nut 10 mm across and 5 mm thick, with a 5 mm hole (face 4) and an M6

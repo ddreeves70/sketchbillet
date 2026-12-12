@@ -5215,7 +5215,20 @@ TEST_CASE("Thread: pick a rod's round face, click it; Properties shows the size 
     fit->setValue(0);
     settle();
     CHECK(static_cast<const model::ThreadFeature&>(app.doc().featureAt(1)).fit() == 0);
-    CHECK(volume() > fitted);
+    const double iso = volume();
+    CHECK(iso > fitted);
+    // Square: a groove half the pitch wide and deep, 0.25 pitch^2 across, less than
+    // ISO's trapezoid (about 0.30): more is left.
+    auto* shape = app.field<QComboBox>("profile");
+    REQUIRE(shape);
+    CHECK(shape->currentText() == QStringLiteral("ISO (like a store-bought screw)"));
+    const int square = shape->findData(static_cast<int>(kernel::ThreadProfile::Square));
+    shape->setCurrentIndex(square);
+    emit shape->activated(square);
+    settle();
+    CHECK(static_cast<const model::ThreadFeature&>(app.doc().featureAt(1)).profile() ==
+          kernel::ThreadProfile::Square);
+    CHECK(volume() > iso);
 }
 
 TEST_CASE("Draft: pick a box's sides, click it; Properties changes the angle and pull", "[app][draft]") {

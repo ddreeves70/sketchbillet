@@ -1,0 +1,42 @@
+{
+  "name": "thread-square-rod",
+  "description": "A square thread 10 mm across, 2 mm a turn, no fit, on a rod 10 mm across and 10 mm long: both ends free, so the groove runs out past them. The groove is half the pitch wide and deep: 1 x 1 mm, its middle 4.5 mm from the axis, swept round 10 / 2 = 5 times (Pappus): 1 x 2 pi x 4.5 x 5 = 141.371669 mm^3. pi x 5^2 x 10 less that is 644.026494 mm^3.",
+  "steps": [
+    {
+      "id": "rod",
+      "op": "cylinder",
+      "radius": 5,
+      "height": 10
+    },
+    {
+      "id": "square",
+      "op": "thread",
+      "body": "rod",
+      "face": 0,
+      "diameter": 10,
+      "pitch": 2,
+      "profile": "square"
+    }
+  ],
+  "expect": {
+    "valid": true,
+    "volume": 644.026578,
+    "area": 695.001202,
+    "bounds": [
+      [
+        -5.0,
+        -5.0,
+        -0.0
+      ],
+      [
+        5.0,
+        5.0,
+        10.0
+      ]
+    ],
+    "solids": 1,
+    "faces": 11,
+    "edges": 27,
+    "vertices": 18
+  }
+}

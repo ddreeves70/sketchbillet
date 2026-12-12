@@ -18,7 +18,9 @@ namespace sb::model {
 /// thread, and the hole must be its tap drill's size (5 mm for M6).
 ///
 /// Its size is a screw from screwSizes() (like "M6", with its coarse pitch), or
-/// its own diameter and pitch, like a jar's. Its fit (0.2 mm by default) leaves
+/// its own diameter and pitch, like a jar's. Its shape is ISO's by default, or
+/// square or round (see kernel::ThreadProfile): those are half the pitch deep,
+/// and print well at a big pitch. Its fit (0.2 mm by default) leaves
 /// room for printing: an outside thread is made that much smaller all round, an
 /// inside one that much bigger. Use 0 for a thread that's cut or tapped.
 ///
@@ -106,6 +108,14 @@ public:
     /// @param mm The fit (mm), 0 or more; 0 for a cut or tapped thread.
     void setFit(double mm) { fit_ = mm; }
 
+    /// Gives its shape, seen cut along its axis.
+    /// @return ISO (the default), square or round.
+    kernel::ThreadProfile profile() const { return profile_; }
+
+    /// Changes its shape. Use on a copy, or from a Command.
+    /// @param profile ISO, square or round.
+    void setProfile(kernel::ThreadProfile profile) { profile_ = profile; }
+
     FeatureType type() const override { return FeatureType::Thread; }
     std::unique_ptr<Feature> clone() const override { return std::make_unique<ThreadFeature>(*this); }
     /// Its length and fit (mm, 0 or more), and its diameter and pitch (mm, more
@@ -127,6 +137,7 @@ private:
     double length_ = 0;
     bool leftHanded_ = false;
     double fit_ = 0.2;
+    kernel::ThreadProfile profile_ = kernel::ThreadProfile::Iso;
 };
 
 }  // namespace sb::model

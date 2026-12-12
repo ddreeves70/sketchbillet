@@ -1406,6 +1406,25 @@ private:
                 updaters_.push_back([hand](const model::Feature& g) {
                     hand->setCurrentIndex(static_cast<const Thread&>(g).leftHanded() ? 1 : 0);
                 });
+                auto* shape = new QComboBox(form_);
+                shape->setObjectName(QStringLiteral("profile"));
+                shape->addItem(tr("ISO (like a store-bought screw)"),
+                               static_cast<int>(kernel::ThreadProfile::Iso));
+                shape->addItem(tr("Square"), static_cast<int>(kernel::ThreadProfile::Square));
+                shape->addItem(tr("Round"), static_cast<int>(kernel::ThreadProfile::Round));
+                shape->setToolTip(
+                    tr("The thread's shape. Square and round are half the pitch deep: they print "
+                       "well at a big pitch, like a jar's lid."));
+                form->addRow(tr("Shape"), shape);
+                connect(shape, &QComboBox::activated, this, [this, shape](int index) {
+                    const auto value = static_cast<kernel::ThreadProfile>(shape->itemData(index).toInt());
+                    edit(QStringLiteral("profile"),
+                         [value](model::Feature& g) { static_cast<Thread&>(g).setProfile(value); });
+                });
+                updaters_.push_back([shape](const model::Feature& g) {
+                    shape->setCurrentIndex(
+                        shape->findData(static_cast<int>(static_cast<const Thread&>(g).profile())));
+                });
                 break;
             }
             case model::FeatureType::Move: {

@@ -1467,3 +1467,53 @@ TEST_CASE("a thread explains what's wrong", "[kernel][occt][thread]") {
     badFit.fit = 1.5;
     CHECK(k->thread(m6rod.shape, side, badFit).issues.at(0).code == "kernel.thread.fit");
 }
+
+TEST_CASE("square and round threads: volumes from the groove's width at each depth",
+          "[kernel][occt][thread]") {
+    auto k = sb::kernel::makeOcctKernel();
+    const double P = 2, L = 10;
+    // The groove's width u mm in from the ridges' tips (0 to P/2 deep).
+    const auto width = [&](ThreadProfile shape, double u) {
+        if (shape == ThreadProfile::Square) return P / 2;
+        const double c = 0.05 * P;  // the rounded edges stop just short of the tips
+        if (u < c) return 3 * P / 4;
+        if (u < P / 8 + c) {
+            const double d = P / 8 + c - u;
+            return P / 2 + 2 * (P / 8 - std::sqrt(std::max(0.0, P * P / 64 - d * d)));
+        }
+        if (u <= P / 4) return P / 2;
+        const double d = u - P / 4;  // the half circle at the bottom
+        return 2 * std::sqrt(std::max(0.0, P * P / 16 - d * d));
+    };
+    // What the groove takes, swept round L / P times (Pappus), by adding up thin
+    // rings: each its width x its depth x 2 pi x its distance from the axis.
+    const auto groove = [&](ThreadProfile shape, double crest, bool inside) {
+        const int n = 20000;
+        double moment = 0;
+        for (int i = 0; i < n; ++i) {
+            const double u = (i + 0.5) * (P / 2) / n;
+            moment += width(shape, u) * (P / 2) / n * (crest + (inside ? u : -u));
+        }
+        return 2 * kPi * moment * L / P;
+    };
+    const auto rod = k->makeCylinder({0, 0, 0}, {0, 0, 1}, 5, L);
+    const auto block = k->makeBox({-8, -8, 0}, 16, 16, L);
+    const auto hole = k->makeCylinder({0, 0, -1}, {0, 0, 1}, 4, L + 2);  // 8 mm: a 10 x 2 thread's tap drill
+    const auto nut = k->boolean(BoolOp::Cut, block.shape, hole.shape);
+    for (const auto shape : {ThreadProfile::Square, ThreadProfile::Round}) {
+        ThreadSpec spec;
+        spec.diameter = 10;
+        spec.pitch = P;
+        spec.profile = shape;
+        spec.fit = 0.2;
+        const auto outside = k->thread(rod.shape, roundFaces(*k, rod.shape).front(), spec);
+        REQUIRE(outside.ok());
+        CHECK(k->massProps(outside.shape).volume ==
+              Approx(kPi * 4.8 * 4.8 * L - groove(shape, 4.8, false)).epsilon(1e-5));
+        spec.fit = 0;
+        const auto inside = k->thread(nut.shape, roundFaces(*k, nut.shape).front(), spec);
+        REQUIRE(inside.ok());
+        CHECK(k->massProps(inside.shape).volume ==
+              Approx(16.0 * 16 * L - kPi * 16 * L - groove(shape, 4, true)).epsilon(1e-5));
+    }
+}

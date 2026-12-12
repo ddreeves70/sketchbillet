@@ -41,6 +41,7 @@
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
+#include <GC_MakeArcOfCircle.hxx>
 #include <GProp_GProps.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2d_Line.hxx>
@@ -1817,29 +1818,69 @@ public:
             // (distance from the axis, distance along the thread) for each corner.
             const double H = std::sqrt(3.0) / 2 * P;
             const double slope = std::tan(std::numbers::pi / 6);  // each flank leans 30 degrees
-            std::vector<std::pair<double, double>> corners;
             // A ring along the thread, fused with the groove: it turns a shaft down, or
             // opens a hole up, by the fit; with no fit, its face lies on the round
             // face itself. Either way the cut meets the round face as the same
             // cylinder, never crossing the groove's sloped flanks, which OCCT's
             // Booleans can miss (they leave the body as it was).
             double ringIn = 0, ringOut = 0;
+            // The groove's outline, round from its first point: an arc's middle is
+            // marked, its ends are the points before and after it.
+            struct Corner {
+                double r, z;
+                bool arcMiddle = false;
+            };
+            std::vector<Corner> outline;
+            const double e = inside ? std::min(0.5 * P, R / 2) : 0.5 * P;
+            if (spec.profile == ThreadProfile::Iso) {
+                if (!inside) {
+                    const double top = D / 2 - f;  // the thread's outside, after the fit
+                    const double root = top - 5 * H / 8;
+                    const double lift = 0.05 * P;  // corners just off the face, never on it
+                    const double wide = P / 8 + slope * (5 * H / 8 + lift);
+                    outline = {{root, -P / 8}, {root, P / 8},  {top + lift, wide},
+                               {R + e, wide},  {R + e, -wide}, {top + lift, -wide}};
+                } else {
+                    const double major = D / 2 + f;  // the hole's thread's outside, after the fit
+                    const double minor = major - 5 * H / 8;
+                    outline = {{major, -P / 16},   {major, P / 16},     {minor, 3 * P / 8},
+                               {R - e, 3 * P / 8}, {R - e, -3 * P / 8}, {minor, -3 * P / 8}};
+                }
+            } else {
+                // Square and round: half the pitch deep, measured as u from the ridges'
+                // tips (the thread's outside, or a hole's wall after the fit) in to the
+                // groove's bottom, and out past the round face into the air.
+                const double crest = inside ? R + f : D / 2 - f;
+                const double sign = inside ? 1 : -1;  // u's way, as a distance from the axis
+                const double air = (inside ? R - e : R + e);
+                const auto deep = [&](double u, double z, bool middle = false) {
+                    return Corner{crest + sign * u, z, middle};
+                };
+                const double outside = (air - crest) * sign;  // u at the air end
+                if (spec.profile == ThreadProfile::Square) {
+                    outline = {deep(P / 2, -P / 4), deep(P / 2, P / 4), deep(outside, P / 4),
+                               deep(outside, -P / 4)};
+                } else {
+                    // The bottom a half circle P/4 across; each ridge's edge rounded P/8,
+                    // ending just short of the tips (never on the round face).
+                    const double c = 0.05 * P, k = std::sqrt(0.5) * P / 8;
+                    outline = {deep(P / 4, -P / 4),
+                               deep(P / 2, 0, true),
+                               deep(P / 4, P / 4),
+                               deep(P / 8 + c, P / 4),
+                               deep(P / 8 + c - k, 3 * P / 8 - k, true),
+                               deep(c, 3 * P / 8),
+                               deep(outside, 3 * P / 8),
+                               deep(outside, -3 * P / 8),
+                               deep(c, -3 * P / 8),
+                               deep(P / 8 + c - k, -3 * P / 8 + k, true),
+                               deep(P / 8 + c, -P / 4)};
+                }
+            }
             if (!inside) {
-                const double top = D / 2 - f;  // the thread's outside, after the fit
-                const double root = top - 5 * H / 8;
-                const double e = 0.5 * P;
-                const double lift = 0.05 * P;  // corners just off the face, never on it
-                const double wide = P / 8 + slope * (5 * H / 8 + lift);
-                corners = {{root, -P / 8}, {root, P / 8},  {top + lift, wide},
-                           {R + e, wide},  {R + e, -wide}, {top + lift, -wide}};
-                ringIn = top;
+                ringIn = D / 2 - f;
                 ringOut = R + e / 2;
             } else {
-                const double major = D / 2 + f;  // the hole's thread's outside, after the fit
-                const double minor = major - 5 * H / 8;
-                const double e = std::min(0.5 * P, R / 2);
-                corners = {{major, -P / 16},   {major, P / 16},     {minor, 3 * P / 8},
-                           {R - e, 3 * P / 8}, {R - e, -3 * P / 8}, {minor, -3 * P / 8}};
                 ringIn = R - e / 2;
                 ringOut = R + f;
             }
@@ -1847,10 +1888,30 @@ public:
             const auto point = [&](double r, double z) {
                 return gp_Pnt(base.XYZ() + axis.XYZ() * start + ahead.XYZ() * z + out.XYZ() * r);
             };
-            BRepBuilderAPI_MakePolygon outline;
-            for (const auto& [r, z] : corners) outline.Add(point(r, z + begin));
-            outline.Close();
-            BRepBuilderAPI_MakeFace profile(outline.Wire(), Standard_True);
+            BRepBuilderAPI_MakeWire edges;
+            for (std::size_t i = 0; i < outline.size();) {
+                const auto next = [&](std::size_t k) { return outline[k % outline.size()]; };
+                const Corner& from = outline[i];
+                if (next(i + 1).arcMiddle) {
+                    const Corner& via = next(i + 1);
+                    const Corner& to = next(i + 2);
+                    edges.Add(BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(point(from.r, from.z + begin),
+                                                                         point(via.r, via.z + begin),
+                                                                         point(to.r, to.z + begin))
+                                                          .Value())
+                                  .Edge());
+                    i += 2;
+                } else {
+                    const Corner& to = next(i + 1);
+                    edges.Add(
+                        BRepBuilderAPI_MakeEdge(point(from.r, from.z + begin), point(to.r, to.z + begin))
+                            .Edge());
+                    i += 1;
+                }
+            }
+            if (!edges.IsDone())
+                return failed("kernel.thread.failed", "The thread's shape couldn't be made.");
+            BRepBuilderAPI_MakeFace profile(edges.Wire(), Standard_True);
             if (!profile.IsDone())
                 return failed("kernel.thread.failed", "The thread's shape couldn't be made.");
             const gp_Pnt onAxis(base.XYZ() + axis.XYZ() * start);

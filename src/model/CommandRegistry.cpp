@@ -1343,6 +1343,13 @@ CommandRegistry makeBuiltin() {
            "right or left. Default right, like most screws.",
            false,
            {"right", "left"}},
+          {"profile",
+           ArgType::Choice,
+           "Its shape: iso (60 degree ridges, like a store-bought screw), square or round (half the pitch "
+           "deep, "
+           "good for a big pitch, like a jar's). Default iso.",
+           false,
+           {"iso", "square", "round"}},
           {"name", ArgType::Text, "Step name. Default Thread1, Thread2, ...", false, {}}}},
         [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
             auto problem = [](std::string code, std::string message) {
@@ -1389,6 +1396,10 @@ CommandRegistry makeBuiltin() {
             step->setLength(length);
             step->setFit(fit);
             step->setLeftHanded(argText(a, "hand", "right") == "left");
+            const std::string profile = argText(a, "profile", "iso");
+            step->setProfile(profile == "square"  ? kernel::ThreadProfile::Square
+                             : profile == "round" ? kernel::ThreadProfile::Round
+                                                  : kernel::ThreadProfile::Iso);
             return std::make_unique<AddFeatureCommand>(std::move(step));
         });
 

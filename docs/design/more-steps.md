@@ -334,6 +334,14 @@ reference parts use.
 - **Next (6b):** square and round profiles for custom threads, and threads drawn
   the usual way on drawings.
 
+**As built (Dec 2026), part 6b's shapes:** `ThreadProfile` Square and Round, for
+any thread (not only custom ones), both half the pitch deep so the hole is still
+the diameter less the pitch. Square: a groove P/2 wide with straight sides.
+Round: the same, with a half circle P/4 across at its bottom and the ridges'
+edges rounded P/8, stopping 0.05 P short of the tips so no curve touches the
+round face. Checked by adding up the groove's width at each depth, and the
+square one exactly (`thread-square-rod`). Threads on drawings are next.
+
 ## 7. Guides
 
 - **The user's guide:** a page for each step (what it does, an example, tips),
@@ -407,8 +415,8 @@ thread (part 6) is a sweep along a helix.
    `taper` on `feature.add_extrude` and in Properties.
 6. Thread (done, Dec 12, 2026, 6a): `IKernel::thread`, `feature.add_thread`,
    the **Thread** button, the M6 threaded rod and square nut reference parts and
-   the `thread-m6-rod` corpus case. Then square and round profiles, and threads
-   on drawings (6b).
+   the `thread-m6-rod` corpus case. Square and round profiles (done, Dec 12,
+   2026, 6b), with the `thread-square-rod` corpus case. Then threads on drawings.
 7. Guides, tutorials 13 and 14, and the reference parts (each part above
    brings its own reference part and corpus case; this finishes the set).
 

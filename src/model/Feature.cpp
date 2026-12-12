@@ -2310,6 +2310,7 @@ Built ThreadFeature::build(kernel::IKernel& kernel, const ResultLookup& earlier)
     spec.length = length_;
     spec.leftHanded = leftHanded_;
     spec.fit = fit_;
+    spec.profile = profile_;
     auto made = kernel.thread(*shape, where.index, spec);
     if (!made.ok() && !made.issues.empty()) {
         auto& first = made.issues.front();
