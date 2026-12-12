@@ -47,6 +47,7 @@ volumes and sketch lengths in the design's unit. Positions and sizes are written
 | [`feature.add_mirror`](#featureadd_mirror) | A mirror image of holes, joins and cuts, or of a body, across a plane |
 | [`feature.add_shell`](#featureadd_shell) | Hollows a body out to thin walls, leaving faces open |
 | [`feature.add_draft`](#featureadd_draft) | Tilts faces of a body by a small angle, so the part comes out of a mold |
+| [`feature.add_thread`](#featureadd_thread) | Cuts a screw thread into a round face: outside on a shaft, inside in a hole |
 | [`feature.add_plane`](#featureadd_plane) | A construction plane to sketch on: moved out, or tilted |
 | [`feature.add_fillet`](#featureadd_fillet) | Rounds edges of a body |
 | [`feature.add_chamfer`](#featureadd_chamfer) | Bevels edges of a body |
@@ -2788,6 +2789,67 @@ wider: 2 steps
   Mold         ok  volume 32000.00 mm^3
   Lid          failed
     error [kernel.draft.facing]: Lid: Face 6 faces straight along the pull, like a top or bottom, so it has no way to tilt. Pick only the sides.
+```
+
+## feature.add_thread
+
+Cuts a screw thread into a round face of a body: outside on a shaft, like a
+bolt's, or inside in a hole, like a nut's. The thread is the ISO metric shape
+(60° ridges with flat tips). A shaft must be the thread's size, 6 mm for M6; a
+hole, its tap drill's size, the diameter less the pitch: 5 mm for M6. It starts
+at the face's end where the body ends (a shaft's tip, a hole's mouth) and runs
+out past it; it stops a turn short of a shoulder, like a bolt's head. The
+thread's faces are named for it; the others keep their names. See
+[Thread](../user-guide/thread.md).
+
+| Setting | Kind | Needed | Meaning |
+| --- | --- | --- | --- |
+| `body` | step name | yes | The step whose body to cut it into |
+| `face` | a face number | yes | The round face, as `open --faces` numbers it: a shaft's side or a hole's wall |
+| `size` | text | no | A screw size, with its coarse pitch: `M2`, `M2.5`, `M3`, `M4`, `M5`, `M6` or `M8`. Default `M6`, unless `diameter` and `pitch` are given |
+| `diameter` | number (mm) | no | Instead of a size: an outside thread's diameter, like `40` for a jar |
+| `pitch` | number (mm) | no | Instead of a size: how far it climbs in one turn, like `3` |
+| `length` | number (mm) | no | How long it is, from where it starts. Default `0`, the whole face |
+| `fit` | number (mm) | no | Room for printing: an outside thread is this much smaller all round, an inside one bigger. 0 to 1. Default `0.2`; `0` for a cut or tapped thread |
+| `hand` | `right` or `left` | no | Which way it winds. Default `right`, like most screws |
+| `name` | text | no | Step name. Default `Thread1`, `Thread2`, ... |
+
+A square nut 10 mm across and 5 mm thick, with a 5 mm hole (face 4) and an M6
+thread inside it. The fit opens the hole to 5.4 mm, and the thread's groove goes
+out to 6.4 mm across:
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --save nut.sb feature.add_box corner=-5,-5,0 size=10,10,5 name=Block
+nut: 1 step
+  Block        ok  volume 500.00 mm^3  mass 0.62 g (PLA)
+wrote nut.sb
+$ sketchbillet_cli run --open nut.sb --save nut.sb feature.add_cylinder base=0,0,-1 radius=2.5 height=7 name=Hole
+nut: 2 steps
+  Block        ok  volume 500.00 mm^3  mass 0.62 g (PLA)
+  Hole         ok  volume 137.44 mm^3  mass 0.17 g (PLA)
+wrote nut.sb
+$ sketchbillet_cli run --open nut.sb --save nut.sb feature.add_boolean operation=cut a=Block b=Hole name=Nut
+nut: 3 steps
+  Block        ok  volume 500.00 mm^3
+  Hole         ok  volume 137.44 mm^3
+  Nut          ok  volume 401.83 mm^3  mass 0.50 g (PLA)
+wrote nut.sb
+$ sketchbillet_cli run --open nut.sb --save nut.sb feature.add_thread body=Nut face=4 size=M6
+nut: 4 steps
+  Block        ok  volume 500.00 mm^3
+  Hole         ok  volume 137.44 mm^3
+  Nut          ok  volume 401.83 mm^3
+  Thread1      ok  volume 366.70 mm^3  mass 0.45 g (PLA)
+wrote nut.sb
+```
+
+A size SketchBillet doesn't know:
+
+<!-- cli-example exit=1 -->
+```console
+$ sketchbillet_cli run --open nut.sb feature.add_thread body=Nut face=4 size=M7
+error [thread.size]: SketchBillet doesn't know the thread size M7. It knows M2, M2.5, M3, M4, M5, M6, M8; or give a diameter and pitch.
 ```
 
 ## feature.add_mirror

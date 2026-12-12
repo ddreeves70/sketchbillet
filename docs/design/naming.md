@@ -42,6 +42,7 @@ sketch-entity ids are shortened to their first 8 characters.
 | Rib | the body's faces keep their names; the rib's top `top:<curve>`, after the line's curve it grew from; its walls `front:<curve>` and `back:<curve>` (front is the sketch's front), after the line's curve whose id comes first |
 | Draft | every face keeps its name: a tilted face is the same face, tilted, and its neighbors are the same faces, trimmed |
 | Extrude with a taper | as a straight Extrude: the sides are drafted after the extrude, and each keeps the name it had |
+| Thread | the body's faces keep their names; the thread's own faces (its flanks, roots and crests, and the shaft turned down by the fit) are `thread`, numbered |
 | Boolean, Move | Each face keeps the name it had on its body. Faces merged into one get their names joined by `+` |
 | Fillet, Chamfer | Faces it kept keep their names; each round or bevel is `round:<edge>` or `bevel:<edge>`, after the edge it replaced; a corner where several meet is `corner:<vertex>` |
 | Hole | Faces it kept keep their names; each hole's `wall`, `floor` (a hole that isn't through), `counterbore`, `step` (the counterbore's floor) and `countersink` are `<role>:<point>`, after the sketch point it's at, or `<role>:edges` for a hole from two edges |

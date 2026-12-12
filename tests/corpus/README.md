@@ -51,6 +51,8 @@ deterministic).
   earlier step id; `by`, the direction and distance), `shell` (`body`; `faces`, the face numbers to leave open, from 0 in
   elements() order; `thickness` mm), `draft` (`body`; `faces`, the face numbers to tilt, from 0 in elements()
   order; `angle` degrees; `pull`, default 0, 0, 1; `neutral`, a point on the neutral plane, default 0, 0, 0),
+  `thread` (`body`; `face`, the round face's number, from 0 in elements() order; `diameter` and `pitch`
+  mm; `length` mm, default the whole face; `fit` mm, default 0; `hand`, `"left"` for a left-handed one),
   `mirror` (`body`, an earlier step id; `about`, a point on the plane, default 0, 0, 0;
   `normal`, the direction square to the plane), `step` (`file`: a STEP file to read,
   from the case's folder, like `files/keychain-tag.step`), `stl` and `3mf` (`file`: a

@@ -147,6 +147,12 @@ public:
         if (faces.empty() || !(angle > 0)) return fail();
         return make(volumeOf(shape) * (1 - angle));
     }
+    kernel::OpResult thread(const kernel::ShapeHandle& shape, int face,
+                            const kernel::ThreadSpec& spec) override {
+        ++calls;
+        if (face < 0 || !(spec.pitch > 0)) return fail();
+        return make(volumeOf(shape) - spec.pitch);
+    }
     kernel::OpResult mirror(const kernel::ShapeHandle& shape, const kernel::Point3&,
                             const kernel::Vec3& n) override {
         ++calls;

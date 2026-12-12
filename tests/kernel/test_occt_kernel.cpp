@@ -1300,3 +1300,170 @@ TEST_CASE("draft explains what's wrong", "[kernel][occt][draft]") {
     CHECK(k->draft(box.shape, sides, {0, 0, 1}, {0, 0, 0}, 0).issues.at(0).code == "kernel.draft.angle");
     CHECK(k->draft(box.shape, {99}, {0, 0, 1}, {0, 0, 0}, angle).issues.at(0).code == "kernel.draft.face");
 }
+
+// --- Thread ------------------------------------------------------------------------
+
+namespace {
+
+// The round faces of a shape: their numbers.
+std::vector<int> roundFaces(IKernel& k, const ShapeHandle& s) {
+    std::vector<int> out;
+    const auto parts = k.elements(s);
+    for (std::size_t i = 0; i < parts.faces.size(); ++i)
+        if (parts.faces[i].geom == GeomKind::Cylinder) out.push_back(static_cast<int>(i));
+    return out;
+}
+
+// What an outside thread takes off a shaft L mm long, when its groove runs out
+// past both ends: the part of the groove below the thread's outside radius,
+// top = D/2 - fit, is a trapezoid 5H/8 deep (H = sqrt 3 / 2 P), P/4 wide at its
+// root and 7P/8 at top; swept round, it takes its area x 2 pi x its centroid's
+// radius off each turn, and there are L / P of them.
+double outsideGroove(double D, double P, double fit, double L) {
+    const double H = std::sqrt(3.0) / 2 * P, h = 5 * H / 8;
+    const double top = D / 2 - fit, root = top - h;
+    const double a = P / 4, b = 7 * P / 8;
+    const double area = (a + b) / 2 * h;
+    const double centroid = root + h * (a + 2 * b) / (3 * (a + b));
+    return area * 2 * kPi * centroid * L / P;
+}
+
+// What an inside thread takes out of a tap drill hole (D - P across) L mm long,
+// beyond the fit's ring: the groove from the hole's wall, moved out by the fit,
+// to the thread's outside, D/2 + fit: P/2 deep, P/8 wide at the outside and
+// P/8 + P / sqrt 3 at the wall.
+double insideGroove(double D, double P, double fit, double L) {
+    const double h = P / 2, major = D / 2 + fit;
+    const double a = P / 8, b = P / 8 + P / std::sqrt(3.0);
+    const double area = (a + b) / 2 * h;
+    const double centroid = major - h * (a + 2 * b) / (3 * (a + b));
+    return area * 2 * kPi * centroid * L / P;
+}
+
+}  // namespace
+
+TEST_CASE("an M6 thread on a 6 mm rod: its volume worked out by hand", "[kernel][occt][thread]") {
+    auto k = sb::kernel::makeOcctKernel();
+    const auto rod = k->makeCylinder({0, 0, 0}, {0, 0, 1}, 3, 30);
+    const auto round = roundFaces(*k, rod.shape);
+    REQUIRE(round.size() == 1);
+    for (const double fit : {0.0, 0.2}) {
+        ThreadSpec m6;
+        m6.diameter = 6;
+        m6.pitch = 1;
+        m6.fit = fit;
+        const auto threaded = k->thread(rod.shape, round.front(), m6);
+        REQUIRE(threaded.ok());
+        CHECK(k->validate(threaded.shape).empty());
+        // The rod, turned down by the fit, less the groove.
+        const double expected = kPi * (3 - fit) * (3 - fit) * 30 - outsideGroove(6, 1, fit, 30);
+        CHECK(k->massProps(threaded.shape).volume == Approx(expected).epsilon(1e-5));
+        // Its ends are where they were; the thread's faces are from input 1.
+        const auto b = k->bounds(threaded.shape);
+        CHECK(b.min.z == Approx(0).margin(1e-6));
+        CHECK(b.max.z == Approx(30).margin(1e-6));
+        int fromThread = 0;
+        for (const auto& o : threaded.history.faces) {
+            REQUIRE_FALSE(o.empty());
+            if (o.front().input == 1) ++fromThread;
+        }
+        CHECK(fromThread > 0);
+    }
+}
+
+TEST_CASE("an M6 thread in a square nut's 5 mm hole", "[kernel][occt][thread]") {
+    auto k = sb::kernel::makeOcctKernel();
+    const auto block = k->makeBox({-5, -5, 0}, 10, 10, 5);
+    const auto hole = k->makeCylinder({0, 0, -1}, {0, 0, 1}, 2.5, 7);
+    const auto nut = k->boolean(BoolOp::Cut, block.shape, hole.shape);
+    REQUIRE(nut.ok());
+    const auto round = roundFaces(*k, nut.shape);
+    REQUIRE(round.size() == 1);
+    for (const double fit : {0.0, 0.2}) {
+        ThreadSpec m6;
+        m6.diameter = 6;
+        m6.pitch = 1;
+        m6.fit = fit;
+        const auto threaded = k->thread(nut.shape, round.front(), m6);
+        REQUIRE(threaded.ok());
+        CHECK(k->validate(threaded.shape).empty());
+        // The nut, less the fit's ring (the hole opened up), less the groove.
+        const double ring = kPi * ((2.5 + fit) * (2.5 + fit) - 2.5 * 2.5) * 5;
+        const double expected = 500 - kPi * 6.25 * 5 - ring - insideGroove(6, 1, fit, 5);
+        CHECK(k->massProps(threaded.shape).volume == Approx(expected).epsilon(1e-5));
+    }
+}
+
+TEST_CASE("a bolt's thread stops short of its head", "[kernel][occt][thread]") {
+    auto k = sb::kernel::makeOcctKernel();
+    const auto shank = k->makeCylinder({0, 0, 0}, {0, 0, 1}, 3, 20);
+    const auto head = k->makeCylinder({0, 0, 20}, {0, 0, 1}, 5, 4);
+    const auto bolt = k->boolean(BoolOp::Union, shank.shape, head.shape);
+    REQUIRE(bolt.ok());
+    // The shank's side: the round face 3 mm out.
+    int side = -1;
+    const auto parts = k->elements(bolt.shape);
+    for (const int f : roundFaces(*k, bolt.shape))
+        if (std::abs(parts.faces[static_cast<std::size_t>(f)].radius - 3) < 1e-9) side = f;
+    REQUIRE(side >= 0);
+    ThreadSpec m6;
+    m6.diameter = 6;
+    m6.pitch = 1;
+    const auto threaded = k->thread(bolt.shape, side, m6);
+    REQUIRE(threaded.ok());
+    CHECK(k->validate(threaded.shape).empty());
+    const double before = k->massProps(bolt.shape).volume;
+    const double v = k->massProps(threaded.shape).volume;
+    // Less than the bolt; more than it less a groove all the way up the shank.
+    CHECK(v < before - outsideGroove(6, 1, 0, 18));
+    CHECK(v > before - outsideGroove(6, 1, 0, 20));
+    // The head is untouched: a slice through it is still a full 10 mm circle.
+    CHECK(k->bounds(threaded.shape).max.z == Approx(24).margin(1e-6));
+    // Left-handed: the same amount, wound the other way.
+    m6.leftHanded = true;
+    const auto left = k->thread(bolt.shape, side, m6);
+    REQUIRE(left.ok());
+    CHECK(k->massProps(left.shape).volume == Approx(v).epsilon(1e-6));
+    // A shorter thread, 10 mm from the tip, takes less.
+    m6.leftHanded = false;
+    m6.length = 10;
+    const auto part = k->thread(bolt.shape, side, m6);
+    REQUIRE(part.ok());
+    CHECK(k->massProps(part.shape).volume > v);
+}
+
+TEST_CASE("a thread explains what's wrong", "[kernel][occt][thread]") {
+    auto k = sb::kernel::makeOcctKernel();
+    ThreadSpec m6;
+    m6.diameter = 6;
+    m6.pitch = 1;
+    // An 8 mm rod for an M6 thread.
+    const auto rod = k->makeCylinder({0, 0, 0}, {0, 0, 1}, 4, 20);
+    const auto wrong = k->thread(rod.shape, roundFaces(*k, rod.shape).front(), m6);
+    REQUIRE_FALSE(wrong.ok());
+    CHECK(wrong.issues.at(0).code == "kernel.thread.size");
+    CHECK(wrong.issues.at(0).message ==
+          "An outside thread 6.00 mm across goes on a shaft 6.00 mm across, but this one is 8.00 mm across. "
+          "Make "
+          "the shaft 6.00 mm, or pick the thread that fits.");
+    // A 6 mm hole for an M6 inside thread (it wants 5 mm).
+    const auto block = k->makeBox({-5, -5, 0}, 10, 10, 5);
+    const auto hole = k->makeCylinder({0, 0, -1}, {0, 0, 1}, 3, 7);
+    const auto nut = k->boolean(BoolOp::Cut, block.shape, hole.shape);
+    const auto loose = k->thread(nut.shape, roundFaces(*k, nut.shape).front(), m6);
+    REQUIRE_FALSE(loose.ok());
+    CHECK(loose.issues.at(0).message.find(
+              "goes in a hole 5.00 mm across (the tap drill's size), but this hole is "
+              "6.00 mm across") != std::string::npos);
+    // A flat face; too long; too short a face; a bad fit.
+    const auto box = k->makeBox({0, 0, 0}, 10, 10, 10);
+    CHECK(k->thread(box.shape, 0, m6).issues.at(0).code == "kernel.thread.face");
+    const auto m6rod = k->makeCylinder({0, 0, 0}, {0, 0, 1}, 3, 20);
+    const int side = roundFaces(*k, m6rod.shape).front();
+    auto tooLong = m6;
+    tooLong.length = 25;
+    CHECK(k->thread(m6rod.shape, side, tooLong).issues.at(0).code == "kernel.thread.length");
+    auto badFit = m6;
+    badFit.fit = 1.5;
+    CHECK(k->thread(m6rod.shape, side, badFit).issues.at(0).code == "kernel.thread.fit");
+}

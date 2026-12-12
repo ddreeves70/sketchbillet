@@ -798,3 +798,43 @@ Then, to make the change:
 ```console
 $ sketchbillet_cli run --open part.sb --save part.sb sketch.set_value sketch=ProfileSketch constraint=Flange value=11.4
 ```
+
+### M6 threaded rod
+
+![A short rod with a screw thread wound along its whole length](images/ref-m6-threaded-rod.png)
+
+A piece of M6 threaded rod, 20 mm long, to join two parts or to hold a nut: a 6 mm rod with an M6 thread (1 mm a turn) cut all along it, 0.2 mm smaller all round so a printed nut screws on. Both ends are free, so the thread runs out past them.
+
+**Uses:** cylinder, thread. **Try:** make the fit 0 mm (Thread's Fit), for a thread cut with a die rather than printed: it's the full 6 mm.
+
+```console
+$ sketchbillet_cli run --save part.sb feature.add_cylinder radius=3 height=20 name=Rod
+$ sketchbillet_cli run --open part.sb --save part.sb feature.add_thread body=Rod face=2 size=M6 name=Thread
+```
+
+Then, to make the change:
+
+```console
+$ sketchbillet_cli run --open part.sb --save part.sb feature.set_value feature=Thread setting=fit value=0
+```
+
+### M6 square nut
+
+![A small square block with a threaded hole through its middle](images/ref-m6-square-nut.png)
+
+A square nut for an M6 screw: 10 mm across and 5 mm thick, with a 5 mm hole (an M6's tap drill size) and an M6 thread cut inside it, 0.2 mm bigger all round so a printed screw goes in. Square nuts print without supports and sit flat in a square pocket.
+
+**Uses:** box, cylinder and cut, thread (inside). **Try:** make the fit 0.3 mm (Thread's Fit), for a printer whose holes come out small.
+
+```console
+$ sketchbillet_cli run --save part.sb feature.add_box corner=-5,-5,0 size=10,10,5 name=Block
+$ sketchbillet_cli run --open part.sb --save part.sb feature.add_cylinder base=0,0,-1 radius=2.5 height=7 name=Hole
+$ sketchbillet_cli run --open part.sb --save part.sb feature.add_boolean operation=cut a=Block b=Hole name=Nut
+$ sketchbillet_cli run --open part.sb --save part.sb feature.add_thread body=Nut face=4 size=M6 name=Thread
+```
+
+Then, to make the change:
+
+```console
+$ sketchbillet_cli run --open part.sb --save part.sb feature.set_value feature=Thread setting=fit value=0.3
+```

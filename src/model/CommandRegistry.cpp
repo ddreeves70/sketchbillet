@@ -25,6 +25,7 @@
 #include "sb/model/Rib.h"
 #include "sb/model/Shell.h"
 #include "sb/model/Sweep.h"
+#include "sb/model/Thread.h"
 
 namespace sb::model {
 
@@ -1290,6 +1291,104 @@ CommandRegistry makeBuiltin() {
             const std::string pull = argText(a, "pull", "auto");
             for (const auto& [text, value] : kPulls)
                 if (pull == text) step->setPull(value);
+            return std::make_unique<AddFeatureCommand>(std::move(step));
+        });
+
+    r.add(
+        {"feature.add_thread",
+         "Thread",
+         "Cuts a screw thread (ISO metric, 60 degrees) into a round face of a body: outside on a shaft, like "
+         "a "
+         "bolt, or inside in a hole, like a nut. A shaft must be the thread's size (6 mm for M6); a hole, "
+         "its "
+         "tap drill's (5 mm for M6). It starts where the body ends, like a shaft's tip, and stops a turn "
+         "short "
+         "of a shoulder, like a bolt's head.",
+         {{"body", ArgType::FeatureRef, "The step whose body to cut it into, like Bolt.", true, {}},
+          {"face",
+           ArgType::FaceList,
+           "The round face, like 3, as `sketchbillet_cli open <design.sb> --faces <body>` numbers it: a "
+           "shaft's side or a hole's wall.",
+           true,
+           {}},
+          {"size",
+           ArgType::Text,
+           "A screw size, with its coarse pitch: M2, M2.5, M3, M4, M5, M6 or M8. Default M6, unless diameter "
+           "and pitch are given.",
+           false,
+           {}},
+          {"diameter",
+           ArgType::Number,
+           "Instead of a size: an outside thread's diameter, in mm, like 40 for a jar.",
+           false,
+           {}},
+          {"pitch",
+           ArgType::Number,
+           "Instead of a size: how far it climbs in a turn, in mm, like 3.",
+           false,
+           {}},
+          {"length",
+           ArgType::Number,
+           "How long it is, in mm, from its start. Default 0: the whole face.",
+           false,
+           {}},
+          {"fit",
+           ArgType::Number,
+           "Room for printing, in mm: an outside thread is made this much smaller all round, an inside one "
+           "bigger. Default 0.2; 0 for a cut or tapped thread.",
+           false,
+           {}},
+          {"hand",
+           ArgType::Choice,
+           "right or left. Default right, like most screws.",
+           false,
+           {"right", "left"}},
+          {"name", ArgType::Text, "Step name. Default Thread1, Thread2, ...", false, {}}}},
+        [](const Document& doc, const Args& a) -> std::unique_ptr<Command> {
+            auto problem = [](std::string code, std::string message) {
+                return std::make_unique<ProblemCommand>(
+                    Diagnostic{std::move(code), Severity::Error, std::move(message), {}});
+            };
+            const auto faces = argGeometry(a, "face");
+            if (faces.size() != 1) {
+                return problem("thread.face", "A thread goes on one round face, like face=3, not " +
+                                                  std::to_string(faces.size()) + ".");
+            }
+            const bool custom = a.count("diameter") || a.count("pitch");
+            if (custom && a.count("size")) {
+                return problem("thread.size",
+                               "Give a thread a size, like size=M6, or a diameter and pitch, not both.");
+            }
+            auto step = std::make_unique<ThreadFeature>(argText(a, "name", doc.uniqueName("Thread")),
+                                                        argFeature(a, "body"), faces.front(), "");
+            if (custom) {
+                const double diameter = a.count("diameter") ? argNumber(a, "diameter") : 0;
+                const double pitch = a.count("pitch") ? argNumber(a, "pitch") : 0;
+                if (!(diameter > 0) || !(pitch > 0)) {
+                    return problem(
+                        "thread.size",
+                        "A thread of its own size needs both a diameter and a pitch of more than 0 mm, "
+                        "like diameter=40 pitch=3.");
+                }
+                step->setCustom(diameter, pitch);
+            } else {
+                const std::string size = argText(a, "size", "M6");
+                if (!step->setSize(size)) {
+                    std::string known;
+                    for (const auto& screw : screwSizes()) known += (known.empty() ? "" : ", ") + screw.name;
+                    return problem("thread.size", "SketchBillet doesn't know the thread size " + size +
+                                                      ". It knows " + known +
+                                                      "; or give a diameter and pitch.");
+                }
+            }
+            const double length = a.count("length") ? argNumber(a, "length") : 0.0;
+            const double fit = a.count("fit") ? argNumber(a, "fit") : 0.2;
+            if (!(length >= 0)) return problem("thread.length", "A thread's length can't be less than 0 mm.");
+            if (!(fit >= 0))
+                return problem("thread.fit", "A thread's fit can't be less than 0 mm, like fit=0.2.");
+            step->setLength(length);
+            step->setFit(fit);
+            step->setLeftHanded(argText(a, "hand", "right") == "left");
             return std::make_unique<AddFeatureCommand>(std::move(step));
         });
 

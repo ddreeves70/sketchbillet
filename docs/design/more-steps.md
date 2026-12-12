@@ -2,7 +2,7 @@
 
 > **Draft, for review.** Phase 4's last item (see the [roadmap](roadmap.md)),
 > after [Assemblies](assemblies.md) and [Drawings](drawings.md): "More features:
-> sweep, loft, draft, rib, thread." Parts 1 to 5 are built (see
+> sweep, loft, draft, rib, thread." Parts 1 to 5, and Thread, are built (see
 > [Building it](#building-it)). The five questions were settled on Dec 10,
 > 2026, when this plan was merged as drafted (see [Choices](#choices)). Changes
 > to `sb_model`, `sb_kernel`, naming and the file format need a line-by-line
@@ -28,7 +28,7 @@ This page plans five new kinds of step for them, in the order they get built:
 | 3. Loft | A solid that blends from one sketch's shape to the next, through two or more | Done |
 | 4. Rib | A thin wall from a sketch line, grown until it meets the body | Done |
 | 5. Draft | Faces tilted a few degrees from a pull direction; and an extrude that tapers | Done |
-| 6. Thread | A real thread on a round face, outside or inside, from the screw sizes, with room to fit when printed | Planned |
+| 6. Thread | A real thread on a round face, outside or inside, from the screw sizes, with room to fit when printed | Thread done; profiles and drawings next |
 | 7. Guides | The user's guide, reference parts, two tutorials | Planned |
 
 ## Words
@@ -304,6 +304,36 @@ the axis as it climbs: its volume is the profile's area times `2*pi*r` (r the
 profile's centroid's distance from the axis) times the turns, which the
 reference parts use.
 
+**As built (Dec 2026), part 6a:**
+
+- **The groove, not the ridge,** is swept and cut: the ISO basic profile's
+  space between ridges (an outside thread's: P/4 wide at its root, 7P/8 at the
+  outside, 5H/8 deep), kept narrower than the pitch so its turns don't touch.
+  Where it runs out past both ends of a face, what it takes is exactly its
+  area times `2*pi*r` times `L / P`, whatever the thread's length: that's what
+  the corpus case and the M6 rod and nut reference parts check.
+- **The fit** is a ring along the thread, fused with the groove: the shaft
+  turned down, or the hole opened up. With no fit the ring's face lies on the
+  round face itself. Cutting the groove alone, OCCT's Boolean silently left the
+  body as it was where the groove's flanks cross the round face; cut as one
+  tool with the ring, it's right.
+- **Ends:** at an end where the body ends it runs a turn past; at a shoulder it
+  stops a turn short (half a turn left a 0.03 mm sliver OCCT couldn't cut). The
+  ring ends a quarter turn past the groove: ending exactly at the groove's end
+  plane, the fuse left the two as separate solids.
+- **Sizes:** the screw table gained each size's diameter and coarse pitch. A
+  shaft must be within 0.05 mm of the diameter, a hole within 0.1 mm of the tap
+  drill (the diameter less the pitch). The fit is 0 to 1 mm.
+- **Naming:** the thread's own faces are `<step>/thread`, numbered (not
+  `thread:<face>`: they're the thread's, whichever face it's on).
+- **Speed:** the groove's sweep skips the check that it doesn't cross itself
+  (it can't, being narrower than the pitch), which took most of the time. An
+  M6 thread 20 mm long builds in about 2 s.
+- **The jar's lid** (a 40 mm thread) is tutorial 14's; the bolt is in the tests
+  (its thread stops at the head, so its volume is checked between bounds).
+- **Next (6b):** square and round profiles for custom threads, and threads drawn
+  the usual way on drawings.
+
 ## 7. Guides
 
 - **The user's guide:** a page for each step (what it does, an example, tips),
@@ -313,8 +343,9 @@ reference parts use.
 - **Reference parts:** a bent handle (sweep), a spring (helix), a lamp shade
   (loft: hollow, with a volume worked out by hand; the square-to-round vase is
   tutorial 13's), a ribbed angle bracket (rib), an ice-tray mold (draft), and an
-  M6 bolt and nut and a jar's lid (thread), each checked against volumes worked
-  out by hand, before and after a change.
+  M6 threaded rod and square nut (thread: a rod, not a bolt, so its thread runs
+  out at both ends and its volume is exact; the jar's lid is tutorial 14's),
+  each checked against volumes worked out by hand, before and after a change.
 - **Tutorial 13: a vase.** A loft from a square to a circle, shelled, printed
   without a top.
 - **Tutorial 14: a screw-top jar.** A jar with an outside thread on its neck, a
@@ -374,7 +405,10 @@ thread (part 6) is a sweep along a helix.
    **Draft** button, the ice tray mold reference part and the
    `draft-mold-box` corpus case. Extrude's taper (done, Dec 11, 2026, 5b):
    `taper` on `feature.add_extrude` and in Properties.
-6. Thread, and threads on drawings.
+6. Thread (done, Dec 12, 2026, 6a): `IKernel::thread`, `feature.add_thread`,
+   the **Thread** button, the M6 threaded rod and square nut reference parts and
+   the `thread-m6-rod` corpus case. Then square and round profiles, and threads
+   on drawings (6b).
 7. Guides, tutorials 13 and 14, and the reference parts (each part above
    brings its own reference part and corpus case; this finishes the set).
 

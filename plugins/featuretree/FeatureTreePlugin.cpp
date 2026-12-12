@@ -71,6 +71,8 @@ const char* kindName(const model::Feature& f) {
             return "Rib";
         case model::FeatureType::Draft:
             return "Draft";
+        case model::FeatureType::Thread:
+            return "Thread";
         case model::FeatureType::Hole:
             return "Hole";
         case model::FeatureType::Pattern:

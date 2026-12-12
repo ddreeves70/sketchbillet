@@ -268,6 +268,24 @@ public:
     virtual OpResult draft(const ShapeHandle& shape, const std::vector<int>& faces, const Vec3& pull,
                            const Point3& neutral, double angle) = 0;
 
+    /// Cuts a screw thread into a round face of a solid: an outside thread on a
+    /// shaft, or an inside one in a hole, the ISO metric 60 degree shape. A
+    /// shaft's diameter must be the thread's (6 mm for M6); a hole's, the tap
+    /// drill's: the diameter less the pitch (5 mm for M6), within 0.1 mm.
+    ///
+    /// The thread starts at the face's end where the solid ends (a shaft's tip, a
+    /// hole's mouth), or its lower end along the axis if both or neither do. At an
+    /// end where the solid ends it runs out past it; at a shoulder (a bolt's head,
+    /// a blind hole's bottom) it stops a turn short.
+    /// @param shape The solid.
+    /// @param face The round face, by its number in elements().faces.
+    /// @param spec The thread (see ThreadSpec).
+    /// @return The solid with the thread cut, or diagnostics if the face isn't
+    ///         round, its size doesn't fit the thread, it's too short, or the
+    ///         thread couldn't be cut. Its history: the solid's faces from its Face
+    ///         (input 0); the thread's from input 1.
+    virtual OpResult thread(const ShapeHandle& shape, int face, const ThreadSpec& spec) = 0;
+
     /// Reflects a copy of a shape across a plane, as in a mirror: a left-hand
     /// part becomes a right-hand one. The shape itself isn't changed.
     /// @param shape The shape to reflect.

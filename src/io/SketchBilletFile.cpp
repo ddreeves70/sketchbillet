@@ -35,6 +35,7 @@
 #include "sb/model/Rib.h"
 #include "sb/model/Shell.h"
 #include "sb/model/Sweep.h"
+#include "sb/model/Thread.h"
 
 // Format (schema 1), as described in docs/file-format.md:
 //
@@ -694,6 +695,19 @@ json featureToJson(const Feature& f) {
             j["params"] = {{"thickness", sh.thickness()}, {"faces", faces}};
             break;
         }
+        case FeatureType::Thread: {
+            const auto& t = static_cast<const model::ThreadFeature&>(f);
+            j["type"] = "Thread";
+            j["inputs"] = {{"body", t.body().toString()}};
+            j["params"] = {{"face", refToJson(t.face())},
+                           {"diameter", t.diameter()},
+                           {"pitch", t.pitch()},
+                           {"length", t.length()},
+                           {"fit", t.fit()},
+                           {"hand", t.leftHanded() ? "left" : "right"}};
+            if (!t.size().empty()) j["params"]["size"] = t.size();
+            break;
+        }
         case FeatureType::Draft: {
             const auto& d = static_cast<const model::DraftFeature&>(f);
             j["type"] = "Draft";
@@ -1106,6 +1120,35 @@ std::unique_ptr<Feature> stepFromJson(const json& j, const FeatureId& id, std::s
             faces.push_back(*ref);
         }
         return std::make_unique<model::ShellFeature>(id, name, *body, std::move(faces), *thickness);
+    }
+    if (type == "Thread") {
+        const auto body = inputs.contains("body") && inputs["body"].is_string()
+                              ? FeatureId::parse(inputs["body"].get<std::string>())
+                              : std::nullopt;
+        if (!body) return bad("input body");
+        const auto face = refFromJson(params.value("face", json()));
+        if (!face) return bad("face");
+        auto step = std::make_unique<model::ThreadFeature>(id, name, *body, *face, "");
+        const std::string size = params.value("size", std::string());
+        const auto diameter = readNumber(params.value("diameter", json()));
+        const auto pitch = readNumber(params.value("pitch", json()));
+        if (!diameter) return bad("diameter");
+        if (!pitch) return bad("pitch");
+        if (size.empty()) {
+            step->setCustom(*diameter, *pitch);
+        } else if (!step->setSize(size)) {
+            return bad("size");
+        }
+        const auto length = readNumber(params.value("length", json(0.0)));
+        const auto fit = readNumber(params.value("fit", json(0.2)));
+        if (!length) return bad("length");
+        if (!fit) return bad("fit");
+        step->setLength(*length);
+        step->setFit(*fit);
+        const std::string hand = params.value("hand", std::string("right"));
+        if (hand != "right" && hand != "left") return bad("hand");
+        step->setLeftHanded(hand == "left");
+        return step;
     }
     if (type == "Draft") {
         const auto body = inputs.contains("body") && inputs["body"].is_string()

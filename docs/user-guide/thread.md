@@ -1,0 +1,112 @@
+# Thread
+
+**Thread** cuts a screw thread into a round face: an **outside** thread on a
+shaft, like a bolt's, or an **inside** thread in a hole, like a nut's. Printed
+threads let parts screw together: a rod and a nut, a knob on a shaft, a lid on
+a jar.
+
+![A short rod with a screw thread wound along its whole length](images/ref-m6-threaded-rod.png)
+
+The thread is the usual metric shape: its ridges are 60° triangles with their
+tips cut flat, the same as a store-bought M6 screw's.
+
+## Sizes
+
+Pick a **screw size**: M2, M2.5, M3, M4, M5, M6 or M8, each with its usual
+**pitch** (how far it climbs in one turn: 1 mm for M6). Or give it a
+**diameter and pitch of its own**, like a jar's lid: 40 mm across, 3 mm a turn.
+
+The round face must be the right size for the thread:
+
+| Thread | Shaft for an outside thread | Hole for an inside thread |
+| --- | --- | --- |
+| M3 | 3 mm | 2.5 mm |
+| M4 | 4 mm | 3.3 mm |
+| M5 | 5 mm | 4.2 mm |
+| M6 | 6 mm | 5 mm |
+| M8 | 8 mm | 6.8 mm |
+
+A hole's size is the **tap drill** size: the diameter less the pitch. It's the
+same as a [hole](holes.md)'s **Tap** size, so a tapped hole is ready for a
+thread. If the face is the wrong size, SketchBillet says which size it should
+be.
+
+## Fit
+
+Printers make shafts a little fat and holes a little thin, so a printed bolt
+won't go in a printed nut. The **fit** (0.2 mm unless you change it) leaves
+room: an outside thread is made 0.2 mm smaller all round, an inside one 0.2 mm
+bigger. If they're too tight, try 0.3 mm; too loose, 0.1 mm. Set it to 0 for a
+thread you'll cut with a tap or a die.
+
+## Where it goes
+
+The thread starts at the end of the face where the body ends (a rod's tip, a
+hole's mouth) and runs out past it, so a nut can start. At a **shoulder** (a
+bolt's head, a blind hole's bottom), it stops a turn short, so it doesn't cut
+into the shoulder. **Length** makes it shorter, measured from where it starts;
+0 means the whole face.
+
+## In the desktop app
+
+1. Click **Thread** on the toolbar (**Modify > Thread**), then click the round
+   face: a shaft's side or a hole's wall. Or click the face first, then
+   **Thread**.
+2. SketchBillet adds `Thread1`, an M6 thread. Pick it to change it in
+   **Properties**:
+
+| Setting | What it does |
+| --- | --- |
+| **Body** | The body it's cut into. |
+| **Size** | A screw size, or **Its own diameter and pitch**. |
+| **Diameter**, **Pitch** | The thread's size, in mm. Typing one makes it a size of its own. |
+| **Length** | How long, in mm, from where it starts; 0 for the whole face. |
+| **Fit** | Room for printing, in mm. |
+| **Hand** | **Right**, like most screws, or **Left**. |
+
+## Example with sketchbillet_cli
+
+A rod 6 mm across and 10 mm long, with an M6 thread on its side (face 2):
+
+<!-- cli-example -->
+```console
+$ sketchbillet_cli run --save rod.sb feature.add_cylinder radius=3 height=10 name=Rod
+rod: 1 step
+  Rod          ok  volume 282.74 mm^3  mass 0.35 g (PLA)
+wrote rod.sb
+$ sketchbillet_cli run --open rod.sb --save rod.sb feature.add_thread body=Rod face=2 size=M6
+rod: 2 steps
+  Rod          ok  volume 282.74 mm^3
+  Thread1      ok  volume 196.96 mm^3  mass 0.24 g (PLA)
+wrote rod.sb
+```
+
+The rod is turned down to 5.6 mm by the fit (π × 2.8² × 10 = 246.30 mm³), then
+the groove takes 49.35 mm³ out: the [M6 threaded rod](reference-parts.md#m6-threaded-rod)
+reference part shows how that's worked out.
+
+An M6 thread on an 8 mm rod is the wrong size:
+
+<!-- cli-example exit=1 -->
+```console
+$ sketchbillet_cli run --save fat.sb feature.add_cylinder radius=4 height=10 name=Rod
+fat: 1 step
+  Rod          ok  volume 502.65 mm^3  mass 0.62 g (PLA)
+wrote fat.sb
+$ sketchbillet_cli run --open fat.sb feature.add_thread body=Rod face=2 size=M6
+fat: 2 steps
+  Rod          ok  volume 502.65 mm^3
+  Thread1      failed
+    error [kernel.thread.size]: Thread1 (M6): An outside thread 6.00 mm across goes on a shaft 6.00 mm across, but this one is 8.00 mm across. Make the shaft 6.00 mm, or pick the thread that fits.
+```
+
+## Tips
+
+- **Print threads standing up,** the axis upright, so each turn is printed
+  smooth. Lying down, the thread's underside needs supports.
+- **Bigger prints better.** M6 and up print well on most printers; M3 and
+  smaller are fiddly. For small screws, print a plain hole at the
+  [Tap](holes.md) size and let the screw cut its own thread.
+- **Threads take a moment.** A thread is the hardest shape SketchBillet makes:
+  long faces wound round many times. A long one can take a few seconds to
+  build.

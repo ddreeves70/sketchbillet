@@ -379,6 +379,8 @@ std::string describeFace(const Document& doc, std::string_view name) {
         what += " (" + by + ")";
     } else if (role == "start" || role == "end") {
         what = std::string(role) + " of " + by;
+    } else if (role == "thread") {
+        what = "thread of " + by;
     } else if (role == "inside") {
         // A Shell's inside wall: the inside of an outside face.
         return "inside of " + describeFace(doc, from) + " (" + by + ")" + piece;

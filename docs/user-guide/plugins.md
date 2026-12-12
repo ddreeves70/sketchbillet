@@ -65,6 +65,7 @@ loaded   sb.modeling 0.1.0  Modeling (built in)
            command feature.add_shell
            command feature.add_sketch
            command feature.add_sweep
+           command feature.add_thread
            command feature.delete
            command feature.duplicate
            command feature.import
@@ -136,6 +137,7 @@ loaded   sb.modeling 0.1.0  Modeling (built in)
            action  Model/Pattern > Mirror  (feature.add_mirror)
            action  Model/Modify > Shell  (feature.add_shell)
            action  Model/Modify > Draft  (feature.add_draft)
+           action  Model/Modify > Thread  (feature.add_thread)
            action  Model/Modify > Fillet  (feature.add_fillet)
            action  Model/Modify > Chamfer  (feature.add_chamfer)
            action  Model/Select > Pick edges  (check mark)

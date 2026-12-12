@@ -1,0 +1,32 @@
+{
+  "title": "M6 threaded rod",
+  "group": "Mounts",
+  "order": 6,
+  "about": "A piece of M6 threaded rod, 20 mm long, to join two parts or to hold a nut: a 6 mm rod with an M6 thread (1 mm a turn) cut all along it, 0.2 mm smaller all round so a printed nut screws on. Both ends are free, so the thread runs out past them.",
+  "uses": [
+    "cylinder",
+    "thread"
+  ],
+  "picture_alt": "A short rod with a screw thread wound along its whole length",
+  "numbers": {
+    "D": 6,
+    "P": 1,
+    "f": 0.2,
+    "L": 20
+  },
+  "steps": [
+    "feature.add_cylinder radius=3 height=20 name=Rod",
+    "feature.add_thread body=Rod face=2 size=M6 name=Thread"
+  ],
+  "expect": {
+    "Thread": "pi*(D/2 - f)**2*L - (P/4 + 7*P/8)/2*(5*sqrt(3)/16*P)*2*pi*(D/2 - f - 5*sqrt(3)/16*P + 5*sqrt(3)/16*P*(P/4 + 7*P/4)/(3*(P/4 + 7*P/8)))*L/P"
+  },
+  "change": {
+    "command": "feature.set_value feature=Thread setting=fit value=0",
+    "numbers": {
+      "f": 0
+    },
+    "about": "make the fit 0 mm (Thread's Fit), for a thread cut with a die rather than printed: it's the full 6 mm."
+  },
+  "show": "Thread"
+}

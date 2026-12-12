@@ -251,7 +251,9 @@ class PluginContext;
 /// Version 94 adds the Draft step (DraftFeature, DraftPull, FeatureType::Draft) and
 /// IKernel::draft().
 /// Version 95 adds Extrude's taper (ExtrudeFeature::taper() and setTaper()).
-inline constexpr int kPluginApiVersion = 95;
+/// Version 96 adds the Thread step (ThreadFeature, FeatureType::Thread),
+/// IKernel::thread(), kernel::ThreadSpec, and ScrewSize's diameter and pitch.
+inline constexpr int kPluginApiVersion = 96;
 
 /// The function every plugin provides. SketchBillet calls it once, at start, to let the
 /// plugin add its commands and start listening to events.

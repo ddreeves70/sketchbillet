@@ -13,6 +13,7 @@
 #include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeShape.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
@@ -108,6 +109,7 @@
 #include <cmath>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <numbers>
@@ -1062,6 +1064,12 @@ public:
     }
 
     OpResult sweepHelix(const ShapeHandle& face, const Helix& helix) override {
+        return helixSweep(face, helix, true);
+    }
+
+    // The helix sweep; `crossing` checks it doesn't cross itself, which is slow over
+    // many turns: a thread's groove, narrower than its pitch, can't.
+    OpResult helixSweep(const ShapeHandle& face, const Helix& helix, bool crossing) {
         const TopoDS_Shape* s = unwrap(face);
         if (!s || s->ShapeType() != TopAbs_FACE)
             return failed("kernel.helix.input", "A helix sweep needs a flat face.");
@@ -1160,7 +1168,7 @@ public:
             TopoDS_Shape made = mk.Shape();
             if (volumeOf(made) < 0) made.Reverse();
             if (!BRepCheck_Analyzer(made).IsValid() || !(volumeOf(made) > 1e-9) ||
-                !BRepAlgoAPI_Check(made, Standard_True, Standard_True).IsValid())
+                (crossing && !BRepAlgoAPI_Check(made, Standard_True, Standard_True).IsValid()))
                 return bad();
 
             OpResult result{wrap(made), {}, {}};
@@ -1690,6 +1698,229 @@ public:
             return failed("kernel.draft.failed",
                           "The faces couldn't be tilted together. Try a smaller angle, or fewer faces.",
                           describe(e));
+        }
+    }
+
+    OpResult thread(const ShapeHandle& shape, int face, const ThreadSpec& spec) override {
+        const TopoDS_Shape* s = unwrap(shape);
+        if (!s) return failed("kernel.thread.input", "A thread needs a body to cut it into.");
+        const double P = spec.pitch, D = spec.diameter, f = spec.fit;
+        if (!(P > 0) || !(D > 0) || !(P < D / 2)) {
+            return failed(
+                "kernel.thread.size",
+                "A thread needs a diameter and a pitch of more than 0 mm, the pitch less than half the "
+                "diameter, like 6 and 1.");
+        }
+        if (!(f >= 0) || !(f <= 1) || !(f < D / 4)) {
+            return failed(
+                "kernel.thread.fit",
+                "A thread's fit must be from 0 mm to 1 mm, and less than a quarter of its diameter, like "
+                "0.2.");
+        }
+        if (!(spec.length >= 0))
+            return failed("kernel.thread.length", "A thread's length can't be less than 0 mm.");
+        try {
+            const Maps in(*s);
+            if (face < 0 || face >= in.faces.Extent()) {
+                return failed("kernel.thread.face", "The face to thread isn't on this body.");
+            }
+            const TopoDS_Face& round = TopoDS::Face(in.faces(face + 1));
+            const auto cylinder = Handle(Geom_CylindricalSurface)::DownCast(BRep_Tool::Surface(round));
+            if (cylinder.IsNull()) {
+                return failed(
+                    "kernel.thread.face",
+                    "A thread goes on a round face: a shaft's side or a hole's wall. Pick one of those.");
+            }
+            const gp_Ax3 frame = cylinder->Position();
+            const gp_Pnt base = frame.Location();
+            const gp_Dir axis = frame.Direction();
+            const gp_Dir out = frame.XDirection();
+            const double R = cylinder->Radius();
+            // A shaft or a hole: does the face point away from the axis, or toward it?
+            BRepGProp_Face props(round);
+            double u1, u2, v1, v2;
+            props.Bounds(u1, u2, v1, v2);
+            gp_Pnt at;
+            gp_Vec normal;
+            props.Normal((u1 + u2) / 2, (v1 + v2) / 2, at, normal);
+            const gp_Vec fromAxis(gp_Pnt(base.XYZ() + axis.XYZ() * gp_Vec(base, at).Dot(gp_Vec(axis))), at);
+            const bool inside = normal.Dot(fromAxis) < 0;
+            const auto mm = [](double v) {
+                char text[32];
+                std::snprintf(text, sizeof text, "%.2f", v);
+                return std::string(text);
+            };
+            if (inside && std::abs(2 * R - (D - P)) > 0.1 + 1e-9) {
+                return failed(
+                    "kernel.thread.size",
+                    "An inside thread " + mm(D) + " mm across, " + mm(P) + " mm a turn, goes in a hole " +
+                        mm(D - P) + " mm across (the tap drill's size), but this hole is " + mm(2 * R) +
+                        " mm across. Make the hole " + mm(D - P) + " mm, or pick the thread that fits.");
+            }
+            if (!inside && std::abs(2 * R - D) > 0.05 + 1e-9) {
+                return failed("kernel.thread.size",
+                              "An outside thread " + mm(D) + " mm across goes on a shaft " + mm(D) +
+                                  " mm across, but this one is " + mm(2 * R) + " mm across. Make the shaft " +
+                                  mm(D) + " mm, or pick the thread that fits.");
+            }
+
+            // Where along the axis the face, and the body, reach.
+            const auto along = [&](const gp_Pnt& p) { return gp_Vec(base, p).Dot(gp_Vec(axis)); };
+            const auto reach = [&](const TopoDS_Shape& of, double& lo, double& hi) {
+                lo = std::numeric_limits<double>::max();
+                hi = -lo;
+                for (TopExp_Explorer ex(of, TopAbs_VERTEX); ex.More(); ex.Next()) {
+                    const double t = along(BRep_Tool::Pnt(TopoDS::Vertex(ex.Current())));
+                    lo = std::min(lo, t);
+                    hi = std::max(hi, t);
+                }
+                for (TopExp_Explorer ex(of, TopAbs_EDGE); ex.More(); ex.Next()) {
+                    if (BRep_Tool::Degenerated(TopoDS::Edge(ex.Current()))) continue;
+                    BRepAdaptor_Curve c(TopoDS::Edge(ex.Current()));
+                    for (int k = 0; k <= 16; ++k) {
+                        const double t = along(c.Value(c.FirstParameter() +
+                                                       (c.LastParameter() - c.FirstParameter()) * k / 16.0));
+                        lo = std::min(lo, t);
+                        hi = std::max(hi, t);
+                    }
+                }
+            };
+            double t0, t1, b0, b1;
+            reach(round, t0, t1);
+            reach(*s, b0, b1);
+            const bool free0 = b0 > t0 - 1e-6, free1 = b1 < t1 + 1e-6;
+            // It starts at an end where the body ends (the lower one, if both or neither do).
+            const bool fromTop = free1 && !free0;
+            const double start = fromTop ? t1 : t0;
+            const double way = fromTop ? -1 : 1;
+            const bool startFree = fromTop ? free1 : free0;
+            const bool endFree = fromTop ? free0 : free1;
+            const double whole = t1 - t0;
+            if (spec.length > whole + 1e-6) {
+                return failed("kernel.thread.length",
+                              "The thread is " + mm(spec.length) + " mm long, but the face is only " +
+                                  mm(whole) + " mm long. Make it shorter, or 0 for the whole face.");
+            }
+            const double L = spec.length > 0 ? spec.length : whole;
+            // Along the thread from its start: where the groove's middle begins and ends.
+            const double begin = startFree ? -P : P;
+            const double finish = L < whole - 1e-6 ? L : endFree ? L + P : L - P;
+            if (!(finish - begin >= P)) {
+                return failed(
+                    "kernel.thread.length",
+                    "The face is too short for a thread " + mm(P) +
+                        " mm a turn: it needs at least a turn, and a turn more at each shoulder. Make the "
+                        "face longer.");
+            }
+
+            // The groove's shape, in the plane through the axis, at its start:
+            // (distance from the axis, distance along the thread) for each corner.
+            const double H = std::sqrt(3.0) / 2 * P;
+            const double slope = std::tan(std::numbers::pi / 6);  // each flank leans 30 degrees
+            std::vector<std::pair<double, double>> corners;
+            // A ring along the thread, fused with the groove: it turns a shaft down, or
+            // opens a hole up, by the fit; with no fit, its face lies on the round
+            // face itself. Either way the cut meets the round face as the same
+            // cylinder, never crossing the groove's sloped flanks, which OCCT's
+            // Booleans can miss (they leave the body as it was).
+            double ringIn = 0, ringOut = 0;
+            if (!inside) {
+                const double top = D / 2 - f;  // the thread's outside, after the fit
+                const double root = top - 5 * H / 8;
+                const double e = 0.5 * P;
+                const double lift = 0.05 * P;  // corners just off the face, never on it
+                const double wide = P / 8 + slope * (5 * H / 8 + lift);
+                corners = {{root, -P / 8}, {root, P / 8},  {top + lift, wide},
+                           {R + e, wide},  {R + e, -wide}, {top + lift, -wide}};
+                ringIn = top;
+                ringOut = R + e / 2;
+            } else {
+                const double major = D / 2 + f;  // the hole's thread's outside, after the fit
+                const double minor = major - 5 * H / 8;
+                const double e = std::min(0.5 * P, R / 2);
+                corners = {{major, -P / 16},   {major, P / 16},     {minor, 3 * P / 8},
+                           {R - e, 3 * P / 8}, {R - e, -3 * P / 8}, {minor, -3 * P / 8}};
+                ringIn = R - e / 2;
+                ringOut = R + f;
+            }
+            const gp_Vec ahead = gp_Vec(axis) * way;
+            const auto point = [&](double r, double z) {
+                return gp_Pnt(base.XYZ() + axis.XYZ() * start + ahead.XYZ() * z + out.XYZ() * r);
+            };
+            BRepBuilderAPI_MakePolygon outline;
+            for (const auto& [r, z] : corners) outline.Add(point(r, z + begin));
+            outline.Close();
+            BRepBuilderAPI_MakeFace profile(outline.Wire(), Standard_True);
+            if (!profile.IsDone())
+                return failed("kernel.thread.failed", "The thread's shape couldn't be made.");
+            const gp_Pnt onAxis(base.XYZ() + axis.XYZ() * start);
+            Helix helix;
+            helix.point = {onAxis.X(), onAxis.Y(), onAxis.Z()};
+            helix.direction = {ahead.X(), ahead.Y(), ahead.Z()};
+            helix.pitch = P;
+            helix.turns = (finish - begin) / P;
+            helix.leftHanded = spec.leftHanded;
+            const auto groove = helixSweep(wrap(profile.Face()), helix, false);
+            if (!groove.ok()) {
+                return failed("kernel.thread.failed",
+                              "The thread's groove couldn't be made. The body is left as it was.");
+            }
+            TopoDS_Shape tool = *unwrap(groove.shape);
+            {
+                // The ring, along the thread.
+                const double from = std::min(begin, finish) - P / 2, to = std::max(begin, finish) + P / 2;
+                // Past a free end by half a turn; elsewhere a quarter turn past the groove's
+                // end (never at it, where their ends would meet in one plane), but short of a
+                // shoulder.
+                const double lo = startFree ? from : begin - P / 4;
+                const double hi = endFree && !(L < whole - 1e-6)
+                                      ? to
+                                      : std::min(finish + P / 4, endFree ? to : whole - P / 4);
+                const gp_Ax2 place(point(0, lo), gp_Dir(ahead), out);
+                const TopoDS_Shape big = BRepPrimAPI_MakeCylinder(place, ringOut, hi - lo).Shape();
+                const TopoDS_Shape small = BRepPrimAPI_MakeCylinder(place, ringIn, hi - lo).Shape();
+                const TopoDS_Shape ring = BRepAlgoAPI_Cut(big, small).Shape();
+                BRepAlgoAPI_Fuse both(tool, ring);
+                if (!both.IsDone()) return failed("kernel.thread.failed", "The thread couldn't be cut.");
+                tool = both.Shape();
+            }
+
+            BRepAlgoAPI_Cut cut(*s, tool);
+            const auto bad = [] {
+                return failed(
+                    "kernel.thread.failed",
+                    "The thread couldn't be cut into the body, so it's left as it was. Try a shorter "
+                    "thread, or check the face is a plain shaft or hole.");
+            };
+            if (!cut.IsDone() || cut.Shape().IsNull()) return bad();
+            TopoDS_Shape made = cut.Shape();
+            int solids = 0;
+            for (TopExp_Explorer ex(made, TopAbs_SOLID); ex.More(); ex.Next()) {
+                made = ex.Current();
+                ++solids;
+            }
+            if (solids != 1 || !BRepCheck_Analyzer(made).IsValid() || !(volumeOf(made) > 1e-9)) return bad();
+
+            OpResult result{wrap(made), {}, {}};
+            const Maps res(made);
+            result.history.faces.resize(static_cast<std::size_t>(res.faces.Extent()));
+            const auto mark = [&](const TopoDS_Shape& was, const Origin& o) {
+                std::vector<TopoDS_Shape> now;
+                if (res.faces.FindIndex(was) > 0) now.push_back(was);
+                for (const auto& m : cut.Modified(was)) now.push_back(m);
+                for (const auto& g : now) {
+                    const int i = res.faces.FindIndex(g);
+                    if (i > 0) result.history.faces[static_cast<std::size_t>(i - 1)] = {o};
+                }
+            };
+            for (int i = 1; i <= in.faces.Extent(); ++i) mark(in.faces(i), {0, OriginKind::Face, i - 1});
+            const Maps cutter(tool);
+            for (int i = 1; i <= cutter.faces.Extent(); ++i)
+                mark(cutter.faces(i), {1, OriginKind::Face, i - 1});
+            return result;
+        } catch (const Standard_Failure& e) {
+            return failed("kernel.thread.failed",
+                          "The thread couldn't be cut into the body, so it's left as it was.", describe(e));
         }
     }
 

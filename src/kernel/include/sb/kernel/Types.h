@@ -119,6 +119,19 @@ struct Helix {
     bool leftHanded = false;  ///< True to turn the left-hand way about the direction (a left-hand thread).
 };
 
+/// A screw thread to cut into a round face (see IKernel::thread()): the ISO
+/// metric thread's 60 degree shape.
+struct ThreadSpec {
+    double diameter = 6;      ///< Its size: the outside thread's diameter, like 6 for M6 (mm).
+    double pitch = 1;         ///< How far it climbs in one turn (mm).
+    double length = 0;        ///< How long it is, from its start (mm); 0 for the whole face.
+    bool leftHanded = false;  ///< True for a left-handed thread.
+    /// Room left for printing (mm): every point of an outside thread moves this
+    /// much toward the axis, of an inside thread away from it. 0 for a thread
+    /// that's cut or tapped.
+    double fit = 0;
+};
+
 /// Which way a rib grows from its line, in the line's plane (see IKernel::rib()).
 /// Left and right are as you go along the line from its start, seen from the
 /// front of its plane (the side it faces).

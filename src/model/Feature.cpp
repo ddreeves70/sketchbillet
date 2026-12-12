@@ -17,6 +17,7 @@
 #include "sb/model/Rib.h"
 #include "sb/model/Shell.h"
 #include "sb/model/Sweep.h"
+#include "sb/model/Thread.h"
 #include "sb/sketch/Profiles.h"
 
 namespace sb::model {
@@ -1146,14 +1147,15 @@ Built EdgeFeature::build(kernel::IKernel& kernel, const ResultLookup& earlier) c
 namespace sb::model {
 
 const std::vector<ScrewSize>& screwSizes() {
+    // Diameter and pitch: ISO coarse threads.
     // Clearance: normal fit; tap: the usual tap drill; counterbore: a socket head
     // screw's head (ISO 4762) + 1 mm across, its height + 0.5 mm deep;
     // countersink: a flat head screw's head (ISO 10642, 90 degrees), widest.
     static const std::vector<ScrewSize> sizes{
-        {"M2", 2.4, 1.6, 4.8, 2.5, 0},      {"M2.5", 2.9, 2.05, 5.5, 3.0, 0},
-        {"M3", 3.4, 2.5, 6.5, 3.5, 6.72},   {"M4", 4.5, 3.3, 8.0, 4.5, 8.96},
-        {"M5", 5.5, 4.2, 9.5, 5.5, 11.2},   {"M6", 6.6, 5.0, 11.0, 6.5, 13.44},
-        {"M8", 9.0, 6.8, 14.0, 8.5, 17.92},
+        {"M2", 2.4, 1.6, 4.8, 2.5, 0, 2, 0.4},       {"M2.5", 2.9, 2.05, 5.5, 3.0, 0, 2.5, 0.45},
+        {"M3", 3.4, 2.5, 6.5, 3.5, 6.72, 3, 0.5},    {"M4", 4.5, 3.3, 8.0, 4.5, 8.96, 4, 0.7},
+        {"M5", 5.5, 4.2, 9.5, 5.5, 11.2, 5, 0.8},    {"M6", 6.6, 5.0, 11.0, 6.5, 13.44, 6, 1.0},
+        {"M8", 9.0, 6.8, 14.0, 8.5, 17.92, 8, 1.25},
     };
     return sizes;
 }
@@ -2218,6 +2220,113 @@ Built DraftFeature::build(kernel::IKernel& kernel, const ResultLookup& earlier) 
     auto out =
         carried(kernel, std::move(made), {names}, id(), [](const kernel::Origin&) { return std::string(); });
     if (out.op.ok()) out.op.issues.insert(out.op.issues.end(), notes.begin(), notes.end());
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Thread
+// ---------------------------------------------------------------------------
+
+ThreadFeature::ThreadFeature(std::string name, FeatureId body, GeometryRef face, std::string size)
+    : ThreadFeature(FeatureId::generate(), std::move(name), body, std::move(face), std::move(size)) {}
+
+ThreadFeature::ThreadFeature(FeatureId id, std::string name, FeatureId body, GeometryRef face,
+                             std::string size)
+    : Feature(id, std::move(name)), body_(body), face_(std::move(face)) {
+    if (!size.empty()) setSize(size);
+}
+
+bool ThreadFeature::setSize(const std::string& size) {
+    const auto* screw = findScrewSize(size);
+    if (!screw) return false;
+    size_ = screw->name;
+    diameter_ = screw->diameter;
+    pitch_ = screw->pitch;
+    return true;
+}
+
+void ThreadFeature::setCustom(double diameter, double pitch) {
+    size_.clear();
+    diameter_ = diameter;
+    pitch_ = pitch;
+}
+
+std::vector<StepNumber> ThreadFeature::numbers() const {
+    return {{"length", kLength, false},
+            {"fit", kLength, false},
+            {"diameter", kLength, true},
+            {"pitch", kLength, true}};
+}
+
+std::optional<double> ThreadFeature::number(std::string_view key) const {
+    if (key == "length") return length_;
+    if (key == "fit") return fit_;
+    if (key == "diameter") return diameter_;
+    if (key == "pitch") return pitch_;
+    return std::nullopt;
+}
+
+bool ThreadFeature::setNumber(std::string_view key, double value) {
+    if (key == "length") {
+        length_ = value;
+    } else if (key == "fit") {
+        fit_ = value;
+    } else if (key == "diameter") {
+        setCustom(value, pitch_);
+    } else if (key == "pitch") {
+        setCustom(diameter_, value);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+void ThreadFeature::remap(const std::map<FeatureId, FeatureId>& map, bool renameRefs) {
+    if (auto it = map.find(body_); it != map.end()) body_ = it->second;
+    if (renameRefs) remapRef(face_, map);
+}
+
+Built ThreadFeature::build(kernel::IKernel& kernel, const ResultLookup& earlier) const {
+    if (!(length_ >= 0)) {
+        return stepFailed("thread.length",
+                          name() +
+                              "'s length can't be less than 0 mm. Type one in Properties, or 0 "
+                              "for the whole face.");
+    }
+    const auto* shape = earlier.shapeOf(body_);
+    if (!shape) return missingInput();
+    const ShapeNames* names = namesOf(earlier, body_);
+    const auto where = names ? resolve(face_, *names) : Resolution{};
+    if (!where.found()) {
+        return stepFailed(
+            "thread.face_missing",
+            name() + " can't find the round face it's cut into: an earlier change " +
+                (where.status == ResolveStatus::Ambiguous ? "made several like it" : "took it away") +
+                ". Delete " + name() + " and add it again with the face picked.");
+    }
+    kernel::ThreadSpec spec;
+    spec.diameter = diameter_;
+    spec.pitch = pitch_;
+    spec.length = length_;
+    spec.leftHanded = leftHanded_;
+    spec.fit = fit_;
+    auto made = kernel.thread(*shape, where.index, spec);
+    if (!made.ok() && !made.issues.empty()) {
+        auto& first = made.issues.front();
+        first.message = name() + (size_.empty() ? "" : " (" + size_ + ")") + ": " + first.message;
+    }
+    const std::string me = shortId(id().toString());
+    auto out = carried(kernel, std::move(made), {names}, id(), [&](const kernel::Origin& o) {
+        return o.input == 1 ? me + "/thread" : std::string();
+    });
+    if (out.op.ok() && where.status == ResolveStatus::Matched) {
+        out.op.issues.push_back({"thread.face_matched",
+                                 Severity::Info,
+                                 name() +
+                                     " found its face by where it is, because an earlier change renamed it. "
+                                     "Check it's the right one.",
+                                 {}});
+    }
     return out;
 }
 

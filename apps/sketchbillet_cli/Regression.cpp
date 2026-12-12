@@ -215,6 +215,17 @@ Outcome build(IKernel& k, const json& c, const std::filesystem::path& dir) {
                         vec3(step.value("pull", json::array({0, 0, 1}))),
                         vec3(step.value("neutral", json::array({0, 0, 0}))),
                         step.at("angle").get<double>() * std::numbers::pi / 180);
+        } else if (op == "thread") {
+            // A thread cut into round `face` (a number from 0) of `body`: `diameter`
+            // and `pitch` mm; `length` mm (default the whole face), `fit` mm (default
+            // 0) and `hand` "left" for a left-handed one.
+            kernel::ThreadSpec spec;
+            spec.diameter = step.at("diameter").get<double>();
+            spec.pitch = step.at("pitch").get<double>();
+            spec.length = step.value("length", 0.0);
+            spec.fit = step.value("fit", 0.0);
+            spec.leftHanded = step.value("hand", std::string("right")) == "left";
+            r = k.thread(shapes.at(step.at("body").get<std::string>()), step.at("face").get<int>(), spec);
         } else if (op == "mirror") {
             r = k.mirror(shapes.at(step.at("body").get<std::string>()),
                          vec3(step.value("about", json::array({0, 0, 0}))), vec3(step.at("normal")));
