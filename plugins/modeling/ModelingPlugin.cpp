@@ -975,6 +975,21 @@ void registerModeling(plugin::PluginContext& ctx) {
             "Tilt the picked faces 3 degrees so the part slides out of a mold, like a tray's sides sloping "
             "in toward the top. With no faces picked, click the sides first. Change the angle in "
             "Properties."});
+    // Thread: an M6 thread on the picked round face.
+    ctx.addAction(ActionSpec{
+        .id = "sb.modeling.thread",
+        .text = "Thread",
+        .menu = "Model/Modify",
+        .command = "feature.add_thread",
+        .args = {{"size", std::string("M6")}},
+        .fromFaces = "face",
+        .fromFacesBody = "body",
+        .toolbar = true,
+        .icon = std::string(icons::modeling::thread_svg),
+        .tip =
+            "Cut a screw thread into the picked round face: outside on a shaft, like a bolt, or inside in a "
+            "hole, like a nut. It's M6 to start: pick another size in Properties. With no face picked, "
+            "click the face first."});
     // Fillet and Chamfer: the picked edges of one body. With none picked, the
     // first click starts picking edges.
     ctx.addAction(ActionSpec{

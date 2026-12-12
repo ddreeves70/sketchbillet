@@ -2638,6 +2638,16 @@
       "out": "docs/user-guide/images/ref-ice-tray-mold.png",
       "part": "ice-tray-mold",
       "size": "480x320"
+    },
+    {
+      "out": "docs/user-guide/images/ref-m6-threaded-rod.png",
+      "part": "m6-threaded-rod",
+      "size": "480x320"
+    },
+    {
+      "out": "docs/user-guide/images/ref-m6-square-nut.png",
+      "part": "m6-square-nut",
+      "size": "480x320"
     }
   ]
 }

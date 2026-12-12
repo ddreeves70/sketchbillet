@@ -65,6 +65,7 @@
 #include "sb/model/Rib.h"
 #include "sb/model/Shell.h"
 #include "sb/model/Sweep.h"
+#include "sb/model/Thread.h"
 #include "sb/plugin/PluginHost.h"
 #include "sb/plugins/Axes.h"
 #include "sb/plugins/FeatureTree.h"
@@ -287,11 +288,11 @@ TEST_CASE("every toolbar button has a picture", "[app][icons]") {
             !b->objectName().endsWith(QStringLiteral(".primary")))
             CHECK(b->toolButtonStyle() == Qt::ToolButtonTextUnderIcon);
     }
-    // The top row (5), Import, Export and Check print (3), sb.modeling (20 on Model,
+    // The top row (5), Import, Export and Check print (3), sb.modeling (21 on Model,
     // 14 on Assemble), sb.sketcher (2 on Model, 1 main, 5 drawing, 3 editing, 5
     // constraints), View options (1), the grid (2), the axes (2), the feature tree and
     // Properties panels (2), and Save and Reset layout (2).
-    CHECK(buttons == 5 + 3 + 20 + 14 + 16 + 1 + 2 + 2 + 2 + 2);
+    CHECK(buttons == 5 + 3 + 21 + 14 + 16 + 1 + 2 + 2 + 2 + 2);
     // The dropdown item shows the same picture as its button.
     CHECK_FALSE(app.shell->action("sb.modeling.box")->icon().isNull());
 }
@@ -5178,6 +5179,43 @@ TEST_CASE("Properties: an Extrude's taper slopes its sides", "[app][taper]") {
     // A frustum: 20 mm square at the bottom, 20 - 20 tan 5 degrees at the top.
     const double top = 20 - 20 * std::tan(5 * std::numbers::pi / 180);
     CHECK(volume() == Approx(10.0 / 3 * (400 + top * top + 20 * top)).epsilon(1e-9));
+}
+
+TEST_CASE("Thread: pick a rod's round face, click it; Properties shows the size and changes the fit",
+          "[app][thread]") {
+    App app;
+    const auto doc = app.shell->activeDesign();
+    auto& docs = app.host.documents();
+    REQUIRE(docs.run(doc, "feature.add_cylinder", {{"radius", 3.0}, {"height", 6.0}}).empty());
+    settle();
+    const auto rod = app.doc().featureAt(0).id();
+    const auto* r = docs.lastRebuild(doc)->result(rod);
+    REQUIRE(r->names);
+    std::vector<plugin::PickedElement> side;
+    for (std::size_t i = 0; i < r->names->elements.faces.size(); ++i)
+        if (r->names->elements.faces[i].geom == kernel::GeomKind::Cylinder)
+            side.push_back({rod, model::referTo(*r->names, kernel::TopoKind::Face, static_cast<int>(i))});
+    REQUIRE(side.size() == 1);
+    app.host.selection().setElements(doc, side);
+    settle();
+    app.click("sb.modeling.thread");
+    REQUIRE(app.doc().featureCount() == 2);
+    const auto id = app.doc().featureAt(1).id();
+    CHECK(app.doc().featureAt(1).name() == "Thread1");
+    const auto volume = [&] { return docs.kernel()->massProps(*docs.lastRebuild(doc)->shapeOf(id)).volume; };
+    const double fitted = volume();
+    CHECK(fitted < std::numbers::pi * 2.8 * 2.8 * 6);  // turned down by the fit, and grooved
+
+    CHECK(app.field<QLabel>("body")->text() == QStringLiteral("Cylinder1"));
+    CHECK(app.field<QComboBox>("size")->currentText() == QStringLiteral("M6 (1 mm a turn)"));
+    CHECK(app.field<QComboBox>("hand")->currentIndex() == 0);
+    auto* fit = app.field<QDoubleSpinBox>("fit");
+    REQUIRE(fit);
+    CHECK(fit->value() == Approx(0.2));
+    fit->setValue(0);
+    settle();
+    CHECK(static_cast<const model::ThreadFeature&>(app.doc().featureAt(1)).fit() == 0);
+    CHECK(volume() > fitted);
 }
 
 TEST_CASE("Draft: pick a box's sides, click it; Properties changes the angle and pull", "[app][draft]") {

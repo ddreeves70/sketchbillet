@@ -48,6 +48,7 @@
 #include "sb/model/Rib.h"
 #include "sb/model/Shell.h"
 #include "sb/model/Sweep.h"
+#include "sb/model/Thread.h"
 #include "sb/plugin/Events.h"
 #include "sb/ui/FormulaBox.h"
 #include "sb/ui/UiRegistry.h"
@@ -1328,6 +1329,82 @@ private:
                     }
                     neutral->setText(QString::fromStdString(
                         model::describeElement(*design, kernel::TopoKind::Face, d.neutral()->name)));
+                });
+                break;
+            }
+            case model::FeatureType::Thread: {
+                using Thread = model::ThreadFeature;
+                auto* body = new QLabel(form_);
+                body->setObjectName(QStringLiteral("body"));
+                form->addRow(tr("Body"), body);
+                updaters_.push_back([this, body](const model::Feature& g) {
+                    const auto* d = design();
+                    const auto* s = d ? d->find(static_cast<const Thread&>(g).body()) : nullptr;
+                    body->setText(s ? QString::fromStdString(s->name()) : tr("(missing)"));
+                });
+                auto* size = new QComboBox(form_);
+                size->setObjectName(QStringLiteral("size"));
+                for (const auto& screw : model::screwSizes()) {
+                    size->addItem(QStringLiteral("%1 (%2 mm a turn)")
+                                      .arg(QString::fromStdString(screw.name))
+                                      .arg(screw.pitch),
+                                  QString::fromStdString(screw.name));
+                }
+                size->addItem(tr("Its own diameter and pitch"), QString());
+                size->setToolTip(
+                    tr("A screw size, with its usual pitch, or a diameter and pitch of its own, "
+                       "like a jar's."));
+                form->addRow(tr("Size"), size);
+                connect(size, &QComboBox::activated, this, [this, size](int index) {
+                    const auto screw = size->itemData(index).toString().toStdString();
+                    if (screw.empty()) {
+                        edit(QStringLiteral("size"), [](model::Feature& g) {
+                            auto& t = static_cast<Thread&>(g);
+                            t.setCustom(t.diameter(), t.pitch());
+                        });
+                    } else {
+                        edit(QStringLiteral("size"),
+                             [screw](model::Feature& g) { static_cast<Thread&>(g).setSize(screw); });
+                    }
+                });
+                updaters_.push_back([size](const model::Feature& g) {
+                    size->setCurrentIndex(
+                        size->findData(QString::fromStdString(static_cast<const Thread&>(g).size())));
+                });
+                addNumber(
+                    form, QStringLiteral("diameter"), tr("Diameter"),
+                    [](const model::Feature& g) { return static_cast<const Thread&>(g).diameter(); },
+                    [](model::Feature& g, double v) {
+                        auto& t = static_cast<Thread&>(g);
+                        t.setCustom(v, t.pitch());
+                    });
+                addNumber(
+                    form, QStringLiteral("pitch"), tr("Pitch"),
+                    [](const model::Feature& g) { return static_cast<const Thread&>(g).pitch(); },
+                    [](model::Feature& g, double v) {
+                        auto& t = static_cast<Thread&>(g);
+                        t.setCustom(t.diameter(), v);
+                    });
+                addNumber(
+                    form, QStringLiteral("length"), tr("Length"),
+                    [](const model::Feature& g) { return static_cast<const Thread&>(g).length(); },
+                    [](model::Feature& g, double v) { static_cast<Thread&>(g).setLength(v); }, false);
+                addNumber(
+                    form, QStringLiteral("fit"), tr("Fit"),
+                    [](const model::Feature& g) { return static_cast<const Thread&>(g).fit(); },
+                    [](model::Feature& g, double v) { static_cast<Thread&>(g).setFit(v); }, false);
+                auto* hand = new QComboBox(form_);
+                hand->setObjectName(QStringLiteral("hand"));
+                hand->addItem(tr("Right (like most screws)"), false);
+                hand->addItem(tr("Left"), true);
+                form->addRow(tr("Hand"), hand);
+                connect(hand, &QComboBox::activated, this, [this, hand](int index) {
+                    const bool left = hand->itemData(index).toBool();
+                    edit(QStringLiteral("hand"),
+                         [left](model::Feature& g) { static_cast<Thread&>(g).setLeftHanded(left); });
+                });
+                updaters_.push_back([hand](const model::Feature& g) {
+                    hand->setCurrentIndex(static_cast<const Thread&>(g).leftHanded() ? 1 : 0);
                 });
                 break;
             }

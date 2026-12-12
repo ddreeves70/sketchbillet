@@ -1,0 +1,36 @@
+{
+  "title": "M6 square nut",
+  "group": "Mounts",
+  "order": 7,
+  "about": "A square nut for an M6 screw: 10 mm across and 5 mm thick, with a 5 mm hole (an M6's tap drill size) and an M6 thread cut inside it, 0.2 mm bigger all round so a printed screw goes in. Square nuts print without supports and sit flat in a square pocket.",
+  "uses": [
+    "box",
+    "cylinder and cut",
+    "thread (inside)"
+  ],
+  "picture_alt": "A small square block with a threaded hole through its middle",
+  "numbers": {
+    "W": 10,
+    "T": 5,
+    "D": 6,
+    "P": 1,
+    "f": 0.2
+  },
+  "steps": [
+    "feature.add_box corner=-5,-5,0 size=10,10,5 name=Block",
+    "feature.add_cylinder base=0,0,-1 radius=2.5 height=7 name=Hole",
+    "feature.add_boolean operation=cut a=Block b=Hole name=Nut",
+    "feature.add_thread body=Nut face=4 size=M6 name=Thread"
+  ],
+  "expect": {
+    "Thread": "W*W*T - pi*((D - P)/2 + f)**2*T - (P/8 + P/8 + P/sqrt(3))/2*(P/2)*2*pi*(D/2 + f - P/2*(P/8 + 2*(P/8 + P/sqrt(3)))/(3*(P/8 + P/8 + P/sqrt(3))))*T/P"
+  },
+  "change": {
+    "command": "feature.set_value feature=Thread setting=fit value=0.3",
+    "numbers": {
+      "f": 0.3
+    },
+    "about": "make the fit 0.3 mm (Thread's Fit), for a printer whose holes come out small."
+  },
+  "show": "Thread"
+}

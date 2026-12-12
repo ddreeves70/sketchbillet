@@ -42,6 +42,7 @@ enum class FeatureType {
     Loft,      ///< A LoftFeature (sb/model/Loft.h): a solid blending through two or more shapes.
     Rib,       ///< A RibFeature (sb/model/Rib.h): a thin wall from a sketch's line, onto a body.
     Draft,     ///< A DraftFeature (sb/model/Draft.h): faces of a body tilted, to pull out of a mold.
+    Thread,    ///< A ThreadFeature (sb/model/Thread.h): a screw thread cut into a round face.
 };
 
 /// The flat plane a sketch is drawn on.

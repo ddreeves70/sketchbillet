@@ -38,6 +38,8 @@ struct ScrewSize {
     /// A countersink for a flat head (ISO 10642, 90 degrees) screw: the head's
     /// widest; 0 when there's no such screw this small.
     double countersinkDiameter = 0;
+    double diameter = 0;  ///< The screw's size: its thread's outside diameter, like 3 for M3.
+    double pitch = 0;     ///< Its coarse thread's pitch: how far it climbs in a turn, like 0.5 for M3.
 };
 
 /// The screw sizes SketchBillet knows, smallest first: M2, M2.5, M3, M4, M5, M6

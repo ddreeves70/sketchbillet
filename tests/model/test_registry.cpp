@@ -85,6 +85,7 @@ TEST_CASE("The built-in registry lists its commands sorted by name", "[model][re
                                               "feature.add_shell",
                                               "feature.add_sketch",
                                               "feature.add_sweep",
+                                              "feature.add_thread",
                                               "feature.delete",
                                               "feature.duplicate",
                                               "feature.import",

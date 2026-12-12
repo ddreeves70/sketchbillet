@@ -1,0 +1,42 @@
+{
+  "name": "thread-m6-rod",
+  "description": "An M6 thread (6 mm, 1 mm a turn, ISO 60 degrees) with a 0.2 mm fit on a rod 6 mm across and 10 mm long: both ends are free, so the groove runs out past them and the volume is exact. The rod is turned down to 5.6 mm (the fit), less the groove below that: a trapezoid 5H/8 = 0.541266 mm deep (H = sqrt 3 / 2), 0.25 mm wide at its root and 0.875 mm at the top, so 0.304462 mm^2, its centroid 2.579484 mm from the axis, swept round 10 times (Pappus): 49.345315 mm^3. pi x 2.8^2 x 10 - 49.345315 = 196.955549 mm^3. Its ends are still at z = 0 and 10.",
+  "steps": [
+    {
+      "id": "rod",
+      "op": "cylinder",
+      "radius": 3,
+      "height": 10
+    },
+    {
+      "id": "m6",
+      "op": "thread",
+      "body": "rod",
+      "face": 0,
+      "diameter": 6,
+      "pitch": 1,
+      "fit": 0.2
+    }
+  ],
+  "expect": {
+    "valid": true,
+    "volume": 196.955444,
+    "area": 295.814285,
+    "bounds": [
+      [
+        -2.8,
+        -2.8,
+        -0.0
+      ],
+      [
+        2.8,
+        2.800002,
+        10.0
+      ]
+    ],
+    "solids": 1,
+    "faces": 16,
+    "edges": 42,
+    "vertices": 28
+  }
+}
