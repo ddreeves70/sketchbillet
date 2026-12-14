@@ -4,12 +4,14 @@
 #include <cmath>
 #include <cstdint>
 #include <map>
+#include <numbers>
 #include <optional>
 
 #include "DrawingSizes.h"
 #include "sb/kernel/Placement.h"
 #include "sb/model/Assembly.h"
 #include "sb/model/Document.h"
+#include "sb/model/Thread.h"
 
 namespace sb::model {
 
@@ -322,10 +324,84 @@ void section(Unplaced& u, const DrawingView& v, const Sheet& sheet,
 
 // The shapes a sheet shows, and their names: a part's finished bodies, or each
 // body of each component of an assembly, where it's placed.
+// A thread, as a drawing shows it: where its axis is, how far along it it goes,
+// its outline's radius (the body's, drawn without the thread) and its thin
+// line's, and its label.
+struct ThreadMark {
+    kernel::Point3 point{};   // on its axis
+    kernel::Vec3 axis{};      // a unit vector
+    double from = 0, to = 0;  // along the axis from point (mm)
+    double outline = 0;       // the round face's radius (mm)
+    double thin = 0;          // the thin line's: an outside thread's root, an inside one's outside (mm)
+    bool inside = false;
+    std::string label;  // like "M6x1"
+};
+
+double dot(const kernel::Vec3& a, const kernel::Vec3& b) {
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+// A body drawn without the threads cut last into it: the shape before them,
+// and where each thread was. Threads are drawn as lines, not as their helixes.
+kernel::ShapeHandle unthreaded(const Document& doc, const RebuildReport& report, kernel::IKernel& kernel,
+                               const FeatureId& body, kernel::ShapeHandle shape,
+                               std::vector<ThreadMark>& marks) {
+    FeatureId at = body;
+    while (const auto* t = dynamic_cast<const ThreadFeature*>(doc.find(at))) {
+        const auto* before = report.result(t->body());
+        if (!before || !before->shape.valid() || !before->names) break;
+        const auto where = resolve(t->face(), *before->names);
+        if (!where.found() || where.index >= static_cast<int>(before->names->elements.faces.size())) break;
+        const auto& face = before->names->elements.faces[static_cast<std::size_t>(where.index)];
+        if (face.geom != kernel::GeomKind::Cylinder || !(face.radius > 0)) break;
+        ThreadMark m;
+        m.axis = face.direction;
+        m.point = face.center;
+        const double half = face.size / (2 * std::numbers::pi * face.radius) / 2;
+        m.from = -half;
+        m.to = half;
+        if (t->length() > 0 && t->length() < 2 * half - 1e-6) {
+            // Shortened: from its start, the face's end where the body ends (as the
+            // kernel decides), found from the body's box when the axis is along x, y or z.
+            const auto box = kernel.bounds(before->shape);
+            const double lo = dot({box.min.x, box.min.y, box.min.z}, m.axis),
+                         hi = dot({box.max.x, box.max.y, box.max.z}, m.axis);
+            const double c = dot({m.point.x, m.point.y, m.point.z}, m.axis);
+            const double bodyLo = std::min(lo, hi), bodyHi = std::max(lo, hi);
+            const bool free0 = bodyLo > c - half - 1e-6, free1 = bodyHi < c + half + 1e-6;
+            if (free1 && !free0)
+                m.from = half - t->length();
+            else
+                m.to = -half + t->length();
+        }
+        m.outline = face.radius;
+        m.inside = std::abs(2 * face.radius - (t->diameter() - t->pitch())) <
+                   std::abs(2 * face.radius - t->diameter());
+        const double depth = t->profile() == kernel::ThreadProfile::Iso ? 5 * std::sqrt(3.0) / 16 * t->pitch()
+                                                                        : t->pitch() / 2;
+        m.thin = m.inside ? t->diameter() / 2 + t->fit() : t->diameter() / 2 - t->fit() - depth;
+        const auto number = [](double v) {
+            char text[32];
+            std::snprintf(text, sizeof text, "%g", v);
+            return std::string(text);
+        };
+        m.label = (t->profile() == kernel::ThreadProfile::Iso ? "M" : "") + number(t->diameter()) + "x" +
+                  number(t->pitch());
+        if (t->profile() == kernel::ThreadProfile::Square) m.label += " square";
+        if (t->profile() == kernel::ThreadProfile::Round) m.label += " round";
+        if (t->leftHanded()) m.label += " LH";
+        marks.push_back(m);
+        shape = before->shape;
+        at = t->body();
+    }
+    return shape;
+}
+
 void shapesOf(const Document& doc, const RebuildReport& report, kernel::IKernel& kernel,
               std::vector<kernel::ShapeHandle>& shapes, std::vector<std::string>& names,
               std::vector<FeatureId>* bodies = nullptr, std::vector<int>* groups = nullptr,
-              std::vector<DocId>* parts = nullptr, const ExplodedView* explode = nullptr) {
+              std::vector<DocId>* parts = nullptr, const ExplodedView* explode = nullptr,
+              std::vector<std::vector<ThreadMark>>* threads = nullptr) {
     if (doc.kind() == DocKind::Assembly) {
         int group = 0;
         for (const auto& c : doc.components()) {
@@ -339,11 +415,24 @@ void shapesOf(const Document& doc, const RebuildReport& report, kernel::IKernel&
                 at.origin = {at.origin.x + by.x, at.origin.y + by.y, at.origin.z + by.z};
             }
             const auto motion = kernel::toMotion(at);
+            const auto* partDoc = doc.findPart(c.part);
             for (const auto& body : built->bodies()) {
                 const auto* r = built->result(body);
                 if (!r || !r->shape.valid()) continue;
-                auto moved = kernel.transform(r->shape, motion);
+                std::vector<ThreadMark> marks;
+                const auto drawn =
+                    partDoc ? unthreaded(*partDoc, *built, kernel, body, r->shape, marks) : r->shape;
+                auto moved = kernel.transform(drawn, motion);
                 if (!moved.ok()) continue;
+                // The threads go where the component is.
+                for (auto& m : marks) {
+                    const auto p0 = kernel::apply(at, m.point);
+                    const auto p1 =
+                        kernel::apply(at, {m.point.x + m.axis.x, m.point.y + m.axis.y, m.point.z + m.axis.z});
+                    m.point = p0;
+                    m.axis = {p1.x - p0.x, p1.y - p0.y, p1.z - p0.z};
+                }
+                if (threads) threads->push_back(std::move(marks));
                 shapes.push_back(moved.shape);
                 names.push_back(c.name);
                 if (groups) groups->push_back(group);
@@ -356,7 +445,9 @@ void shapesOf(const Document& doc, const RebuildReport& report, kernel::IKernel&
     for (const auto& body : report.bodies()) {
         const auto* r = report.result(body);
         if (!r || !r->shape.valid()) continue;
-        shapes.push_back(r->shape);
+        std::vector<ThreadMark> marks;
+        shapes.push_back(unthreaded(doc, report, kernel, body, r->shape, marks));
+        if (threads) threads->push_back(std::move(marks));
         if (bodies) bodies->push_back(body);
         if (groups) groups->push_back(static_cast<int>(shapes.size()) - 1);
         if (parts) parts->push_back({});
@@ -797,6 +888,76 @@ void partsTable(DrawnSheet& s, const DrawnPartsList& t) {
 namespace {
 
 // sheets: all the sheets of the design the sheet is in, for its number.
+// A view's threads, drawn the usual way (ISO 6410): a thin line each side
+// along an outside thread's root where it's seen side-on; a thin three-quarter
+// circle at an outside thread's root, or an inside thread's outside, where it's
+// seen end-on. Each thread is labeled once on a sheet, on the first view that
+// shows it, beside it.
+void threadLines(DrawnView& d, const kernel::ViewDirection& look, double s,
+                 const std::vector<std::vector<ThreadMark>>& threads,
+                 std::vector<std::pair<std::size_t, std::size_t>>& labeled, std::vector<SheetText>& texts) {
+    const double ll = std::sqrt(dot(look.look, look.look));
+    const kernel::Vec3 into{look.look.x / ll, look.look.y / ll, look.look.z / ll};
+    const double along = dot(look.up, into);
+    kernel::Vec3 up{look.up.x - along * into.x, look.up.y - along * into.y, look.up.z - along * into.z};
+    const double ul = std::sqrt(dot(up, up));
+    up = {up.x / ul, up.y / ul, up.z / ul};
+    const kernel::Vec3 right{into.y * up.z - into.z * up.y, into.z * up.x - into.x * up.z,
+                             into.x * up.y - into.y * up.x};
+    const auto sheet = [&](const kernel::Point3& p) {
+        const kernel::Vec3 v{p.x, p.y, p.z};
+        return kernel::Point2{d.origin.x + s * dot(v, right), d.origin.y + s * dot(v, up)};
+    };
+    const auto at = [](const ThreadMark& m, double t) {
+        return kernel::Point3{m.point.x + m.axis.x * t, m.point.y + m.axis.y * t, m.point.z + m.axis.z * t};
+    };
+    for (std::size_t i = 0; i < threads.size(); ++i) {
+        for (std::size_t j = 0; j < threads[i].size(); ++j) {
+            const auto& m = threads[i][j];
+            const double facing = dot(m.axis, into);
+            std::optional<SheetText> label;
+            if (std::abs(facing) > 1 - 1e-6) {
+                // End-on: three quarters of a circle, its gap at the top right.
+                const auto c = sheet(at(m, 0));
+                d.threads.push_back(
+                    {kernel::Arc2{c, s * m.thin, std::numbers::pi / 2, 2 * std::numbers::pi}, Pen::Thin});
+                const double out = s * m.outline * std::sqrt(0.5) + 2;
+                label = SheetText{{c.x + out, c.y + out}, 3.5, m.label, TextAlign::Left, 0};
+            } else if (std::abs(facing) < 1e-6) {
+                // Side-on: an outside thread's root, each side of its axis; an
+                // inside one's lines are inside the body, so not drawn here.
+                const kernel::Vec3 side{into.y * m.axis.z - into.z * m.axis.y,
+                                        into.z * m.axis.x - into.x * m.axis.z,
+                                        into.x * m.axis.y - into.y * m.axis.x};
+                if (m.inside) continue;
+                for (const double k : {m.thin, -m.thin}) {
+                    const auto a = at(m, m.from), b = at(m, m.to);
+                    d.threads.push_back(
+                        {kernel::Line2{sheet({a.x + side.x * k, a.y + side.y * k, a.z + side.z * k}),
+                                       sheet({b.x + side.x * k, b.y + side.y * k, b.z + side.z * k})},
+                         Pen::Thin});
+                }
+                // The label beside the outline, at the thread's middle, on its
+                // upper or right side.
+                const auto mid = at(m, (m.from + m.to) / 2);
+                auto edge = sheet(
+                    {mid.x + side.x * m.outline, mid.y + side.y * m.outline, mid.z + side.z * m.outline});
+                auto other = sheet(
+                    {mid.x - side.x * m.outline, mid.y - side.y * m.outline, mid.z - side.z * m.outline});
+                if (other.y > edge.y + 1e-9 || (std::abs(other.y - edge.y) < 1e-9 && other.x > edge.x))
+                    std::swap(edge, other);
+                const bool across = std::abs(edge.y - other.y) > std::abs(edge.x - other.x);
+                label = across ? SheetText{{edge.x, edge.y + 2}, 3.5, m.label, TextAlign::Center, 0}
+                               : SheetText{{edge.x + 2, edge.y - 1.75}, 3.5, m.label, TextAlign::Left, 0};
+            }
+            if (!label) continue;
+            if (std::find(labeled.begin(), labeled.end(), std::pair{i, j}) != labeled.end()) continue;
+            labeled.push_back({i, j});
+            texts.push_back(*label);
+        }
+    }
+}
+
 DrawnSheet drawOne(const Document& doc, const RebuildReport& report, kernel::IKernel& kernel,
                    const Sheet& sheet, Projection projection, const std::vector<Sheet>& sheets) {
     DrawnSheet out;
@@ -817,7 +978,9 @@ DrawnSheet drawOne(const Document& doc, const RebuildReport& report, kernel::IKe
     std::vector<FeatureId> bodies;
     std::vector<int> shapeGroups;  // each shape's component (a part's body: its own)
     std::vector<DocId> parts;
-    shapesOf(doc, report, kernel, shapes, out.shapes, &bodies, &shapeGroups, &parts);
+    std::vector<std::vector<ThreadMark>> threads;  // each shape's
+    shapesOf(doc, report, kernel, shapes, out.shapes, &bodies, &shapeGroups, &parts, nullptr, &threads);
+    std::vector<std::pair<std::size_t, std::size_t>> labeled;  // threads labeled already: shape, thread
     // An assembly's parts list table, above its title block: the views go above
     // it, and the ones at the left beside it too, if that lets them be bigger.
     std::optional<double> corner;  // the table's left side, in mm
@@ -1199,6 +1362,7 @@ DrawnSheet drawOne(const Document& doc, const RebuildReport& report, kernel::IKe
         }
         d.sizes = std::move(laid.sizes);
         d.centerLines = std::move(laid.centerLines);
+        if (!v.section) threadLines(d, viewDirection(v.side), s, threads, labeled, out.texts);
         if (balloonView && *balloonView == i)
             d.balloons = balloonsOn(d, doc, rows, out.shapes, sheet.balloonMoves);
         // A section's hatching, on each shape's cut faces: closer on a small view.

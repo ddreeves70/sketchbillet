@@ -180,6 +180,9 @@ std::string pageContent(const model::DrawnSheet& sheet) {
     pdfPen(s, model::Pen::Center);
     for (const auto& v : sheet.views)
         for (const auto& l : v.centerLines) pdfCurve(s, l.curve);
+    pdfPen(s, model::Pen::Thin);
+    for (const auto& v : sheet.views)
+        for (const auto& l : v.threads) pdfCurve(s, l.curve);
     const auto pt = [](const kernel::Point2& p) { return num(p.x) + " " + num(p.y); };
     // Sections' cutting lines: a center line with thick ends, and arrows.
     for (const auto pen : {model::Pen::Center, model::Pen::Cut}) {
@@ -306,7 +309,7 @@ public:
         pair(0, "ENDTAB");
         pair(0, "TABLE");
         pair(2, "LAYER");
-        pair(70, "9");
+        pair(70, "10");
         // Colors: 7 black (white on a dark screen), 5 blue, 8 gray, 3 green, 4 cyan, 1 red, 6 magenta.
         layer("0", 7, "CONTINUOUS");
         layer("VISIBLE", 7, "CONTINUOUS");
@@ -317,6 +320,7 @@ public:
         layer("CENTER", 1, "CENTER");
         layer("HATCH", 8, "CONTINUOUS");
         layer("SECTION", 6, "CONTINUOUS");
+        layer("THREADS", 8, "CONTINUOUS");
         pair(0, "ENDTAB");
         pair(0, "TABLE");
         pair(2, "STYLE");
@@ -456,6 +460,7 @@ std::string dxfBytes(const model::DrawnSheet& sheet) {
         for (const auto& l : v.hidden) dxf.curve(l.curve, "HIDDEN");
         for (const auto& l : v.centerLines) dxf.curve(l.curve, "CENTER");
         for (const auto& l : v.hatch) dxf.curve(l.curve, "HATCH");
+        for (const auto& l : v.threads) dxf.curve(l.curve, "THREADS");
         // A cutting line's chain on CENTER, its thick ends and arrows on SECTION.
         for (const auto& l : v.cutLines)
             dxf.curve(l.curve, l.pen == model::Pen::Center ? "CENTER" : "SECTION");

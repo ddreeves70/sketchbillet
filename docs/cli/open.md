@@ -451,7 +451,8 @@ in from the design, `-` if there's nothing to fill it with), and each view:
 - where its middle is on the sheet, in mm from the bottom left corner, and
   whether it was placed by itself;
 - how wide and tall it is on the sheet (mm), and how many lines it has, and how
-  many of them are hidden (dashed);
+  many of them are hidden (dashed), and how many thin lines stand for
+  [threads](../user-guide/thread.md#on-a-drawing), if it shows any;
 - under it, its sizes (see [Sizes](../user-guide/drawings.md#sizes)), each by
   its name (like `Box1.size_x`, used by
   [`drawing.remove_size`](commands.md#drawingremove_size) and
@@ -527,7 +528,7 @@ picture, so it prints sharp and measures true; print it at **100%** (or
 0.25 mm and dashed. A name ending in `.dxf` writes one sheet for other CAD
 programs: its lines on layers `VISIBLE`, `HIDDEN`, `CENTER` (center marks,
 center lines, and the long-and-short line of a section's cutting line),
-`HATCH` (sections' hatching), `SECTION` (the thick ends of a cutting line, and
+`HATCH` (sections' hatching), `THREADS` (threads' thin lines), `SECTION` (the thick ends of a cutting line, and
 its arrows), `SIZES` (each size's lines, arrowheads and number; a size whose
 edges are gone is red, color 1, on the same layer), `BORDER` and `TEXT`, in mm,
 with lines, arcs and circles kept exact. In a PDF, too, a size whose edges are

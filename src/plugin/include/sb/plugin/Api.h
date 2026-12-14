@@ -255,7 +255,8 @@ class PluginContext;
 /// IKernel::thread(), kernel::ThreadSpec, and ScrewSize's diameter and pitch.
 /// Version 97 adds thread shapes (kernel::ThreadProfile, ThreadSpec::profile and
 /// ThreadFeature's profile()).
-inline constexpr int kPluginApiVersion = 97;
+/// Version 98 adds threads on drawings (DrawnView::threads).
+inline constexpr int kPluginApiVersion = 98;
 
 /// The function every plugin provides. SketchBillet calls it once, at start, to let the
 /// plugin add its commands and start listening to events.

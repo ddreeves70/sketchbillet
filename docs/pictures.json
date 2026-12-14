@@ -776,6 +776,17 @@
       "crop": [0, 0, 1280, 685]
     },
     {
+      "out": "docs/user-guide/images/app-drawing-thread.png",
+      "size": "1280x800",
+      "commands": [
+        "run --save Stud.sb feature.add_cylinder name=Rod radius=3 height=20",
+        "run --open Stud.sb --save Stud.sb feature.add_thread name=Thread body=Rod face=2 size=M6",
+        "run --open Stud.sb --save Stud.sb --projection third drawing.add_sheet paper=letter scale=3:1 date=2026-12-12"
+      ],
+      "app": {"open": "Stud.sb", "trigger": ["sb.drawings.show"]},
+      "crop": [0, 0, 1280, 685]
+    },
+    {
       "out": "docs/user-guide/images/app-drawing-section.png",
       "size": "1280x800",
       "commands": [
