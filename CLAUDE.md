@@ -163,6 +163,9 @@ document, "UI and plugin architecture"). The guide for plugin authors lives in
   operation or geometry bug fix adds a corpus case.
 - Never update expected corpus values just to make a test pass. Use `--update` only for
   intended behavior changes, check the new values by hand, and explain them in the commit.
+- The load tests (`tests/load/`, see its README) build big designs and time them against
+  `tests/load/budgets.json`; `ctest --preset load` runs the full sizes. Never raise a
+  budget just to make a test pass; lower it when a change makes something faster.
 
 ## Dependencies
 

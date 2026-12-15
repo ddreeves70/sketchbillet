@@ -52,6 +52,10 @@
     { "name": "dev", "configurePreset": "dev", "output": { "outputOnFailure": true } },
     { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true } },
     { "name": "ci", "configurePreset": "ci", "output": { "outputOnFailure": true } },
-    { "name": "system", "configurePreset": "system", "output": { "outputOnFailure": true } }
+    { "name": "system", "configurePreset": "system", "output": { "outputOnFailure": true } },
+    { "name": "load", "configurePreset": "release", "environment": { "SB_LOAD": "full" },
+      "filter": { "include": { "label": "load" } }, "output": { "outputOnFailure": true, "verbosity": "verbose" } },
+    { "name": "load-ci", "configurePreset": "ci", "environment": { "SB_LOAD": "full" },
+      "filter": { "include": { "label": "load" } }, "output": { "outputOnFailure": true, "verbosity": "verbose" } }
   ]
 }

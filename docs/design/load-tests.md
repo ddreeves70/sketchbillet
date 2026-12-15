@@ -34,7 +34,9 @@ Three things stand out:
    time isn't even steady (100 rectangles were quicker than 50), which suggests
    the solver works on the whole sketch at once, retrying, when its pieces are
    independent. This is the worst problem. A traced outline can have hundreds
-   of lines.
+   of lines. (Part 1 found this probe was a Debug build: in Release the solver
+   is quick, and the slow part is making faces from the sketch. See "As built"
+   below.)
 2. **A long timeline grows with the square of its length.** Twice the holes
    take four times as long. Each cut is into a plate with more holes, so some
    growth is expected, but changing the first step rebuilds everything.
@@ -102,9 +104,10 @@ computer, to run by hand on Windows, macOS and Linux before a release.
   - a **ceiling**, in seconds or MB: about three times what it takes today on
     CI's Linux machine, since CI computers vary by a third or more from run to
     run;
-  - a **growth** limit: how much longer 2N may take than N. 2.5 times means
-    "roughly in step with size"; a step that should be in step but takes 4
-    times is growing with the square.
+  - a **growth** limit: how much longer 2N may take than N. Twice is in step
+    with size, and 3 times (the usual limit) leaves room for how much times
+    vary; a step that should be in step but takes 4 times is growing with the
+    square.
   
   A test fails if either is broken. Like corpus values, budgets are never
   raised just to pass: only for a change that has to cost more, explained in
@@ -130,10 +133,10 @@ Each part is one pull request:
 2. **`sketchbillet_cli bench`**, with its CLI page.
 3. **The CI job** and its summary table.
 4. **The desktop app tests,** with the freeze timer, and `tools/load/frames.py`.
-5. **Faster sketches.** Solve each separate piece of a sketch on its own
-   (pieces that share no point or constraint), and reuse the last solve for
-   pieces that didn't change. The traced panel's budget then comes down to
-   the in-step one.
+5. **Faster faces from big sketches** (planned as faster sketches; part 1
+   found the solver is quick in Release and the faces are the slow part):
+   find why making faces from many shapes grows with the square, and fix it.
+   The traced panel's budget then comes down to the in-step one.
 6. **Rebuild off the main thread.** The app rebuilds in the background: the
    window stays live, shows progress after 0.3 s, and a new change stops the
    old rebuild. The document stays read-only during it, so only Commands
@@ -141,8 +144,40 @@ Each part is one pull request:
 7. **Faster long timelines,** if parts 1 to 6 show it's still needed: find
    where the square comes from (the cuts themselves, naming, or copying
    shapes), and fix that.
+8. **Faster drawings of big assemblies** (added when part 1 found it): the
+   hidden lines of a drawing of many components.
 
-Parts 1 to 4 add tests, and 5 to 7 fix what they find. A change that changes
+Parts 1 to 4 add tests, and 5 to 8 fix what they find.
+
+**As built (Dec 15, 2026), part 1:** `tests/load/` (see its README), one ctest
+test per design (`load.pegboard`, `load.pattern_plate`, `load.traced_panel`,
+`load.parameters`, `load.robot`, `load.drawing`), each its own program run so
+its memory is its own, with results in `build/<preset>/load/<design>.json`. The
+small sizes run in every `ctest` (about 5 s); `SB_LOAD=full`, set by the `load`
+and `load-ci` test presets (Release builds), runs the full ones. Ceilings are
+checked only in Release builds, as CI builds: a Debug build is slower by
+different amounts in different places (it solves sketches some 40 times
+slower), so it checks only correctness and growth. Sizes as planned;
+the traced panel has 50 and 100 shapes, each a square with a round hole, so
+250 and 500 sketch pieces.
+
+At full size, part 1 found (Release, Linux, 2 cores):
+
+- **Patterns cut their copies one at a time:** a pattern of 200 copies of a
+  hole takes 17.3 s (100 copies 4.5 s), as long as 200 Hole steps (17.1 s).
+  Part 7.
+- **Making faces from a sketch of many shapes grows with the square:**
+  extruding 100 shapes takes 7.2 s (50 shapes 1.8 s), though solving the
+  sketch takes 0.25 s. Part 5.
+- **The sketch solver is fine** in a Release build. The 27 s for 800 lines
+  found before planning was a Debug build, whose math library (Eigen) runs
+  some 40 times slower unoptimized.
+- **A drawing of the 200-component robot** takes 7.4 s to lay out, 6.7 times
+  as long as 100 components (1.1 s). Part 8.
+- A pegboard's 3MF grows a little faster than in step (1.2 s for 200 holes,
+  2.9 times 100's): meshing a face with many holes. Not planned yet.
+- Parameters (400 in a chain), joints (a tower of 200), saving, opening,
+  exporting and PDFs all grow in step and take under a second. A change that changes
 `sb_model`, `sb_kernel` or naming (parts 5 to 7) gets the usual line-by-line
 review.
 

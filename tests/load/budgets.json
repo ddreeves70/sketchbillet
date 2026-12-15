@@ -1,0 +1,294 @@
+{
+  "_about": "Ceilings at 2n, checked in Release builds: about 3 times what they took on Dec 15, 2026 (Linux, 2 cores), and at least 2 s at the small sizes, which run beside other tests. Growth is checked at the full sizes. Seconds, or KB and MB for names ending in _kb and _mb. See tests/load/README.md.",
+  "pegboard": {
+    "edit_first": {
+      "small": 2,
+      "full": 52,
+      "growth": 4.5,
+      "known_slow": "part 7: changing the first hole rebuilds every Hole step after it"
+    },
+    "edit_last": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "export_3mf": {
+      "small": 2,
+      "full": 3.8,
+      "growth": 3.5
+    },
+    "export_step": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "file_kb": {
+      "small": 39,
+      "full": 370,
+      "growth": 2.5
+    },
+    "memory_mb": {
+      "small": 150,
+      "full": 620
+    },
+    "open": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "rebuild": {
+      "small": 2,
+      "full": 52,
+      "growth": 5,
+      "known_slow": "part 7: each Hole step cuts a plate with more holes, so each takes longer"
+    },
+    "redo": {
+      "small": 2,
+      "full": 52,
+      "growth": 4.5,
+      "known_slow": "part 7: redoing the change to the first hole rebuilds every Hole step after it"
+    },
+    "save": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "undo": {
+      "small": 2,
+      "full": 52,
+      "growth": 5,
+      "known_slow": "part 7: undoing the change to the first hole rebuilds every Hole step after it"
+    }
+  },
+  "pattern_plate": {
+    "edit_hole": {
+      "small": 2,
+      "full": 57,
+      "growth": 5,
+      "known_slow": "part 7: the pattern cuts its copies one at a time"
+    },
+    "export_step": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "file_kb": {
+      "small": 7.6,
+      "full": 11,
+      "growth": 2.5
+    },
+    "memory_mb": {
+      "small": 140,
+      "full": 200
+    },
+    "open": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "rebuild": {
+      "small": 2,
+      "full": 56,
+      "growth": 5,
+      "known_slow": "part 7: the pattern cuts its copies one at a time"
+    },
+    "rebuild_holes": {
+      "small": 2,
+      "full": 52,
+      "growth": 4.5,
+      "known_slow": "part 7: the pattern cuts its copies one at a time"
+    },
+    "redo": {
+      "small": 2,
+      "full": 56,
+      "growth": 4.5,
+      "known_slow": "part 7: the pattern cuts its copies one at a time"
+    },
+    "save": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "undo": {
+      "small": 2,
+      "full": 59,
+      "growth": 5,
+      "known_slow": "part 7: the pattern cuts its copies one at a time"
+    }
+  },
+  "traced_panel": {
+    "edit_extrude": {
+      "small": 2,
+      "full": 22,
+      "growth": 5,
+      "known_slow": "part 5: making faces from a sketch of many shapes grows with the square"
+    },
+    "edit_sketch": {
+      "small": 2,
+      "full": 22,
+      "growth": 4,
+      "known_slow": "part 5: making faces from a sketch of many shapes grows with the square"
+    },
+    "export_step": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "file_kb": {
+      "small": 19,
+      "full": 170,
+      "growth": 2.5
+    },
+    "memory_mb": {
+      "small": 140,
+      "full": 550
+    },
+    "open": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "rebuild": {
+      "small": 2,
+      "full": 22,
+      "growth": 4,
+      "known_slow": "part 5: making faces from a sketch of many shapes grows with the square"
+    },
+    "rebuild_sketch": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "redo": {
+      "small": 2,
+      "full": 22,
+      "growth": 4,
+      "known_slow": "part 5: making faces from a sketch of many shapes grows with the square"
+    },
+    "save": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "undo": {
+      "small": 2,
+      "full": 22,
+      "growth": 4,
+      "known_slow": "part 5: making faces from a sketch of many shapes grows with the square"
+    }
+  },
+  "parameters": {
+    "edit_parameter": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "file_kb": {
+      "small": 10,
+      "full": 84,
+      "growth": 2.5
+    },
+    "memory_mb": {
+      "small": 110,
+      "full": 110
+    },
+    "open": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "rebuild": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "redo": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "save": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "undo": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    }
+  },
+  "robot": {
+    "edit_joint": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "export_3mf": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "file_kb": {
+      "small": 43,
+      "full": 95,
+      "growth": 2.5
+    },
+    "memory_mb": {
+      "small": 110,
+      "full": 120
+    },
+    "open": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "rebuild": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "redo": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "save": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "undo": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    }
+  },
+  "drawing": {
+    "layout_pegboard": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "layout_robot": {
+      "small": 2,
+      "full": 23,
+      "growth": 8,
+      "known_slow": "part 8: the hidden lines of a drawing of many components"
+    },
+    "memory_mb": {
+      "small": 130,
+      "full": 410
+    },
+    "pdf_pegboard": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    },
+    "pdf_robot": {
+      "small": 2,
+      "full": 1,
+      "growth": 3
+    }
+  }
+}
