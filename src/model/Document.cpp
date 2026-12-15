@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <limits>
 #include <set>
 #include <utility>
@@ -686,6 +687,8 @@ RebuildReport Document::regenerate(kernel::IKernel& kernel, sketch::ISketchSolve
     for (std::size_t i = 0; i < features_.size(); ++i) {
         const auto& f = features_[i];
         FeatureResult r;
+        const auto started = std::chrono::steady_clock::now();
+        bool wasReused = false;
         if (i >= builtCount) {
             r.status = FeatureStatus::RolledBack;
         } else if (f->suppressed()) {
@@ -803,6 +806,7 @@ RebuildReport Document::regenerate(kernel::IKernel& kernel, sketch::ISketchSolve
                 }
                 reused.insert(f->id());
                 report.reused_.push_back(f->id());
+                wasReused = true;
             } else if (f->type() == FeatureType::Plane) {
                 // Planes are worked out, not built: a plane, no shape, and not a body.
                 Diagnostic why;
@@ -850,6 +854,8 @@ RebuildReport Document::regenerate(kernel::IKernel& kernel, sketch::ISketchSolve
             r.issues.insert(r.issues.end(), formulaIssues.begin(), formulaIssues.end());
             report.formulaIssues_[f->id()] = r.issues.size() - own;
         }
+        r.seconds =
+            wasReused ? 0 : std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
         report.revisions_[f->id()] = revision(f->id());
         report.order_.push_back(f->id());
         report.results_.emplace(f->id(), std::move(r));

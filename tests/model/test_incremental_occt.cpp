@@ -63,21 +63,26 @@ struct Design {
         run("parameter.set", {{"name", std::string("thick")}, {"value", std::string("8 mm")}});
         run("feature.add_sketch", {{"plane", std::string("xy")}});
         const auto plate = last();
-        run("sketch.add_rectangle", {{"sketch", plate}, {"from", sketch::Point2{0, 0}}, {"to", sketch::Point2{60, 40}}});
-        run("sketch.constrain", {{"sketch", plate}, {"kind", std::string("fix")}, {"on", std::string("Line1.start")}});
+        run("sketch.add_rectangle",
+            {{"sketch", plate}, {"from", sketch::Point2{0, 0}}, {"to", sketch::Point2{60, 40}}});
+        run("sketch.constrain",
+            {{"sketch", plate}, {"kind", std::string("fix")}, {"on", std::string("Line1.start")}});
         run("sketch.constrain", {{"sketch", plate},
                                  {"kind", std::string("length")},
                                  {"on", std::string("Line1")},
                                  {"value", 60.0},
                                  {"name", std::string("Width")}});
         run("feature.add_extrude", {{"sketch", plate}, {"distance", 8.0}});
-        run("feature.set_value",
-            {{"feature", id("Extrude1")}, {"setting", std::string("distance")}, {"formula", std::string("thick")}});
-        const auto upright = pick(id("Extrude1"), TopoKind::Edge,
-                                  [](const kernel::ElementInfo& e) { return std::abs(e.direction.z) > 0.999; });
+        run("feature.set_value", {{"feature", id("Extrude1")},
+                                  {"setting", std::string("distance")},
+                                  {"formula", std::string("thick")}});
+        const auto upright = pick(id("Extrude1"), TopoKind::Edge, [](const kernel::ElementInfo& e) {
+            return std::abs(e.direction.z) > 0.999;
+        });
         run("feature.add_fillet", {{"body", id("Extrude1")}, {"edges", upright}, {"radius", 4.0}});
-        const auto top =
-            pick(id("Fillet1"), TopoKind::Face, [](const kernel::ElementInfo& f) { return f.geom == kernel::GeomKind::Plane && f.direction.z > 0.999; });
+        const auto top = pick(id("Fillet1"), TopoKind::Face, [](const kernel::ElementInfo& f) {
+            return f.geom == kernel::GeomKind::Plane && f.direction.z > 0.999;
+        });
         run("feature.add_sketch", {{"body", id("Fillet1")}, {"face", top.front()}});
         run("sketch.add_point", {{"sketch", last()}, {"at", sketch::Point2{15, 20}}});
         run("feature.add_hole", {{"sketch", last()}});
@@ -85,7 +90,8 @@ struct Design {
         run("feature.add_sketch", {{"plane", std::string("xz")}});
         run("sketch.add_rectangle",
             {{"sketch", last()}, {"from", sketch::Point2{100, 0}}, {"to", sketch::Point2{110, 10}}});
-        run("feature.add_revolve", {{"sketch", last()}, {"axis", std::string("y")}, {"name", std::string("Ring")}});
+        run("feature.add_revolve",
+            {{"sketch", last()}, {"axis", std::string("y")}, {"name", std::string("Ring")}});
     }
 };
 
@@ -140,7 +146,8 @@ TEST_CASE("An incremental rebuild matches a full one, whatever changed", "[model
     check("nothing");
     CHECK(report.reused().size() == d.doc.featureCount());
 
-    d.run("sketch.set_value", {{"sketch", d.id("Sketch1")}, {"constraint", std::string("Width")}, {"value", 70.0}});
+    d.run("sketch.set_value",
+          {{"sketch", d.id("Sketch1")}, {"constraint", std::string("Width")}, {"value", 70.0}});
     check("an upstream sketch dimension");
     CHECK(report.reused() == std::vector{d.id("Sketch3"), d.id("Ring")});
 
@@ -152,8 +159,9 @@ TEST_CASE("An incremental rebuild matches a full one, whatever changed", "[model
     check("turning it back on");
     d.run("timeline.rollback", {{"after", d.id("Extrude1")}});
     check("rolling back");
-    d.run("feature.add_cylinder",
-          {{"radius", 3.0}, {"height", 20.0}, {"base", kernel::Vec3{-20, 0, 0}}, {"name", std::string("Peg")}});
+    d.run(
+        "feature.add_cylinder",
+        {{"radius", 3.0}, {"height", 20.0}, {"base", kernel::Vec3{-20, 0, 0}}, {"name", std::string("Peg")}});
     check("a step added at the marker");
     d.run("timeline.rollback", {{"to", std::string("end")}});
     check("rolling forward to the end");
@@ -171,9 +179,41 @@ TEST_CASE("An incremental rebuild matches a full one, whatever changed", "[model
     check("undo again");
     d.run("document.set_units", {{"unit", std::string("in")}});
     check("another length unit");
-    d.run("sketch.set_value", {{"sketch", d.id("Sketch1")}, {"constraint", std::string("Width")}, {"value", 20.0}});
+    d.run("sketch.set_value",
+          {{"sketch", d.id("Sketch1")}, {"constraint", std::string("Width")}, {"value", 20.0}});
     check("a plate too small for the holes, which miss");
     d.doc.undo();
     check("undo of that");
     CHECK(reused > 0);
+}
+
+TEST_CASE("A rebuild says how long each step took, and 0 for steps it reused", "[model][incremental][occt]") {
+    auto kernel = kernel::makeOcctKernel();
+    auto solver = sketch::makePlaneGcsSolver();
+    Document doc;
+    auto add = [&](std::string_view name, const Args& args) {
+        auto made = CommandRegistry::builtin().create(name, args, doc);
+        REQUIRE(made.ok());
+        REQUIRE(doc.execute(std::move(made.command)).empty());
+        return doc.featureAt(doc.featureCount() - 1).id();
+    };
+    const auto box = add("feature.add_box", {{"size", kernel::Vec3{20, 20, 5}}});
+    const auto pin =
+        add("feature.add_cylinder", {{"base", kernel::Vec3{10, 10, -1}}, {"radius", 3.0}, {"height", 7.0}});
+    const auto cut = add("feature.add_boolean", {{"operation", std::string("cut")}, {"a", box}, {"b", pin}});
+
+    const auto first = doc.regenerate(*kernel, solver.get());
+    for (const auto& id : {box, pin, cut}) {
+        CHECK(first.result(id)->seconds > 0);
+        CHECK(first.result(id)->seconds < 60);
+    }
+    // Nothing changed: all reused, so no time spent on any.
+    const auto again = doc.regenerate(*kernel, solver.get(), &first);
+    for (const auto& id : {box, pin, cut}) CHECK(again.result(id)->seconds == 0);
+    // A wider pin: the box is reused, the pin and the cut are built again.
+    add("feature.set_value", {{"feature", pin}, {"setting", std::string("radius")}, {"value", 4.0}});
+    const auto changed = doc.regenerate(*kernel, solver.get(), &again);
+    CHECK(changed.result(box)->seconds == 0);
+    CHECK(changed.result(pin)->seconds > 0);
+    CHECK(changed.result(cut)->seconds > 0);
 }

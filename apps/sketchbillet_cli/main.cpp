@@ -38,6 +38,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Bench.h"
 #include "Drawings.h"
 #include "Plugins.h"
 #include "Regression.h"
@@ -75,6 +76,7 @@ int usage() {
         "       sketchbillet_cli measure <file.sb> <name> face|edge|point <n> [<name> face|edge|point <n>]\n"
         "       sketchbillet_cli parts <assembly.sb> [--csv <out.csv>] [--export <out.3mf>]\n"
         "       sketchbillet_cli materials [<file.sb>]\n"
+        "       sketchbillet_cli bench <file.sb> [--repeat <n>] [--slowest <n>]\n"
         "       sketchbillet_cli regress [--update] <case.json|folder>...\n"
         "       sketchbillet_cli plugins [--plugins <folder>]... [--slow-start-ms <n>] [--strict]\n"
         "       sketchbillet_cli help [--plugins <folder>]... [<command>]\n"
@@ -984,6 +986,10 @@ int main(int argc, char** argv) {
     if (cmd == "check") return checkDesign(argc, argv);
     if (cmd == "measure") return measureDesign(argc, argv);
     if (cmd == "parts") return partsOf(argc, argv);
+    if (cmd == "bench") {
+        const int code = sb::cli::bench(argc, argv);
+        return code == sb::cli::kShowUsage ? usage() : code;
+    }
     if (cmd == "materials") return materials(argc, argv);
     if (cmd == "regress") return regress(argc, argv);
     if (cmd == "plugins") return sb::cli::listPlugins(argc, argv);

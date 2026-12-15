@@ -256,7 +256,8 @@ class PluginContext;
 /// Version 97 adds thread shapes (kernel::ThreadProfile, ThreadSpec::profile and
 /// ThreadFeature's profile()).
 /// Version 98 adds threads on drawings (DrawnView::threads).
-inline constexpr int kPluginApiVersion = 98;
+/// Version 99 adds how long each step took to rebuild (FeatureResult::seconds).
+inline constexpr int kPluginApiVersion = 99;
 
 /// The function every plugin provides. SketchBillet calls it once, at start, to let the
 /// plugin add its commands and start listening to events.
