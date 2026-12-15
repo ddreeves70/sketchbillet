@@ -1,0 +1,162 @@
+# Load and performance tests
+
+> **Draft, for review.** Asked for on Dec 12, 2026, after
+> [Sweep, loft, rib, draft and thread](more-steps.md): load and performance
+> tests for **big designs**, and for **the desktop app with big designs open**.
+> It starts the "performance budgets in CI" in the
+> [architecture](architecture.md#testing-performance-licensing-and-governance).
+> The four questions are in [Choices](#choices).
+
+Today's tests use small designs: a box, a plate with three holes, an assembly
+of four wheels. Students and makers will build bigger ones: a pegboard with
+200 holes, a laser-cut panel traced from a picture, a robot with 150 parts.
+These tests make sure big designs build correctly, fast enough to work with,
+and that they stay that way.
+
+## What we found already
+
+A quick probe on Dec 14, 2026 (Linux, 2 cores, the `system` build), before
+planning:
+
+| Design | Size | Time |
+| --- | --- | --- |
+| A plate with holes, one cylinder and one cut per hole | 50 holes (101 steps) | full rebuild 0.53 s; change the last hole 0.02 s; change the first 0.52 s |
+| | 100 holes (201 steps) | 1.83 s; 0.04 s; 1.86 s |
+| | 200 holes (401 steps) | **6.94 s**; 0.08 s; **7.08 s** |
+| A 10 × 10 pattern of holes | 100 copies | 1.58 s |
+| An assembly of 200 small parts | 200 components | 0.77 s |
+| One sketch of separate rectangles | 50 rectangles (200 lines) | **6.32 s** to solve |
+| | 200 rectangles (800 lines) | **27.2 s** to solve, 42.4 s with an extrude |
+
+Three things stand out:
+
+1. **Sketches don't scale.** 200 lines take 6 s and 800 lines take 27 s. The
+   time isn't even steady (100 rectangles were quicker than 50), which suggests
+   the solver works on the whole sketch at once, retrying, when its pieces are
+   independent. This is the worst problem. A traced outline can have hundreds
+   of lines.
+2. **A long timeline grows with the square of its length.** Twice the holes
+   take four times as long. Each cut is into a plate with more holes, so some
+   growth is expected, but changing the first step rebuilds everything.
+3. **The app rebuilds on its main thread.** `DocumentList` calls
+   `regenerate()` where the window runs, so for those 7 s the window freezes:
+   it can't redraw, show progress or be stopped.
+
+Patterns are capped at 200 copies on purpose, with a clear message; that's
+fine. Assemblies grow in step with their size; that's fine too.
+
+## The big designs
+
+A fixed set of designs, made by code, the same every run (rule 5: same inputs,
+same output). Each is built at two sizes, **N** and **2N**, so we can see how
+time grows, not just how long one size takes:
+
+| Design | N | What it loads |
+| --- | --- | --- |
+| **Pegboard:** a plate with N holes, one Hole step each | 100 holes | A long timeline; naming through many steps |
+| **Pattern plate:** a pattern of N holes, filleted | 100 copies | Big Booleans; many faces and edges |
+| **Traced panel:** one sketch of N closed shapes, lines and arcs, extruded | 100 shapes (400 lines) | The sketch solver; faces from big sketches |
+| **Parameter sheet:** N parameters, each a formula of the one before, driving a part | 200 parameters | Formulas, and rebuilds after a parameter change |
+| **Robot:** an assembly of N components from 10 parts, with joints | 100 components | Assemblies, joints, the parts list |
+| **Drawing:** the pegboard and the robot on drawing sheets with sizes | 4 views each | Drawing layout, hidden lines, sizes |
+
+For each design, the tests check that it's **right** (volumes and face counts
+worked out by hand, like every geometry test), and time:
+
+- a full rebuild; a change to the last step, the first step and a parameter;
+- undo and redo of that change;
+- save and open (and the `.sb` file's size, in KB);
+- export to STEP and 3MF; a drawing's PDF;
+- the most memory used (MB).
+
+## The desktop app with big designs open
+
+The same designs, opened in the real app (offscreen, like `sb_app_tests`), with
+the clicks a student makes:
+
+- **open** the file: time until the model, feature tree and timeline show;
+- **click** a step in the feature tree, and a face in the viewer: time until
+  Properties shows it;
+- **change** a value in Properties: time until the viewer shows the new shape;
+- **scroll** the feature tree and the timeline from top to bottom;
+- **show the drawing**, and move to each sheet;
+- **undo 20 times**, then redo.
+
+For each, the time, and the **longest freeze**: the longest the window went
+without handling events, measured with a timer that should fire every 10 ms.
+A student notices a freeze over about 0.1 s and thinks the app is stuck after
+about 2 s.
+
+The viewer's frame rate depends on the graphics card, and CI has none (it
+draws with the flat fallback). The tests time the flat fallback in CI; a
+script (`tools/load/frames.py`) times real frames with OpenGL on a real
+computer, to run by hand on Windows, macOS and Linux before a release.
+
+## How they run
+
+- **Library:** `tests/load/test_*.cpp`, Catch2, tagged `[load]`, in a separate
+  `sb_load_tests` program so the everyday tests stay quick. They write each
+  time to `build/<preset>/load/results.json`.
+- **App:** `tests/load/app/test_*.cpp`, in `sb_app_load_tests`.
+- **Budgets:** `tests/load/budgets.json` gives each measurement two limits:
+  - a **ceiling**, in seconds or MB: about three times what it takes today on
+    CI's Linux machine, since CI computers vary by a third or more from run to
+    run;
+  - a **growth** limit: how much longer 2N may take than N. 2.5 times means
+    "roughly in step with size"; a step that should be in step but takes 4
+    times is growing with the square.
+  
+  A test fails if either is broken. Like corpus values, budgets are never
+  raised just to pass: only for a change that has to cost more, explained in
+  the commit.
+- **ctest:** `load.*` tests, labeled `load`. `ctest --preset dev` runs only
+  the small sizes (under 30 s in all); `ctest --preset load` runs them all.
+- **CI:** a `load` job on Linux, on every pull request, after the build. It
+  posts a table to the job's summary: each time, its budget, and the change
+  from `main`.
+- **CLI:** `sketchbillet_cli bench <file.sb>` times a full rebuild, save,
+  open and export of any design, step by step, so a student or teacher can
+  send us a slow design and its numbers. It gets a page in `docs/cli/`.
+
+## Building it
+
+Each part is one pull request:
+
+1. **Big designs and their tests (library).** The design maker, the
+   correctness checks, the timings, `budgets.json`, `results.json`, the
+   `load` label and preset. The three problems above go in with their
+   budgets set to today's numbers and marked `known slow` in `budgets.json`
+   (named with the part below that fixes each), so they show in every table.
+2. **`sketchbillet_cli bench`**, with its CLI page.
+3. **The CI job** and its summary table.
+4. **The desktop app tests,** with the freeze timer, and `tools/load/frames.py`.
+5. **Faster sketches.** Solve each separate piece of a sketch on its own
+   (pieces that share no point or constraint), and reuse the last solve for
+   pieces that didn't change. The traced panel's budget then comes down to
+   the in-step one.
+6. **Rebuild off the main thread.** The app rebuilds in the background: the
+   window stays live, shows progress after 0.3 s, and a new change stops the
+   old rebuild. The document stays read-only during it, so only Commands
+   change it (rule 2). The freeze budget comes down to 0.1 s.
+7. **Faster long timelines,** if parts 1 to 6 show it's still needed: find
+   where the square comes from (the cuts themselves, naming, or copying
+   shapes), and fix that.
+
+Parts 1 to 4 add tests, and 5 to 7 fix what they find. A change that changes
+`sb_model`, `sb_kernel` or naming (parts 5 to 7) gets the usual line-by-line
+review.
+
+## Choices
+
+1. **How big?** N as in the table (about 200 steps, 400 sketch lines, 100
+   components), with 2N for growth. A high school part is usually under 50
+   steps; makers and shops go further. *Proposed:* these sizes now, bigger
+   later.
+2. **Fail or warn?** *Proposed:* a broken budget fails the pull request, like
+   any test. The alternative, warning only, lets slowdowns pile up unseen.
+3. **On every pull request?** *Proposed:* the small sizes in every `ctest`
+   run, and the full set in its own CI job on every pull request (about 5
+   minutes). The alternative is once a night.
+4. **Fixes in this plan?** *Proposed:* yes, parts 5 to 7, since the tests
+   already show the problems. The alternative is tests only, and a separate
+   plan for the fixes.

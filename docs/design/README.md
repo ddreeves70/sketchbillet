@@ -18,6 +18,7 @@ These pages describe how SketchBillet is designed: what it will do, how the code
 | [Assemblies](assemblies.md) | Phase 4's plan: parts inside an assembly or linked to their own files, components, Fusion-style joints placed exactly along chains, overlaps, exploded views, the parts list and the file layout |
 | [Drawings](drawings.md) | Phase 4's plan for drawings: projected views with hidden lines, sheets saved in the design's own file, PDF and DXF, sizes added from the model's own numbers that follow it when it changes, sections, and assembly drawings with a parts list |
 | [Sweep, loft, rib, draft and thread](more-steps.md) | Phase 4's last plan: sweeps along paths and helixes, lofts through sections, ribs, draft and tapered extrudes, and modeled threads with room to fit when printed |
+| [Load and performance tests](load-tests.md) | Big designs made by code, timed at two sizes so growth shows; the desktop app with them open, and how long it freezes; budgets in CI; then faster sketches and rebuilding off the main thread |
 | [Naming faces and edges](naming.md) | Phase 2's topological naming (built): faces named from history, edges and vertices from their faces, references with a signature, and finding them again without guessing |
 | [UI screens](ui-screens.md) | Mockups of the main window, split views, two monitors and the Plugin manager, with a numbered breakdown of each |
 | [Design model](design-model.md) | The module map, the core domain classes, key C++ interfaces, the `.sb` file format, regeneration and naming |
