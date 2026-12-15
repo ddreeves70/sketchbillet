@@ -256,3 +256,29 @@ if(TARGET sb_app_core)
     endforeach()
   endif()
 endif()
+
+# Load and performance tests (docs/design/load-tests.md, tests/load/README.md):
+# big designs, each at two sizes, against tests/load/budgets.json. Each design
+# is its own ctest test, so its most memory used is its own. Small sizes run
+# every time; SB_LOAD=full (ctest --preset load) runs the full ones.
+if(SB_WITH_OCCT)
+  add_executable(sb_load_tests load/LoadRun.cpp load/Designs.cpp load/test_pegboard.cpp
+    load/test_pattern_plate.cpp load/test_traced_panel.cpp load/test_parameters.cpp load/test_robot.cpp
+    load/test_drawing.cpp)
+  target_link_libraries(sb_load_tests PRIVATE Catch2::Catch2WithMain sb::core sb::model sb::io sb::kernel_occt
+    sb::sketch_planegcs nlohmann_json::nlohmann_json)
+  if(WIN32)
+    target_link_libraries(sb_load_tests PRIVATE psapi)
+    add_custom_command(TARGET sb_load_tests POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:sb_load_tests> $<TARGET_FILE_DIR:sb_load_tests>
+      COMMAND_EXPAND_LISTS)
+  endif()
+  target_compile_definitions(sb_load_tests PRIVATE
+    SB_LOAD_BUDGETS="${CMAKE_CURRENT_SOURCE_DIR}/load/budgets.json"
+    SB_LOAD_RESULTS_DIR="${CMAKE_BINARY_DIR}/load")
+  sb_set_warnings(sb_load_tests)
+  foreach(design pegboard pattern_plate traced_panel parameters robot drawing)
+    add_test(NAME load.${design} COMMAND sb_load_tests "[${design}]")
+    set_tests_properties(load.${design} PROPERTIES LABELS load)
+  endforeach()
+endif()

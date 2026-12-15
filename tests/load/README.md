@@ -1,0 +1,57 @@
+# Load tests
+
+Big designs, built by code the same way every run, to check that SketchBillet
+stays correct and fast enough when a design gets big. The plan is
+[Load and performance tests](../../docs/design/load-tests.md).
+
+| Test | The design | n (small, full) |
+| --- | --- | --- |
+| `load.pegboard` | A plate 100 mm wide with n holes 4 mm across, one Hole step each | 10, 100 holes |
+| `load.pattern_plate` | One hole patterned n times, every rim rounded 0.5 mm | 10, 100 holes |
+| `load.traced_panel` | One sketch of n squares (16 mm) with round holes (8 mm), extruded 3 mm | 5, 50 shapes |
+| `load.parameters` | n parameters, each the one before + 0.1 mm, and a box for every tenth | 20, 200 parameters |
+| `load.robot` | An assembly: a tower of n components from 10 parts, joined on top of each other | 10, 100 components |
+| `load.drawing` | The pegboard and the robot on A3 sheets, laid out and written as a PDF | 10, 100 |
+
+Each design is built at n, then at 2n. Each is checked against volumes and
+places worked out by hand, then timed: a full rebuild, a change near the end and
+near the start, undo, redo, save, open, export, and the most memory used.
+
+## Running them
+
+The small sizes run with every `ctest`, in about 5 s. The full sizes take about
+6 minutes in a Release build:
+
+```bash
+cmake --preset release && cmake --build --preset release
+ctest --preset load                          # the release build, full sizes
+SB_LOAD=full ctest --preset system -L load   # any other preset (PowerShell: $env:SB_LOAD="full")
+```
+
+Or one design, with its numbers: `SB_LOAD=full build/release/tests/sb_load_tests "[pegboard]"`.
+
+Each test prints its numbers and writes them to `build/<preset>/load/<design>.json`.
+
+## Budgets
+
+`budgets.json` gives each measurement, for each design:
+
+- `small` and `full`: its **ceiling** at 2n, in seconds (or KB, or MB for names
+  ending in `_kb` or `_mb`). Ceilings are about three times what a Release
+  build took (Linux, 2 cores), and at least 2 s at the small sizes, which run
+  beside other tests, and are checked only in Release builds, like
+  CI's. A Debug build (the `dev` and `system` presets) is slower, by different
+  amounts in different places (it solves sketches some 40 times slower), so it
+  checks everything else but not the ceilings.
+- `growth`: how many times longer 2n may take than n. Twice is "in step with
+  size"; the default limit, 3, leaves room for how much times vary. 4 means it
+  grows with the square of the size. Growth is checked only at the full sizes,
+  and only when n takes at least 0.1 s (`growth_from` changes that), since
+  small times vary more than they grow.
+- `known_slow`: a measurement we know is too slow, and which part of the plan
+  fixes it. It still has to stay inside its budget, so it can't get worse.
+
+A test fails if a measurement is over its ceiling or grows more than its limit,
+or has no budget. Like the corpus, **budgets are never raised just to make a test
+pass**: only for a change that has to cost more, explained in the commit. When
+a change makes something faster, lower its budget in the same pull request.
