@@ -240,6 +240,43 @@ if(TARGET sb_app_core)
   endif()
   catch_discover_tests(sb_app_tests DISCOVERY_MODE PRE_TEST
     PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  # The desktop app with big designs open (tests/load/README.md): each design is
+  # its own test, like load.*, timed against tests/load/budgets.json.
+  if(SB_WITH_OCCT)
+    add_executable(sb_app_load_tests load/app/main.cpp load/app/AppLoad.cpp load/app/test_app_pegboard.cpp
+      load/app/test_app_robot.cpp load/LoadRun.cpp load/Designs.cpp)
+    target_include_directories(sb_app_load_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/load")
+    target_link_libraries(sb_app_load_tests PRIVATE Catch2::Catch2 sb_app_core sb::io sb::kernel_occt sb::view
+      sb::plugin_modeling sb::plugin_featuretree sb::plugin_properties sb::plugin_viewoptions sb::plugin_axes
+      sb::plugin_grid sb::plugin_viewer sb::plugin_sketcher sb::plugin_movehandles sb::plugin_parameters
+      sb::plugin_timeline sb::plugin_measure sb::plugin_drawings sb::sketch_planegcs nlohmann_json::nlohmann_json)
+    target_compile_definitions(sb_app_load_tests PRIVATE
+      SB_LOAD_BUDGETS="${CMAKE_CURRENT_SOURCE_DIR}/load/budgets.json"
+      SB_LOAD_RESULTS_DIR="${CMAKE_BINARY_DIR}/load")
+    sb_set_warnings(sb_app_load_tests)
+    if(WIN32)
+      target_link_libraries(sb_app_load_tests PRIVATE psapi)
+      add_custom_command(TARGET sb_app_load_tests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:sb_app_load_tests> $<TARGET_FILE_DIR:sb_app_load_tests>
+        COMMAND_EXPAND_LISTS)
+      if(SB_WINDEPLOYQT)
+        add_custom_command(TARGET sb_app_load_tests POST_BUILD
+          COMMAND "${SB_WINDEPLOYQT}" --no-translations --no-compiler-runtime "$<TARGET_FILE:sb_app_load_tests>"
+          VERBATIM)
+      endif()
+      if(TARGET Qt6::QOffscreenIntegrationPlugin)
+        add_custom_command(TARGET sb_app_load_tests POST_BUILD
+          COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:sb_app_load_tests>/platforms"
+          COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:Qt6::QOffscreenIntegrationPlugin>"
+                  "$<TARGET_FILE_DIR:sb_app_load_tests>/platforms"
+          VERBATIM)
+      endif()
+    endif()
+    foreach(design app_pegboard app_robot)
+      add_test(NAME load.${design} COMMAND sb_app_load_tests "[${design}]")
+      set_tests_properties(load.${design} PROPERTIES LABELS load ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    endforeach()
+  endif()
   # The app tests tagged [gl] again, with the real 3D view, on a virtual screen
   # (SB_SCREEN keeps main.cpp from turning the screen off).
   if(SB_XVFB_RUN)

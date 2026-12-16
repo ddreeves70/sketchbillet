@@ -12,15 +12,40 @@ stays correct and fast enough when a design gets big. The plan is
 | `load.parameters` | n parameters, each the one before + 0.1 mm, and a box for every tenth | 20, 200 parameters |
 | `load.robot` | An assembly: a tower of n components from 10 parts, joined on top of each other | 10, 100 components |
 | `load.drawing` | The pegboard and the robot on A3 sheets, laid out and written as a PDF | 10, 100 |
+| `load.app_pegboard` | The pegboard, with a drawing sheet, open in the desktop app | 10, 100 holes |
+| `load.app_robot` | The robot, with a drawing sheet, open in the desktop app | 10, 100 components |
 
 Each design is built at n, then at 2n. Each is checked against volumes and
 places worked out by hand, then timed: a full rebuild, a change near the end and
 near the start, undo, redo, save, open, export, and the most memory used.
 
+## The desktop app
+
+`load.app_pegboard` and `load.app_robot` (in `app/`, the `sb_app_load_tests`
+program) open the design in the whole app, every built-in plugin and panel,
+without a screen, and do what a student does: open the file, pick a step in
+the feature tree, change a hole's diameter in Properties (one near the end,
+then one near the start), undo, redo, pick a face, scroll the feature tree
+and the timeline, and show the drawing. Each has two numbers:
+
+- **the time** until the window shows what was done: the tree lists every
+  step, Properties shows the hole, the plate's volume is right, the sheet is
+  laid out;
+- **the freeze** (`_freeze`): the longest the window went without handling
+  anything, not even a repaint, meanwhile. A timer that should tick every
+  10 ms watches it: the longest gap between ticks is the freeze. A student
+  notices a freeze over about 0.1 s, and thinks the app has stopped after
+  about 2 s.
+
+Today the app rebuilds on the same thread that runs the window, so a change's
+freeze is as long as its rebuild. Part 6 of the plan moves rebuilding off it.
+
+The 3D view isn't timed here: without a screen it draws its flat stand-in.
+
 ## Running them
 
 The small sizes run with every `ctest`, in about 5 s. The full sizes take about
-6 minutes in a Release build:
+12 minutes in a Release build (6 of them in the desktop app):
 
 ```bash
 cmake --preset release && cmake --build --preset release
