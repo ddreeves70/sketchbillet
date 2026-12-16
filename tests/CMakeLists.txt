@@ -112,6 +112,9 @@ if(TARGET sketchbillet_cli)
               --sketchbillet-cli $<TARGET_FILE:sketchbillet_cli> --build-dir ${CMAKE_BINARY_DIR} --repo ${PROJECT_SOURCE_DIR})
     add_test(NAME docs.checker
       COMMAND Python3::Interpreter -I ${PROJECT_SOURCE_DIR}/tools/docs/test_check_docs.py)
+    # The load tests' table on CI's page (tools/load/summary.py).
+    add_test(NAME tools.load_summary
+      COMMAND Python3::Interpreter -I ${PROJECT_SOURCE_DIR}/tools/load/test_summary.py)
     # The reference parts (Phase 2's exit test): each one builds, matches its
     # hand-worked volumes, and still does after an early sketch dimension changes.
     file(GLOB SB_REFERENCE_PARTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/reference/*.json")
