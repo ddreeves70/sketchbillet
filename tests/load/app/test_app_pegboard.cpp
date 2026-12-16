@@ -22,12 +22,14 @@ using namespace sb::load;
 namespace {
 
 QTreeWidgetItem* row(QTreeWidget* tree, const std::string& name) {
-    for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+    QTreeWidgetItem* found = nullptr;
+    for (int i = 0; i < tree->topLevelItemCount() && !found; ++i) {
         auto* item = tree->topLevelItem(i);
-        if (item->text(0).startsWith(QString::fromStdString(name))) return item;
+        if (item->text(0).startsWith(QString::fromStdString(name))) found = item;
     }
-    FAIL("no row for " << name);
-    return nullptr;
+    INFO("the feature tree's row for " << name);
+    REQUIRE(found);
+    return found;
 }
 
 }  // namespace
