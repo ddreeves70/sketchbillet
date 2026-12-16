@@ -35,6 +35,9 @@ jobs:
   build:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      actions: read  # main's load test results, to compare with
     strategy:
       fail-fast: false
       matrix:
@@ -253,13 +256,53 @@ jobs:
             build/ci/packages/*.AppImage
           if-no-files-found: error
 
+      # ---- The full load tests (tests/load/README.md), on Linux only: big designs,
+      # each timed against tests/load/budgets.json. One at a time, so they don't
+      # slow each other down. A design over its budget fails the job.
+      - name: Load tests
+        id: load
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -o pipefail
+          ctest --preset load-ci 2>&1 | tee load.log
+
+      # Main's last results, to show what a pull request changes. The newest run on
+      # main that saved them; none is fine (the table says so).
+      - name: Get main's load results
+        if: always() && runner.os == 'Linux' && github.event_name == 'pull_request' && steps.load.outcome != 'skipped'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for run in $(gh run list --repo "$GITHUB_REPOSITORY" --workflow CI --branch main --event push \
+                         --limit 5 --json databaseId --jq '.[].databaseId'); do
+            if gh run download "$run" --repo "$GITHUB_REPOSITORY" --name load-results --dir main-load 2>/dev/null; then
+              echo "Comparing with main's run $run"
+              break
+            fi
+          done
+
+      - name: Load test table
+        if: always() && runner.os == 'Linux' && steps.load.outcome != 'skipped'
+        shell: bash
+        run: python3 tools/load/summary.py --results build/ci/load --main main-load >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the load test results
+        if: always() && runner.os == 'Linux' && steps.load.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-results
+          path: build/ci/load
+          if-no-files-found: ignore
+
       # Turn configure, compiler, linker and test errors into annotations, which can be read
       # without downloading the full log.
       - name: Report build errors
         if: failure()
         shell: bash
         run: |
-          cat configure.log build.log test.log package.log msi-install.log 2>/dev/null \
+          cat configure.log build.log test.log package.log load.log msi-install.log 2>/dev/null \
             | grep -E "error|Error|undefined|unresolved external|FAILED:|ld:|cannot find|ld returned|^FAIL |Failed  " \
             | grep -v "^\[" | awk '!seen[$0]++' | head -45 | while IFS= read -r line; do
               echo "::error::${line:0:900}"

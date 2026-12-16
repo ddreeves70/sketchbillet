@@ -35,6 +35,22 @@ Each test prints its numbers and writes them to `build/<preset>/load/<design>.js
 To time any other design, step by step, use
 [`sketchbillet_cli bench`](../../docs/cli/bench.md).
 
+## On CI
+
+The Linux job runs the full sizes after its other tests (`ctest --preset
+load-ci`, a Release build), one design at a time. A design over its budget
+fails the job. Pass or fail, it puts a table on the job's summary page: each
+measurement at n and 2n, its ceiling, its growth, and how it changed from the
+last run on `main`. The table comes from
+[`tools/load/summary.py`](../../tools/load/summary.py); the results are saved
+as the run's `load-results` download, which is what the next pull request
+compares with.
+
+A change from `main` isn't shown for times under 0.05 s (they vary more than
+they change), or when the sizes differ. GitHub's machines vary too, by a
+third or more from run to run, so a change of 20% in one run means little; the
+same change in every run means something.
+
 ## Budgets
 
 `budgets.json` gives each measurement, for each design:

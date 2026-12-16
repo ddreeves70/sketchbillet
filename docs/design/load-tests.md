@@ -188,6 +188,14 @@ each step's time, a rebuild now records it: `FeatureResult::seconds` (0 for a
 step reused from the last rebuild; plugin API 99). No `--json` yet: the text is
 what a student sends.
 
+**As built (Dec 16, 2026), part 3:** steps in CI's Linux job, after its other
+tests and installers rather than a job of their own, so they reuse its Release
+build: `ctest --preset load-ci`, one design at a time (about 6 minutes). Then
+`tools/load/summary.py` (tested by `tools.load_summary`) writes the table to the
+job's summary page, compared with the newest run on `main` that saved its
+results (the `load-results` download), and the results are saved for the next
+pull request. A change from `main` isn't shown for times under 0.05 s.
+
 A change that changes `sb_model`, `sb_kernel` or naming (parts 5 to 8) gets the
 usual line-by-line review.
 
