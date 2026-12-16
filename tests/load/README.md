@@ -32,6 +32,9 @@ Or one design, with its numbers: `SB_LOAD=full build/release/tests/sb_load_tests
 
 Each test prints its numbers and writes them to `build/<preset>/load/<design>.json`.
 
+To time any other design, step by step, use
+[`sketchbillet_cli bench`](../../docs/cli/bench.md).
+
 ## Budgets
 
 `budgets.json` gives each measurement, for each design:

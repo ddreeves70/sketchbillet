@@ -177,9 +177,19 @@ At full size, part 1 found (Release, Linux, 2 cores):
 - A pegboard's 3MF grows a little faster than in step (1.2 s for 200 holes,
   2.9 times 100's): meshing a face with many holes. Not planned yet.
 - Parameters (400 in a chain), joints (a tower of 200), saving, opening,
-  exporting and PDFs all grow in step and take under a second. A change that changes
-`sb_model`, `sb_kernel` or naming (parts 5 to 7) gets the usual line-by-line
-review.
+  exporting and PDFs all grow in step and take under a second.
+
+**As built (Dec 15, 2026), part 2:** `sketchbillet_cli bench <file.sb>
+[--repeat <n>] [--slowest <n>]` ([its page](../cli/bench.md)) times opening,
+a full rebuild, a rebuild with nothing changed, saving (and the file's size),
+STEP and 3MF export, drawings as a PDF, and the most memory used, then lists
+the slowest steps, with an assembly's parts' steps named `Part: Step`. To know
+each step's time, a rebuild now records it: `FeatureResult::seconds` (0 for a
+step reused from the last rebuild; plugin API 99). No `--json` yet: the text is
+what a student sends.
+
+A change that changes `sb_model`, `sb_kernel` or naming (parts 5 to 8) gets the
+usual line-by-line review.
 
 ## Choices
 

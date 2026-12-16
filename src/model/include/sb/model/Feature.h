@@ -104,6 +104,10 @@ struct FeatureResult {
     /// For a step that joins, cuts or drills: each solid it added or took away
     /// (one per hole), so a Pattern can repeat it. Empty otherwise.
     std::vector<StepTool> tools;
+    /// How long this rebuild spent on the step, in seconds: building, solving or
+    /// checking it. 0 when it was reused from the last rebuild. It's measured, so
+    /// it's different every time; nothing in a design depends on it.
+    double seconds = 0;
 };
 
 /// What a step builds: its shape, and names for the shape's faces, edges and vertices.
