@@ -18,6 +18,10 @@
 //   sketchbillet --settings file.ini         keep layouts in this file instead of the user's settings
 //   sketchbillet --screenshot out.png        save a picture of the window and quit
 //   sketchbillet --smoke-test                build the window, check it, and quit (CI)
+//   sketchbillet --time-frames 120           turn the 3D view once around the design in 120
+//                                      frames, say how fast it drew them, and quit
+//                                      (FrameTimer.h; tools/load/frames.py): 0 timed,
+//                                      1 no 3D view to time
 //   sketchbillet --check-updates             check for a newer version, say what was found, and
 //                                      quit: 0 checked, 2 couldn't reach GitHub, 3 can't make
 //                                      secure connections (CI checks the installers can)
@@ -66,6 +70,7 @@
 #include "AppUi.h"
 #include "CrashReport.h"
 #include "Demo.h"
+#include "FrameTimer.h"
 #include "Icons.h"
 #include "Shell.h"
 #include "Updates.h"
@@ -359,6 +364,20 @@ int main(int argc, char** argv) {
         sb::app::crash::crashForTest(how);
 
     if (args.contains(QStringLiteral("--smoke-test"))) return smokeTest(shell);
+    if (const auto frames = option(args, QStringLiteral("--time-frames")); !frames.isEmpty()) {
+        bool ok = false;
+        const int count = frames.toInt(&ok);
+        if (!ok || count < 1 || count > 10000) {
+            std::fprintf(stderr,
+                         "error: --time-frames %s isn't a whole number from 1 to 10000. It's how many frames "
+                         "to draw; try --time-frames 120.\n",
+                         qPrintable(frames));
+            return 2;
+        }
+        shell.resize(1280, 800);
+        shell.show();
+        return sb::app::timeFrames(shell, count);
+    }
     if (const auto file = option(args, QStringLiteral("--screenshot")); !file.isEmpty())
         return screenshot(shell, file);
 

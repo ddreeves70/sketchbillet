@@ -42,6 +42,28 @@ freeze is as long as its rebuild. Part 6 of the plan moves rebuilding off it.
 
 The 3D view isn't timed here: without a screen it draws its flat stand-in.
 
+## The 3D view's frames
+
+How fast the 3D view draws depends on the computer's graphics card, and CI's
+machines have none, so this is timed by hand on real computers before a release:
+
+```bash
+python3 tools/load/frames.py --sketchbillet-cli build/release/apps/sketchbillet_cli/sketchbillet_cli \
+    --sketchbillet-app build/release/apps/sketchbillet/sketchbillet
+```
+
+It makes two big designs with `sketchbillet_cli` (a plate with 200 holes, and an
+assembly of 200 components), opens each in the app with `--time-frames 120`,
+and prints a table to paste into the release notes: frames a second, the
+middle and the slowest frame, the view's size in pixels, and the graphics card.
+Name `.sb` files after the options to time your own designs instead.
+
+`sketchbillet --time-frames <n> design.sb` turns the camera once around the
+design in n frames, each drawn and finished by the graphics card, and prints
+what it found. A student turning a design needs about 30 frames a second for it
+to feel smooth; under 10 it feels stuck. CI only checks it works, on a virtual
+screen drawn by Mesa (`app.time_frames`).
+
 ## Running them
 
 The small sizes run with every `ctest`, in about 5 s. The full sizes take about

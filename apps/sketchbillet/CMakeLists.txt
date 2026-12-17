@@ -54,7 +54,7 @@ elseif(APPLE)
   set(sb_app_icon "${PROJECT_SOURCE_DIR}/packaging/icons/sketchbillet.icns")
   set_source_files_properties("${sb_app_icon}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 endif()
-qt_add_executable(sketchbillet main.cpp ${sb_app_icon})
+qt_add_executable(sketchbillet main.cpp FrameTimer.cpp FrameTimer.h ${sb_app_icon})
 target_link_libraries(sketchbillet PRIVATE
   sb_app_core sb::kernel_occt sb::view sb::sketch_planegcs
   sb::plugin_modeling sb::plugin_featuretree sb::plugin_properties sb::plugin_viewoptions sb::plugin_axes sb::plugin_grid sb::plugin_viewer sb::plugin_sketcher sb::plugin_movehandles sb::plugin_parameters sb::plugin_timeline sb::plugin_measure sb::plugin_drawings)
@@ -134,6 +134,26 @@ if(SB_BUILD_TESTS)
                        "QT_QPA_PLATFORM=offscreen")
   set_tests_properties(app.trigger_greyed_out PROPERTIES PASS_REGULAR_EXPRESSION
                        "sb.modeling.cut is greyed out")
+  # --time-frames (FrameTimer.h, tools/load/frames.py): without a screen there's
+  # no 3D view to time, so it says so; a number it can't use gets an error; and on
+  # a virtual screen with Mesa (like view.gl), it times them.
+  add_test(NAME app.time_frames_flat
+           COMMAND sketchbillet --time-frames 5 --settings ${CMAKE_CURRENT_BINARY_DIR}/frames-settings.ini)
+  add_test(NAME app.time_frames_bad
+           COMMAND sketchbillet --time-frames 0 --settings ${CMAKE_CURRENT_BINARY_DIR}/frames-settings.ini)
+  set_tests_properties(app.time_frames_flat app.time_frames_bad PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  set_tests_properties(app.time_frames_flat PROPERTIES PASS_REGULAR_EXPRESSION "there's no 3D view to time")
+  set_tests_properties(app.time_frames_bad PROPERTIES PASS_REGULAR_EXPRESSION
+                       "--time-frames 0 isn't a whole number from 1 to 10000")
+  find_program(SB_XVFB_RUN xvfb-run)
+  if(SB_XVFB_RUN)
+    add_test(NAME app.time_frames
+             COMMAND ${SB_XVFB_RUN} -a -s "-screen 0 1280x1024x24" $<TARGET_FILE:sketchbillet> --time-frames 5
+                     --settings ${CMAKE_CURRENT_BINARY_DIR}/frames-gl-settings.ini)
+    set_tests_properties(app.time_frames PROPERTIES
+      ENVIRONMENT "QT_QPA_PLATFORM=xcb;LIBGL_ALWAYS_SOFTWARE=1"
+      PASS_REGULAR_EXPRESSION "frames: 5 in [0-9.]+ s, [0-9]+ a second.*slowest frame: [0-9.]+ ms.*graphics: ")
+  endif()
   # A crash writes a report the next start finds (tests/app/crash_report_test.cmake).
   foreach(how segfault abort exception)
     if(how STREQUAL "segfault")

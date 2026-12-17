@@ -115,6 +115,9 @@ if(TARGET sketchbillet_cli)
     # The load tests' table on CI's page (tools/load/summary.py).
     add_test(NAME tools.load_summary
       COMMAND Python3::Interpreter -I ${PROJECT_SOURCE_DIR}/tools/load/test_summary.py)
+    # tools/load/frames.py: reading --time-frames' output, and its table.
+    add_test(NAME tools.load_frames
+      COMMAND Python3::Interpreter -I ${PROJECT_SOURCE_DIR}/tools/load/test_frames.py)
     # The reference parts (Phase 2's exit test): each one builds, matches its
     # hand-worked volumes, and still does after an early sketch dimension changes.
     file(GLOB SB_REFERENCE_PARTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/reference/*.json")
