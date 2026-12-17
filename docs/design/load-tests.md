@@ -145,7 +145,9 @@ Each part is one pull request:
    where the square comes from (the cuts themselves, naming, or copying
    shapes), and fix that.
 8. **Faster drawings of big assemblies** (added when part 1 found it): the
-   hidden lines of a drawing of many components.
+   hidden lines of a drawing of many components. And (found by part 4a) lay
+   out a sheet only when it's shown, once, not again for every change while
+   the Drawing panel is hidden.
 
 Parts 1 to 4 add tests, and 5 to 8 fix what they find.
 
@@ -195,6 +197,35 @@ build: `ctest --preset load-ci`, one design at a time (about 6 minutes). Then
 job's summary page, compared with the newest run on `main` that saved its
 results (the `load-results` download), and the results are saved for the next
 pull request. A change from `main` isn't shown for times under 0.05 s.
+
+**As built (Dec 16, 2026), part 4a:** `load.app_pegboard` and `load.app_robot`
+(`tests/load/app/`, the `sb_app_load_tests` program): the designs saved with a
+drawing sheet and opened in the whole app (every built-in plugin, offscreen),
+then each click timed with its freeze (`FreezeWatch`: a timer due every 10 ms,
+and the longest gap between its ticks). The undo of 20 changes became an undo
+and a redo of the change to the first hole, which is the slow one. The 3D
+view's frames (`tools/load/frames.py`) are part 4b, next: they need the real
+3D view, which CI doesn't have.
+
+At full size, part 4a found (Release, Linux, 2 cores):
+
+- **The drawings plugin lays out a drawing sheet when nobody is looking at
+  it.** With the Drawing panel hidden, opening a file lays out its sheet
+  more than once (to fit it, then to fill in the panel's side form), and so
+  does every change. Opening the 200-component robot takes 22.9 s, almost
+  all of it three layouts of 7 s each, against 0.003 s to rebuild it.
+  Changing the pegboard's last hole takes 2.1 s, against 0.08 s to rebuild.
+  Part 8.
+- **Inside the app, each Hole step's rebuild takes about twice as long** as
+  in the library tests: changing the first of 200 holes takes 37.6 s against
+  17.4 s, with one rebuild, as it should be. Not known why yet. Part 7.
+- **Picking a step or a face freezes the window for 0.4 s** with 200 holes,
+  growing in step with them. Over the 0.1 s a student notices. Not planned
+  yet.
+- Every change freezes the window for as long as it takes, since it rebuilds
+  on the window's thread. Part 6.
+- Scrolling the feature tree and the timeline, and showing the pegboard's
+  drawing (0.9 s for 200 holes), grow in step.
 
 A change that changes `sb_model`, `sb_kernel` or naming (parts 5 to 8) gets the
 usual line-by-line review.
