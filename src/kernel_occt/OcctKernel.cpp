@@ -2126,6 +2126,46 @@ public:
         }
     }
 
+    OpResult unite(const std::vector<ShapeHandle>& shapes) override {
+        std::vector<const TopoDS_Shape*> in;
+        for (const auto& h : shapes) {
+            const TopoDS_Shape* s = unwrap(h);
+            if (!s)
+                return failed("kernel.unite.input", "Joining shapes needs every one of them to be valid.");
+            in.push_back(s);
+        }
+        if (in.empty()) return failed("kernel.unite.input", "Joining shapes needs at least one shape.");
+        try {
+            if (in.size() == 1) {
+                // Nothing to join: the shape itself, each face from itself.
+                OpResult out{shapes.front(), {}, {}};
+                const Maps result(*in.front());
+                for (int i = 0; i < result.faces.Extent(); ++i)
+                    out.history.faces.push_back({{0, OriginKind::Face, i}});
+                return out;
+            }
+            // One fuse with every shape: the first as its argument, the rest as tools.
+            TopTools_ListOfShape arguments, tools;
+            arguments.Append(*in.front());
+            for (std::size_t i = 1; i < in.size(); ++i) tools.Append(*in[i]);
+            BRepAlgoAPI_Fuse alg;
+            alg.SetArguments(arguments);
+            alg.SetTools(tools);
+            alg.Build();
+            if (!alg.IsDone() || alg.Shape().IsNull()) {
+                return failed("kernel.unite.failed",
+                              "These shapes could not be joined. Check that each is a closed solid.");
+            }
+            OpResult out{wrap(alg.Shape()), {}, {}};
+            const Maps result(alg.Shape());
+            for (std::size_t i = 0; i < in.size(); ++i)
+                traceFaces(alg, *in[i], static_cast<int>(i), result, out.history);
+            return out;
+        } catch (const Standard_Failure& e) {
+            return failed("kernel.unite.failed", "These shapes could not be joined.", describe(e));
+        }
+    }
+
     Box3 bounds(const ShapeHandle& h) const override {
         Box3 out;
         const TopoDS_Shape* s = unwrap(h);

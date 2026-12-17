@@ -278,3 +278,29 @@ TEST_CASE("pieces that don't make one path say why", "[sketch][path]") {
     extra.circle(30, 0, 5);
     CHECK(findPath(extra.sketch).issues.at(0).code == "sketch.path.apart");
 }
+
+TEST_CASE("a sketch of many shapes, each with a hole, finds every one", "[sketch][profiles]") {
+    // 200 squares 16 mm, each with a circle 8 mm across in its middle, in rows 20 mm
+    // apart; one bigger square around the first four, so they're holes in it and the
+    // circles in them are shapes of their own.
+    SketchBuilder b;
+    for (int i = 0; i < 200; ++i) {
+        const double x = 20.0 * (i % 20), y = 20.0 * (i / 20);
+        rectangle(b, x, y, 16, 16);
+        b.circle(x + 8, y + 8, 4);
+    }
+    rectangle(b, -2, -2, 80, 20);  // around squares 0 to 3 in the first row
+    const auto found = findProfiles(b.sketch);
+    CHECK(found.issues.empty());
+    // The big square (with 4 holes), 4 circles inside those holes, and 196 squares with holes.
+    REQUIRE(found.shapes.size() == 1 + 4 + 196);
+    double area = 0;
+    std::size_t holes = 0;
+    for (const auto& s : found.shapes) {
+        area += s.area();
+        holes += s.holes.size();
+    }
+    CHECK(holes == 4 + 196);
+    const double square = 16 * 16, circle = kPi * 4 * 4;
+    CHECK(area == Approx((80 * 20 - 4 * square) + 4 * circle + 196 * (square - circle)));
+}

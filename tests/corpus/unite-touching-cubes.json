@@ -1,0 +1,78 @@
+{
+  "name": "unite-touching-cubes",
+  "description": "Three 10 mm cubes joined all at once: two side by side, touching (x 0 to 20), and one apart (x 40 to 50). The touching two make one solid 20 x 10 x 10 mm, the third stays its own: 2 solids, volume 3 x 1000 = 3000 mm^3. Area: the 20 x 10 x 10 block 2 (200 + 200 + 100) = 1000 mm^2, and the cube 600 mm^2: 1600 mm^2. Faces: the cube's 6, and each touching cube's 6 less the one where they meet (their tops, bottoms, fronts and backs stay faces of their own, side by side): 16. Edges: the block's 20 (its 4 long edges split where the cubes meet: 8, then 6 across and 6 up at x 0, 10 and 20) and the cube's 12: 32. Vertices: the block's 8 corners and 4 where the cubes meet, and the cube's 8: 20.",
+  "steps": [
+    {
+      "id": "a",
+      "op": "box",
+      "corner": [
+        0,
+        0,
+        0
+      ],
+      "size": [
+        10,
+        10,
+        10
+      ]
+    },
+    {
+      "id": "b",
+      "op": "box",
+      "corner": [
+        10,
+        0,
+        0
+      ],
+      "size": [
+        10,
+        10,
+        10
+      ]
+    },
+    {
+      "id": "c",
+      "op": "box",
+      "corner": [
+        40,
+        0,
+        0
+      ],
+      "size": [
+        10,
+        10,
+        10
+      ]
+    },
+    {
+      "id": "all",
+      "op": "unite",
+      "shapes": [
+        "a",
+        "b",
+        "c"
+      ]
+    }
+  ],
+  "expect": {
+    "valid": true,
+    "volume": 3000.0,
+    "area": 1600.0,
+    "bounds": [
+      [
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        50.0,
+        10.0,
+        10.0
+      ]
+    ],
+    "solids": 2,
+    "faces": 16,
+    "edges": 32,
+    "vertices": 20
+  }
+}

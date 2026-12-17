@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <string>
@@ -254,11 +255,32 @@ Profiles findProfiles(const Sketch& sketch, double tolerance) {
         firstEntity.push_back(entityIndex(c));
     }
     // Which loop each one is directly inside: the smallest one around all of it.
+    // Each loop's box first: two loops whose boxes are apart can't be inside each
+    // other or cross, so they aren't compared point by point (a sketch of many
+    // shapes would take time growing with the square of how many there are).
     const std::size_t n = loops.size();
+    struct Box {
+        double x0 = std::numeric_limits<double>::max(), y0 = std::numeric_limits<double>::max(),
+               x1 = -std::numeric_limits<double>::max(), y1 = -std::numeric_limits<double>::max();
+    };
+    std::vector<Box> boxes(n);
+    for (std::size_t i = 0; i < n; ++i)
+        for (const auto& p : outlines[i]) {
+            auto& b = boxes[i];
+            b.x0 = std::min(b.x0, p.x);
+            b.y0 = std::min(b.y0, p.y);
+            b.x1 = std::max(b.x1, p.x);
+            b.y1 = std::max(b.y1, p.y);
+        }
+    auto apart = [&](std::size_t i, std::size_t j) {
+        const double gap = tolerance * 10;
+        const auto &a = boxes[i], &b = boxes[j];
+        return a.x1 < b.x0 - gap || b.x1 < a.x0 - gap || a.y1 < b.y0 - gap || b.y1 < a.y0 - gap;
+    };
     std::vector<std::optional<std::size_t>> parent(n);
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t j = 0; j < n; ++j) {
-            if (i == j) continue;
+            if (i == j || apart(i, j)) continue;
             std::size_t in = 0, out2 = 0;
             for (const auto& p : outlines[i]) {
                 if (distanceTo(p, outlines[j]) <= tolerance * 10) continue;  // touching: says nothing

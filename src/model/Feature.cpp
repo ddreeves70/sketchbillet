@@ -315,12 +315,13 @@ SketchShapes shapesOf(const ResultLookup& earlier, const FeatureId& sketchId, co
 // or revolve), naming the faces: each side for the sketch curve it was swept
 // from ("side:<curve>"), and each shape's ends for its outline ("start:<curve>",
 // "end:<curve>", with the outline curve whose id comes first). Several shapes
-// make one body.
+// make one body, joined all at once (joining each onto the ones before takes time
+// that grows with the square of how many there are).
 Built sweepShapes(kernel::IKernel& kernel, const SketchShapes& shapes, const kernel::Plane& plane,
                   const FeatureId& id,
                   const std::function<kernel::OpResult(const kernel::ShapeHandle&)>& sweep) {
     const std::string me = shortId(id.toString());
-    Built out;
+    std::vector<Built> solids;
     for (const auto& shape : shapes.found.shapes) {
         std::vector<EntityId> curves;
         kernel::Profile2 profile{toKernel(shape.outer, shapes.solved, curves), {}};
@@ -347,14 +348,18 @@ Built sweepShapes(kernel::IKernel& kernel, const SketchShapes& shapes, const ker
                     return {};
             }
         });
-        if (out.op.shape.valid()) {
-            auto joined = kernel.boolean(kernel::BoolOp::Union, out.op.shape, named.op.shape);
-            if (!joined.ok()) return {joined, nullptr};
-            named = carried(kernel, std::move(joined), {out.names.get(), named.names.get()}, id);
-        }
-        out = std::move(named);
+        solids.push_back(std::move(named));
     }
-    return out;
+    if (solids.size() == 1) return std::move(solids.front());
+    std::vector<kernel::ShapeHandle> handles;
+    std::vector<const ShapeNames*> names;
+    for (const auto& s : solids) {
+        handles.push_back(s.op.shape);
+        names.push_back(s.names.get());
+    }
+    auto joined = kernel.unite(handles);
+    if (!joined.ok()) return {joined, nullptr};
+    return carried(kernel, std::move(joined), names, id);
 }
 
 // Joins a swept solid onto a body, or cuts it out of one; every face keeps its

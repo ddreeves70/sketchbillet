@@ -119,15 +119,13 @@
   "traced_panel": {
     "edit_extrude": {
       "small": 2,
-      "full": 22,
-      "growth": 5,
-      "known_slow": "part 5: making faces from a sketch of many shapes grows with the square"
+      "full": 1,
+      "growth": 3
     },
     "edit_sketch": {
       "small": 2,
-      "full": 22,
-      "growth": 4,
-      "known_slow": "part 5: making faces from a sketch of many shapes grows with the square"
+      "full": 1.5,
+      "growth": 3
     },
     "export_step": {
       "small": 2,
@@ -150,9 +148,8 @@
     },
     "rebuild": {
       "small": 2,
-      "full": 22,
-      "growth": 4,
-      "known_slow": "part 5: making faces from a sketch of many shapes grows with the square"
+      "full": 1.2,
+      "growth": 3
     },
     "rebuild_sketch": {
       "small": 2,
@@ -161,9 +158,8 @@
     },
     "redo": {
       "small": 2,
-      "full": 22,
-      "growth": 4,
-      "known_slow": "part 5: making faces from a sketch of many shapes grows with the square"
+      "full": 1.1,
+      "growth": 3
     },
     "save": {
       "small": 2,
@@ -172,9 +168,8 @@
     },
     "undo": {
       "small": 2,
-      "full": 22,
-      "growth": 4,
-      "known_slow": "part 5: making faces from a sketch of many shapes grows with the square"
+      "full": 1.1,
+      "growth": 3
     }
   },
   "parameters": {

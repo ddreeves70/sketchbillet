@@ -154,6 +154,10 @@ Outcome build(IKernel& k, const json& c, const std::filesystem::path& dir) {
                                               : kernel::BoolOp::Intersect;
             r = k.boolean(boolOp, shapes.at(step.at("a").get<std::string>()),
                           shapes.at(step.at("b").get<std::string>()));
+        } else if (op == "unite") {
+            std::vector<kernel::ShapeHandle> joined;
+            for (const auto& which : step.at("shapes")) joined.push_back(shapes.at(which.get<std::string>()));
+            r = k.unite(joined);
         } else if (op == "move") {
             kernel::Motion m;
             m.offset = vec3(step.value("by", json::array({0, 0, 0})));
