@@ -227,6 +227,18 @@ At full size, part 4a found (Release, Linux, 2 cores):
 - Scrolling the feature tree and the timeline, and showing the pegboard's
   drawing (0.9 s for 200 holes), grow in step.
 
+**As built (Dec 17, 2026), part 4b:** `sketchbillet --time-frames <n>`
+(`apps/sketchbillet/FrameTimer.cpp`) turns the first 3D view once around the
+design in n frames, each repainted and finished on the graphics card
+(`glFinish`), and prints frames a second, the middle and slowest frame, the
+view's size and the graphics driver; it says so and quits with 1 if there's
+no 3D view. `tools/load/frames.py` makes the two big designs with
+`sketchbillet_cli`, times each and prints a Markdown table, to run on Windows,
+macOS and Linux before a release. CI checks the option works on a virtual
+screen with Mesa (`app.time_frames`), without and with a bad number, and that
+`frames.py` reads its output (`tools.load_frames`). There are no budgets for
+frames: they're the graphics card's, not ours.
+
 A change that changes `sb_model`, `sb_kernel` or naming (parts 5 to 8) gets the
 usual line-by-line review.
 
