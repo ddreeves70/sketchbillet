@@ -93,6 +93,9 @@ last run on `main`. The table comes from
 as the run's `load-results` download, which is what the next pull request
 compares with.
 
+A measurement over its budget also shows on the pull request's page, as an
+error saying which design, which measurement, and by how much.
+
 A change from `main` isn't shown for times under 0.05 s (they vary more than
 they change), or when the sizes differ. GitHub's machines vary too, by a
 third or more from run to run, so a change of 20% in one run means little; the

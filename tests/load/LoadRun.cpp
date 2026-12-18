@@ -189,7 +189,13 @@ void Results::finish(const Sizes& sizes) {
     }
     std::filesystem::create_directories(SB_LOAD_RESULTS_DIR);
     std::ofstream(std::filesystem::path(SB_LOAD_RESULTS_DIR) / (design_ + ".json")) << out.dump(2) << "\n";
-    for (const auto& b : broken) FAIL_CHECK(b);
+    // On GitHub, each also as an annotation, so the pull request's page says
+    // which budget broke (its log isn't always at hand).
+    const bool github = std::getenv("GITHUB_ACTIONS") != nullptr;
+    for (const auto& b : broken) {
+        if (github) std::printf("::error title=Load test %s::%s\n", design_.c_str(), b.c_str());
+        FAIL_CHECK(b);
+    }
 }
 
 }  // namespace sb::load
