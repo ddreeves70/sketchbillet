@@ -233,6 +233,7 @@ const model::DrawnSheet* SheetCanvas::drawn() {
     const auto* sheet = sheetData();
     if (!doc || !report || !kernel || !sheet) return nullptr;
     drawn_ = model::drawSheet(*doc, *report, *kernel, *sheet);
+    ++layouts_;
     return &*drawn_;
 }
 
@@ -583,6 +584,9 @@ kernel::Point2 SheetCanvas::toSheet(const QPointF& p) const {
 
 void SheetCanvas::fit() {
     fitted_ = true;
+    // Fitting needs the sheet laid out; while it's hidden that waits until it shows.
+    refit_ = !isVisible();
+    if (refit_) return;
     const auto* d = drawn();
     if (!d || d->size.x <= 0 || d->size.y <= 0) return;
     zoom_ =
@@ -592,7 +596,12 @@ void SheetCanvas::fit() {
 }
 
 void SheetCanvas::resizeEvent(QResizeEvent*) {
-    if (fitted_) fit();
+    if (fitted_ && isVisible()) fit();
+}
+
+void SheetCanvas::showEvent(QShowEvent* event) {
+    QWidget::showEvent(event);
+    if (refit_) fit();
 }
 
 const model::DrawnView* SheetCanvas::viewAt(const QPointF& screen) {
