@@ -169,7 +169,14 @@ public:
     /// @return Where it is on the sheet (mm from its bottom left corner).
     kernel::Point2 toSheet(const QPointF& p) const;
 
-    /// Zooms so the whole sheet shows, in the middle.
+    /// How many times the sheet has been laid out (drawSheet()) since the canvas
+    /// was made: once each time the design changes while it shows, and never while
+    /// it's hidden. For tests and timing.
+    /// @return The count.
+    int layouts() const { return layouts_; }
+
+    /// Zooms so the whole sheet shows, in the middle. While the canvas is hidden
+    /// it waits until it shows, since fitting lays the sheet out.
     void fit();
 
     /// Gives how big the sheet is drawn.
@@ -247,6 +254,9 @@ protected:
     /// Keeps the sheet fitted until the student zooms.
     /// @param event Unused.
     void resizeEvent(QResizeEvent* event) override;
+    /// Fits the sheet if it was asked to while hidden (see fit()).
+    /// @param event Passed on to QWidget.
+    void showEvent(QShowEvent* event) override;
     /// Zooms around the mouse.
     /// @param event The wheel turn.
     void wheelEvent(QWheelEvent* event) override;
@@ -277,6 +287,8 @@ private:
     double zoom_ = 1;     // pixels per mm
     QPointF origin_{};    // where the sheet's top left corner is on the screen
     bool fitted_ = true;  // still fitted: refit when resized
+    bool refit_ = false;  // fit() was asked for while hidden: fit when shown
+    int layouts_ = 0;     // see layouts()
     const model::DrawnView* viewOfSize(const std::string& key);
     void moveSize();
 

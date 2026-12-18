@@ -289,27 +289,26 @@
   "app_pegboard": {
     "edit_first": {
       "small": 2,
-      "full": 120,
+      "full": 91,
       "growth": 4.5,
-      "known_slow": "part 7: every Hole step after it is drilled again, and inside the app each takes about twice as long as in the library tests (not known why yet); part 8: the hidden drawing's layout"
+      "known_slow": "part 7: every Hole step after it is drilled again; and a change made in Properties takes twice as long as undoing it (30 s against 15 s for 200 holes), not known why yet"
     },
     "edit_first_freeze": {
       "small": 2,
-      "full": 120,
+      "full": 91,
       "growth": 4.5,
-      "known_slow": "part 7: every Hole step after it is drilled again, and inside the app each takes about twice as long as in the library tests (not known why yet); part 8: the hidden drawing's layout; part 6 moves rebuilding off the window's thread"
+      "known_slow": "part 7, as edit first; part 6 moves rebuilding off the window's thread"
     },
     "edit_last": {
       "small": 2,
-      "full": 6.5,
-      "growth": 3,
-      "known_slow": "part 8: the drawings plugin lays out the hidden drawing sheet again, more than once, after every change"
+      "full": 1,
+      "growth": 3
     },
     "edit_last_freeze": {
       "small": 2,
-      "full": 6.5,
+      "full": 1,
       "growth": 3,
-      "known_slow": "part 8: the drawings plugin lays out the hidden drawing sheet again, more than once, after every change; part 6 moves rebuilding off the window's thread"
+      "known_slow": "part 6: a change freezes the window for as long as its rebuild"
     },
     "memory_mb": {
       "small": 500,
@@ -317,63 +316,63 @@
     },
     "open": {
       "small": 2,
-      "full": 62,
+      "full": 43,
       "growth": 4,
-      "known_slow": "part 7 and part 8: the rebuild of 200 Hole steps, then the hidden drawing's layout"
+      "known_slow": "part 7: the rebuild of 200 Hole steps"
     },
     "open_freeze": {
       "small": 2,
-      "full": 61,
+      "full": 42,
       "growth": 4.5,
-      "known_slow": "part 7 and part 8: the rebuild of 200 Hole steps, then the hidden drawing's layout; part 6 moves rebuilding off the window's thread"
+      "known_slow": "part 7: the rebuild of 200 Hole steps; part 6 moves rebuilding off the window's thread"
     },
     "pick_face": {
       "small": 2,
       "full": 1,
       "growth": 3,
-      "known_slow": "not planned yet: picking a face freezes the window for 0.4 s with 200 holes"
+      "known_slow": "not planned yet: picking a face freezes the window for 0.3 s with 200 holes"
     },
     "pick_face_freeze": {
       "small": 2,
-      "full": 1.2,
+      "full": 1,
       "growth": 3,
-      "known_slow": "not planned yet: picking a face freezes the window for 0.4 s with 200 holes"
+      "known_slow": "not planned yet: picking a face freezes the window for 0.3 s with 200 holes"
     },
     "pick_first": {
       "small": 2,
-      "full": 1.1,
+      "full": 1,
       "growth": 3,
-      "known_slow": "not planned yet: picking a step freezes the window for 0.4 s with 200 holes"
+      "known_slow": "not planned yet: picking a step freezes the window for 0.3 s with 200 holes"
     },
     "pick_first_freeze": {
       "small": 2,
-      "full": 1.1,
+      "full": 1,
       "growth": 3,
-      "known_slow": "not planned yet: picking a step freezes the window for 0.4 s with 200 holes"
+      "known_slow": "not planned yet: picking a step freezes the window for 0.3 s with 200 holes"
     },
     "pick_step": {
       "small": 2,
-      "full": 1.3,
+      "full": 1.1,
       "growth": 3,
-      "known_slow": "not planned yet: picking a step freezes the window for 0.4 s with 200 holes"
+      "known_slow": "not planned yet: picking a step freezes the window for 0.3 s with 200 holes"
     },
     "pick_step_freeze": {
       "small": 2,
-      "full": 1.3,
+      "full": 1,
       "growth": 3,
-      "known_slow": "not planned yet: picking a step freezes the window for 0.4 s with 200 holes"
+      "known_slow": "not planned yet: picking a step freezes the window for 0.3 s with 200 holes"
     },
     "redo": {
       "small": 2,
-      "full": 120,
+      "full": 46,
       "growth": 4.5,
-      "known_slow": "part 7 and part 8, as edit first"
+      "known_slow": "part 7: every Hole step after the first is drilled again"
     },
     "redo_freeze": {
       "small": 2,
-      "full": 120,
+      "full": 46,
       "growth": 4.5,
-      "known_slow": "part 7 and part 8, as edit first; part 6 moves rebuilding off the window's thread"
+      "known_slow": "part 7, as redo; part 6 moves rebuilding off the window's thread"
     },
     "scroll_timeline": {
       "small": 2,
@@ -407,33 +406,31 @@
     },
     "undo": {
       "small": 2,
-      "full": 120,
+      "full": 46,
       "growth": 4.5,
-      "known_slow": "part 7 and part 8, as edit first"
+      "known_slow": "part 7: every Hole step after the first is drilled again"
     },
     "undo_freeze": {
       "small": 2,
-      "full": 120,
+      "full": 46,
       "growth": 4.5,
-      "known_slow": "part 7 and part 8, as edit first; part 6 moves rebuilding off the window's thread"
+      "known_slow": "part 7, as undo; part 6 moves rebuilding off the window's thread"
     }
   },
   "app_robot": {
     "memory_mb": {
-      "small": 440,
+      "small": 430,
       "full": 470
     },
     "open": {
       "small": 2,
-      "full": 69,
-      "growth": 7.5,
-      "known_slow": "part 8: the drawings plugin lays out the hidden drawing sheet again, more than once, when a file opens; 7 s each for 200 components"
+      "full": 1,
+      "growth": 3
     },
     "open_freeze": {
       "small": 2,
-      "full": 69,
-      "growth": 7.5,
-      "known_slow": "part 8: the drawings plugin lays out the hidden drawing sheet again, more than once, when a file opens; 7 s each for 200 components"
+      "full": 1,
+      "growth": 3
     },
     "pick_component": {
       "small": 2,
