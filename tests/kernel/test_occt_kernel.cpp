@@ -1517,3 +1517,76 @@ TEST_CASE("square and round threads: volumes from the groove's width at each dep
               Approx(16.0 * 16 * L - kPi * 16 * L - groove(shape, 4, true)).epsilon(1e-5));
     }
 }
+
+TEST_CASE("unite joins many shapes at once, keeping each face's history", "[kernel][occt][unite]") {
+    auto k = makeOcctKernel();
+    // Three 10 mm cubes: two touching side by side, one apart.
+    const auto a = k->makeBox({0, 0, 0}, 10, 10, 10);
+    const auto b = k->makeBox({10, 0, 0}, 10, 10, 10);
+    const auto c = k->makeBox({40, 0, 0}, 10, 10, 10);
+    const auto joined = k->unite({a.shape, b.shape, c.shape});
+    REQUIRE(joined.ok());
+    CHECK(k->validate(joined.shape).empty());
+    CHECK(k->massProps(joined.shape).volume == Approx(3000));
+    // The touching two become one solid, 20 x 10 x 10 mm; the third stays apart.
+    const auto t = k->topology(joined.shape);
+    CHECK(t.solids == 2);
+    const auto box = k->bounds(joined.shape);
+    CHECK(box.min.x == Approx(0));
+    CHECK(box.max.x == Approx(50));
+    // Every face comes from one of the three, by its place in the list.
+    const auto parts = k->elements(joined.shape);
+    REQUIRE(joined.history.faces.size() == parts.faces.size());
+    std::set<int> from;
+    for (const auto& origins : joined.history.faces) {
+        REQUIRE(!origins.empty());
+        for (const auto& o : origins) {
+            CHECK(o.kind == OriginKind::Face);
+            from.insert(o.input);
+        }
+    }
+    CHECK(from == std::set<int>{0, 1, 2});
+    // c's 6, and a's and b's 6 each less the one where they touch (their tops,
+    // bottoms, fronts and backs stay faces of their own, side by side).
+    CHECK(t.faces == 16);
+}
+
+TEST_CASE("unite gives the same body as joining one at a time", "[kernel][occt][unite]") {
+    auto k = makeOcctKernel();
+    std::vector<ShapeHandle> pins;
+    ShapeHandle oneByOne;
+    for (int i = 0; i < 12; ++i) {
+        // Pins 4 mm across, 6 mm apart, every other one overlapping a bar.
+        const auto pin = k->makeCylinder({6.0 * i, 0, 0}, {0, 0, 1}, 2, 10);
+        pins.push_back(pin.shape);
+        oneByOne = oneByOne.valid() ? k->boolean(BoolOp::Union, oneByOne, pin.shape).shape : pin.shape;
+    }
+    const auto bar = k->makeBox({0, -1, 4}, 66, 2, 2);
+    pins.push_back(bar.shape);
+    oneByOne = k->boolean(BoolOp::Union, oneByOne, bar.shape).shape;
+    const auto all = k->unite(pins);
+    REQUIRE(all.ok());
+    CHECK(k->massProps(all.shape).volume == Approx(k->massProps(oneByOne).volume));
+    CHECK(k->topology(all.shape).solids == k->topology(oneByOne).solids);
+    CHECK(k->topology(all.shape).faces == k->topology(oneByOne).faces);
+}
+
+TEST_CASE("unite of one shape is that shape; of none, or a missing one, says so", "[kernel][occt][unite]") {
+    auto k = makeOcctKernel();
+    const auto a = k->makeBox({0, 0, 0}, 10, 20, 30);
+    const auto one = k->unite({a.shape});
+    REQUIRE(one.ok());
+    CHECK(k->massProps(one.shape).volume == Approx(6000));
+    REQUIRE(one.history.faces.size() == 6);
+    for (std::size_t i = 0; i < 6; ++i) {
+        REQUIRE(one.history.faces[i].size() == 1);
+        CHECK(one.history.faces[i][0].input == 0);
+        CHECK(one.history.faces[i][0].index == static_cast<int>(i));
+    }
+    const auto none = k->unite({});
+    CHECK_FALSE(none.ok());
+    CHECK(none.issues.front().code == "kernel.unite.input");
+    const auto missing = k->unite({a.shape, ShapeHandle{}});
+    CHECK_FALSE(missing.ok());
+    CHECK(missing.issues.front().code == "kernel.unite.input");
+}

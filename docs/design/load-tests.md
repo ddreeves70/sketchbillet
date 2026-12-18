@@ -136,7 +136,7 @@ Each part is one pull request:
 5. **Faster faces from big sketches** (planned as faster sketches; part 1
    found the solver is quick in Release and the faces are the slow part):
    find why making faces from many shapes grows with the square, and fix it.
-   The traced panel's budget then comes down to the in-step one.
+   The traced panel's budget then comes down to the in-step one. Done.
 6. **Rebuild off the main thread.** The app rebuilds in the background: the
    window stays live, shows progress after 0.3 s, and a new change stops the
    old rebuild. The document stays read-only during it, so only Commands
@@ -238,6 +238,27 @@ macOS and Linux before a release. CI checks the option works on a virtual
 screen with Mesa (`app.time_frames`), without and with a bad number, and that
 `frames.py` reads its output (`tools.load_frames`). There are no budgets for
 frames: they're the graphics card's, not ours.
+
+**As built (Dec 17, 2026), part 5:** two things grew with the square of the
+number of shapes in a sketch, and both now grow in step:
+
+- **Joining the extruded shapes.** Extrude and Revolve joined each shape's solid
+  onto all the ones before, one Boolean at a time, naming the whole growing body
+  after each. They now name each solid, join them all at once with a new kernel
+  operation, `IKernel::unite(shapes)` (one OCCT fuse with every solid; its
+  history numbers each face's input by its place in the list; plugin API 100),
+  and name the result once. The names are the same as before.
+- **Finding which shape is inside which.** `findProfiles` compared every pair of
+  loops point by point. It now skips pairs whose boxes are apart, which can't be
+  inside each other or cross, so the answer is the same.
+
+Extruding the traced panel's 100 shapes now takes 0.22 s (it took 7.9 s in
+Release), and 0.07 s for 50; rebuilding the whole panel, solving included,
+0.37 s (it took 7.9 s). Its budgets are lowered to match, and it's no longer known slow.
+Tests: `unite` on touching and separate solids, the same body as joining one at
+a time, and one or no shapes; `findProfiles` on a sketch of 200 shapes with
+holes and four inside a bigger one; an extrude of 20 shapes names every face
+for its own curve; corpus case `unite-touching-cubes`.
 
 A change that changes `sb_model`, `sb_kernel` or naming (parts 5 to 8) gets the
 usual line-by-line review.

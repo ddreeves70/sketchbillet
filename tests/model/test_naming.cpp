@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <numbers>
 #include <set>
 
 #include "sb/kernel_occt/OcctKernel.h"
@@ -144,6 +145,45 @@ TEST_CASE("an extrude names its sides for the sketch lines they came from", "[mo
     REQUIRE(bottom >= 0);
     CHECK(n.faces[static_cast<std::size_t>(top)].starts_with(me + "/end:"));
     CHECK(n.faces[static_cast<std::size_t>(bottom)].starts_with(me + "/start:"));
+}
+
+TEST_CASE("an extrude of many shapes names every face for its own curve", "[model][naming][occt]") {
+    // 20 squares 16 mm, each with a round hole 8 mm across, joined into one body all
+    // at once: each face is still named for the sketch curve it came from.
+    Design d;
+    d.run("feature.add_sketch", {});
+    const auto sketchId = d.last();
+    for (int i = 0; i < 20; ++i) {
+        const double x = 20.0 * (i % 5), y = 20.0 * (i / 5);
+        d.run("sketch.add_rectangle",
+              {{"sketch", sketchId}, {"from", sketch::Point2{x, y}}, {"to", sketch::Point2{x + 16, y + 16}}});
+        d.run("sketch.add_circle",
+              {{"sketch", sketchId}, {"center", sketch::Point2{x + 8, y + 8}}, {"radius", 4.0}});
+    }
+    d.run("feature.add_extrude", {{"sketch", sketchId}, {"distance", 3.0}});
+    const auto extrude = d.last();
+    const auto report = d.rebuild();
+    const auto& n = namesOf(report, extrude);
+    // Per shape: 4 sides, the hole's side, the top and the bottom.
+    REQUIRE(n.faces.size() == 20 * 7);
+    CHECK(unique(n.faces));
+    CHECK(unique(n.edges));
+    CHECK(unique(n.vertices));
+    const std::string me = shortId(extrude.toString());
+    const auto& sketch = static_cast<const SketchFeature&>(d.doc.featureAt(0)).sketch();
+    for (const auto& e : sketch.entities) {
+        INFO(e.name);
+        CHECK(n.find(TopoKind::Face, me + "/side:" + shortId(e.id.toString())) >= 0);
+    }
+    int starts = 0, ends = 0;
+    for (const auto& f : n.faces) {
+        starts += f.starts_with(me + "/start:");
+        ends += f.starts_with(me + "/end:");
+    }
+    CHECK(starts == 20);
+    CHECK(ends == 20);
+    const double volume = 20 * (16 * 16 - std::numbers::pi * 4 * 4) * 3;
+    CHECK(d.kernel->massProps(*report.shapeOf(extrude)).volume == Catch::Approx(volume));
 }
 
 TEST_CASE("names stay the same when sizes change", "[model][naming][occt]") {

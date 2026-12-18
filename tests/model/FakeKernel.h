@@ -30,6 +30,13 @@ public:
         if (r <= 0 || h <= 0) return fail();
         return make(3.0 * r * r * h);  // fake but easy to check
     }
+    kernel::OpResult unite(const std::vector<kernel::ShapeHandle>& shapes) override {
+        ++calls;
+        if (shapes.empty()) return fail();
+        double v = 0;
+        for (const auto& s : shapes) v += volumeOf(s);
+        return make(v);
+    }
     kernel::OpResult boolean(kernel::BoolOp op, const kernel::ShapeHandle& a,
                              const kernel::ShapeHandle& b) override {
         ++calls;

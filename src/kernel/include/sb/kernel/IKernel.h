@@ -54,6 +54,16 @@ public:
     ///         history gives each face's Face in @p a (input 0) or @p b (input 1).
     virtual OpResult boolean(BoolOp op, const ShapeHandle& a, const ShapeHandle& b) = 0;
 
+    /// Joins several shapes into one, all at once. The same as joining each onto
+    /// the ones before with boolean(), but it doesn't make every shape in between,
+    /// so many shapes (an extrude of a sketch with 100 shapes) don't take time
+    /// that grows with the square of how many there are. Shapes that don't touch
+    /// stay separate solids in the one result.
+    /// @param shapes The shapes to join, at least one.
+    /// @return The joined shape, or diagnostics if it failed. Its history gives
+    ///         each face's Face in the shape it came from: input i is shapes[i].
+    virtual OpResult unite(const std::vector<ShapeHandle>& shapes) = 0;
+
     /// Measures the smallest axis-aligned box around a shape.
     /// @param shape The shape to measure.
     /// @return A tight (not padded) bounding box (mm).

@@ -40,7 +40,8 @@ deterministic).
 ```
 
 - **Steps:** `box` (`corner`, `size`), `cylinder` (`base`, `axis`, `radius`, `height`),
-  `union`, `cut`, `intersect` (`a`, `b` are earlier step ids), `move` (`body`, an
+  `union`, `cut`, `intersect` (`a`, `b` are earlier step ids), `unite` (`shapes`, a
+  list of earlier step ids, joined all at once), `move` (`body`, an
   earlier step id; `by`, `turn` in degrees, `axis`, `about`), `face` (`plane`:
   `origin`, `x`, `y`, default the ground; `outer` and optional `holes`: lists of edges,
   each `{"line": [[x, y], [x, y]]}`, `{"arc": {"center": [x, y], "radius": r, "from":
