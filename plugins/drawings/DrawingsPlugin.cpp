@@ -113,8 +113,11 @@ public:
         sync();
     }
 
-    // The sheet tabs as the design has them, and the canvas drawn again.
+    // The sheet tabs as the design has them, and the canvas drawn again. Not
+    // while the panel is hidden: laying out a sheet nobody sees can take seconds
+    // (a big assembly's hidden lines), and showEvent() syncs.
     void sync() {
+        if (!isVisible()) return;
         canvas_->redraw();
         const auto* doc = ctx_.documents().find(ctx_.documents().activeDesign());
         syncing_ = true;
@@ -511,12 +514,17 @@ void registerDrawings(plugin::PluginContext& ctx) {
                    .run = [&ctx] { exportDrawing(ctx, false); },
                    .enabled = hasSheet});
 
-    // The panel's sheet is drawn again when the design changes.
+    // The panel's sheet is drawn again when the design changes: once, when it's
+    // rebuilt. With a kernel a rebuild always follows a change, so the change
+    // itself is skipped (drawing it then would use the old rebuild, and lay the
+    // sheet out twice).
     const auto changed = [] {
         if (panel()) panel()->sync();
     };
     ctx.listen<plugin::RebuildFinished>([changed](const auto&) { changed(); });
-    ctx.listen<plugin::DocumentChanged>([changed](const auto&) { changed(); });
+    ctx.listen<plugin::DocumentChanged>([&ctx, changed](const auto&) {
+        if (!ctx.documents().kernel()) changed();
+    });
     ctx.listen<plugin::ActiveDocumentChanged>([changed](const auto&) {
         if (panel()) panel()->canvas()->showSheet({});
         changed();

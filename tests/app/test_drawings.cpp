@@ -146,6 +146,46 @@ TEST_CASE("the Drawing panel is a tab next to the 3D view, and says how to add a
     CHECK(app.host.toolbarMode().empty());
 }
 
+TEST_CASE("a hidden sheet isn't laid out, and a showing one is laid out once a change", "[app][drawing]") {
+    // Laying out a big assembly's sheet takes seconds; doing it while nobody looks
+    // (and two or three times a change) made opening a 200-part design take 23 s.
+    App app;
+    app.ui.showPanel("sb.drawings.panel");
+    settle();
+    app.trigger("sb.drawings.new_sheet");
+    app.ui.showPanel("sb.viewer.main");
+    settle();
+    REQUIRE_FALSE(app.panel()->isVisible());
+    const int before = app.canvas()->layouts();
+    // Changes while the sheet is hidden: it isn't laid out at all.
+    for (double width : {70.0, 80.0}) {
+        REQUIRE(app.host.documents()
+                    .run(app.file(), "feature.set_value",
+                         {{"feature", app.doc().featureAt(0).id()},
+                          {"setting", std::string("size_x")},
+                          {"value", width}})
+                    .empty());
+        settle();
+    }
+    CHECK(app.canvas()->layouts() == before);
+    // Shown: laid out once, with the last change.
+    app.ui.showPanel("sb.drawings.panel");
+    settle();
+    CHECK(app.canvas()->layouts() == before + 1);
+    REQUIRE(app.canvas()->drawn());
+    CHECK(app.canvas()->drawn()->size.x > 0);
+    // A change while it shows: laid out once more, not twice.
+    REQUIRE(app.host.documents()
+                .run(app.file(), "feature.set_value",
+                     {{"feature", app.doc().featureAt(0).id()},
+                      {"setting", std::string("size_x")},
+                      {"value", 90.0}})
+                .empty());
+    settle();
+    CHECK(app.canvas()->layouts() == before + 2);
+    CHECK(static_cast<const model::BoxFeature&>(app.doc().featureAt(0)).size().x == 90);
+}
+
 TEST_CASE("New drawing sheet adds a sheet and shows it, with a tab for each sheet", "[app][drawing]") {
     App app;
     app.trigger("sb.drawings.new_sheet_model");

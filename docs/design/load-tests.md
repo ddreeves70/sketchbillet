@@ -260,6 +260,28 @@ a time, and one or no shapes; `findProfiles` on a sketch of 200 shapes with
 holes and four inside a bigger one; an extrude of 20 shapes names every face
 for its own curve; corpus case `unite-touching-cubes`.
 
+**As built (Dec 18, 2026), part 8, first half:** the Drawing panel lays out a
+sheet only when it shows, and once a change. While it's hidden it doesn't sync
+(it does when shown), and fitting the sheet waits until the canvas shows. While
+it shows, it skips `DocumentChanged` when there's a kernel, since a rebuild and
+`RebuildFinished` always follow: it used to lay the sheet out twice a change,
+once with the old rebuild. `SheetCanvas::layouts()` counts layouts, for the
+test. In Release, with 200:
+
+| Design, action | Before | After |
+| --- | --- | --- |
+| Robot, open | 22.9 s | 0.03 s |
+| Pegboard, change the last hole | 2.1 s | 0.16 s |
+| Pegboard, undo or redo the first hole's change | 38 s | 15 s |
+| Pegboard, open | 20.6 s | 14.2 s |
+| Pegboard, pick a step | 0.43 s | 0.34 s |
+
+The robot's open and the pegboard's last-hole change are no longer known slow;
+their budgets, and the others', are lowered to match. Left for part 8: the
+hidden lines themselves (showing the robot's sheet takes 9.5 s). Left for part
+7: changing the first hole in Properties still takes 30 s, twice as long as
+undoing it, so the "twice as slow in the app" isn't the drawing.
+
 A change that changes `sb_model`, `sb_kernel` or naming (parts 5 to 8) gets the
 usual line-by-line review.
 
