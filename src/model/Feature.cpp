@@ -73,6 +73,20 @@ Built byDirection(kernel::IKernel& kernel, kernel::OpResult op, const FeatureId&
     return out;
 }
 
+// Whether a cut took nothing away (it missed the body), for a warning. Usually a
+// face of the result comes from the tool alone, like a hole's wall: then it took
+// something, and there's no need to weigh the whole body before and after, which
+// takes longer with every hole the body already has. Otherwise (a miss, or a cut
+// that only took away a separate piece) the volumes decide.
+bool cutNothing(kernel::IKernel& kernel, const kernel::ShapeHandle& body, const kernel::OpResult& cut) {
+    for (const auto& origins : cut.history.faces) {
+        if (!origins.empty() &&
+            std::all_of(origins.begin(), origins.end(), [](const kernel::Origin& o) { return o.input == 1; }))
+            return false;
+    }
+    return std::abs(kernel.massProps(cut.shape).volume - kernel.massProps(body).volume) < 1e-9;
+}
+
 Built missingInput() {
     Built b;
     b.op.issues.push_back({"feature.input_missing",
@@ -383,7 +397,7 @@ Built combineWithBody(kernel::IKernel& kernel, const ResultLookup& earlier, Buil
                 " Check that they touch, or " + tryHint + ".");
     }
     Diagnostics notes;
-    if (cut && std::abs(kernel.massProps(combined.shape).volume - kernel.massProps(*target).volume) < 1e-9) {
+    if (cut && cutNothing(kernel, *target, combined)) {
         // A cut that misses changes nothing: usually it goes the wrong way.
         notes.push_back({verb + ".cut_missed",
                          Severity::Warning,
@@ -1491,15 +1505,15 @@ Built HoleFeature::build(kernel::IKernel& kernel, const ResultLookup& earlier) c
             const auto c = static_cast<std::size_t>(edgeCurves[e].front().index);
             return c < roles.size() && !roles[c].empty() ? me + "/" + roles[c] + ":" + h.id : std::string();
         });
-        const double before = kernel.massProps(out.op.shape).volume;
         auto cut = kernel.boolean(kernel::BoolOp::Cut, out.op.shape, named.op.shape);
         if (!cut.ok()) {
             return stepFailed("hole.cut_failed",
                               name() + " couldn't drill its hole " + h.label + ". Check it's on the body.");
         }
         tools.push_back({named.op.shape, named.names, true});
+        const bool missed = cutNothing(kernel, out.op.shape, cut);
         auto next = carried(kernel, std::move(cut), {out.names.get(), named.names.get()}, id());
-        if (std::abs(kernel.massProps(next.op.shape).volume - before) < 1e-9) {
+        if (missed) {
             notes.push_back(
                 {"hole.missed",
                  Severity::Warning,
@@ -1688,7 +1702,6 @@ Built copyInto(kernel::IKernel& kernel, const ResultLookup& earlier, const Featu
         for (const auto* tool : tools) {
             auto copy = movedCopy(kernel, tool->shape, tool->names.get(), c, id);
             if (!copy.op.ok()) return copy;
-            const double before = kernel.massProps(out.op.shape).volume;
             auto done = kernel.boolean(tool->cut ? kernel::BoolOp::Cut : kernel::BoolOp::Union, out.op.shape,
                                        copy.op.shape);
             if (!done.ok()) {
@@ -1696,8 +1709,9 @@ Built copyInto(kernel::IKernel& kernel, const ResultLookup& earlier, const Featu
                     verb + ".combine_failed",
                     name + " couldn't " + (tool->cut ? "cut" : "join") + " its " + c.label + ". " + hint);
             }
+            const bool missed = tool->cut && cutNothing(kernel, out.op.shape, done);
             auto next = carried(kernel, std::move(done), {out.names.get(), copy.names.get()}, id);
-            if (tool->cut && std::abs(kernel.massProps(next.op.shape).volume - before) < 1e-9) {
+            if (missed) {
                 notes.push_back({verb + ".copy_missed",
                                  Severity::Warning,
                                  name + "'s " + c.label + " isn't on the body, so it cut nothing. " + hint,

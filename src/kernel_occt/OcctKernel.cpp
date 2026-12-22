@@ -120,6 +120,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 
@@ -745,6 +746,46 @@ private:
     static constexpr std::size_t kMeasuredKept = 16;
     mutable std::mutex massMutex_;
     mutable std::vector<Measured> measured_;
+
+    // Faces measured lately (elements()), by the face's own data. A step's result
+    // keeps most of its input's faces as they were, the very same faces (Booleans
+    // run non-destructively), so a 200-hole plate's hole walls aren't measured
+    // again for every hole after them. A kept face holds on to its data, so no
+    // other face can take its place; faces are never changed in place (see
+    // IKernel), so what was measured stays right. Cleared when full.
+    struct FaceMeasured {
+        TopoDS_Face face;
+        ElementInfo info;
+    };
+    static constexpr std::size_t kFacesKept = 50'000;
+    mutable std::mutex faceMutex_;
+    mutable std::unordered_map<const void*, std::vector<FaceMeasured>> faces_;
+    mutable std::size_t facesKept_ = 0;
+
+    ElementInfo measuredFace(const TopoDS_Face& face) const {
+        const void* key = face.TShape().get();
+        {
+            std::lock_guard lock(faceMutex_);
+            if (auto it = faces_.find(key); it != faces_.end()) {
+                for (const auto& m : it->second) {
+                    if (m.face.IsEqual(face)) return m.info;  // same data, place and side
+                }
+            }
+        }
+        ElementInfo info = faceInfo(face);  // outside the lock: it takes a while
+        std::lock_guard lock(faceMutex_);
+        if (facesKept_ >= kFacesKept) {
+            faces_.clear();
+            facesKept_ = 0;
+        }
+        auto& same = faces_[key];
+        if (std::none_of(same.begin(), same.end(),
+                         [&](const FaceMeasured& m) { return m.face.IsEqual(face); })) {
+            same.push_back({face, info});
+            ++facesKept_;
+        }
+        return info;
+    }
 
 public:
     OpResult makeBox(const Point3& c, double dx, double dy, double dz) override {
@@ -2709,7 +2750,7 @@ public:
         try {
             const Maps maps(*s);
             for (int i = 1; i <= maps.faces.Extent(); ++i)
-                out.faces.push_back(faceInfo(TopoDS::Face(maps.faces(i))));
+                out.faces.push_back(measuredFace(TopoDS::Face(maps.faces(i))));
             TopTools_IndexedDataMapOfShapeListOfShape edgeToFaces;
             TopExp::MapShapesAndAncestors(*s, TopAbs_EDGE, TopAbs_FACE, edgeToFaces);
             for (int i = 1; i <= maps.edges.Extent(); ++i) {
