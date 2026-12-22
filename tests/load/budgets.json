@@ -3,9 +3,9 @@
   "pegboard": {
     "edit_first": {
       "small": 2,
-      "full": 52,
-      "growth": 4.5,
-      "known_slow": "part 7: changing the first hole rebuilds every Hole step after it"
+      "full": 33,
+      "growth": 7.0,
+      "known_slow": "not planned yet: changing the first hole rebuilds every Hole step after it, each a Boolean on a plate with more holes"
     },
     "edit_last": {
       "small": 2,
@@ -39,15 +39,15 @@
     },
     "rebuild": {
       "small": 2,
-      "full": 52,
-      "growth": 5,
-      "known_slow": "part 7: each Hole step cuts a plate with more holes, so each takes longer"
+      "full": 28,
+      "growth": 7.0,
+      "known_slow": "not planned yet: each Hole step cuts a plate with more holes, and OCCT's Boolean takes longer on a face with more holes (part 7a took out the rest)"
     },
     "redo": {
       "small": 2,
-      "full": 52,
-      "growth": 4.5,
-      "known_slow": "part 7: redoing the change to the first hole rebuilds every Hole step after it"
+      "full": 27,
+      "growth": 5.0,
+      "known_slow": "not planned yet: redoing the change to the first hole rebuilds every Hole step after it, each a Boolean on a plate with more holes"
     },
     "save": {
       "small": 2,
@@ -56,17 +56,17 @@
     },
     "undo": {
       "small": 2,
-      "full": 52,
-      "growth": 5,
-      "known_slow": "part 7: undoing the change to the first hole rebuilds every Hole step after it"
+      "full": 30,
+      "growth": 6.0,
+      "known_slow": "not planned yet: undoing the change to the first hole rebuilds every Hole step after it, each a Boolean on a plate with more holes"
     }
   },
   "pattern_plate": {
     "edit_hole": {
       "small": 2,
-      "full": 57,
-      "growth": 5,
-      "known_slow": "part 7: the pattern cuts its copies one at a time"
+      "full": 32,
+      "growth": 5.5,
+      "known_slow": "part 7b: the pattern cuts its copies one at a time"
     },
     "export_step": {
       "small": 2,
@@ -89,21 +89,21 @@
     },
     "rebuild": {
       "small": 2,
-      "full": 56,
-      "growth": 5,
-      "known_slow": "part 7: the pattern cuts its copies one at a time"
+      "full": 31,
+      "growth": 6.0,
+      "known_slow": "part 7b: the pattern cuts its copies one at a time"
     },
     "rebuild_holes": {
       "small": 2,
-      "full": 52,
-      "growth": 4.5,
-      "known_slow": "part 7: the pattern cuts its copies one at a time"
+      "full": 31,
+      "growth": 6.5,
+      "known_slow": "part 7b: the pattern cuts its copies one at a time"
     },
     "redo": {
       "small": 2,
-      "full": 56,
-      "growth": 4.5,
-      "known_slow": "part 7: the pattern cuts its copies one at a time"
+      "full": 36,
+      "growth": 6.5,
+      "known_slow": "part 7b: the pattern cuts its copies one at a time"
     },
     "save": {
       "small": 2,
@@ -112,9 +112,9 @@
     },
     "undo": {
       "small": 2,
-      "full": 59,
-      "growth": 5,
-      "known_slow": "part 7: the pattern cuts its copies one at a time"
+      "full": 31,
+      "growth": 6.0,
+      "known_slow": "part 7b: the pattern cuts its copies one at a time"
     }
   },
   "traced_panel": {
@@ -290,9 +290,9 @@
   "app_pegboard": {
     "edit_first": {
       "small": 2,
-      "full": 91,
+      "full": 38,
       "growth": 4.5,
-      "known_slow": "part 7: every Hole step after it is drilled again; and a change made in Properties takes twice as long as undoing it (30 s against 15 s for 200 holes), not known why yet"
+      "known_slow": "every Hole step after it is drilled again, each a Boolean on a plate with more holes (not planned yet); and a change made in Properties takes longer than undoing it (12.5 s against 8.3 s for 200 holes), not known why yet: part 7c"
     },
     "edit_first_freeze": {
       "small": 2,
@@ -317,9 +317,9 @@
     },
     "open": {
       "small": 2,
-      "full": 40,
+      "full": 23,
       "growth": 4,
-      "known_slow": "part 7: the rebuild of 200 Hole steps"
+      "known_slow": "not planned yet: the rebuild of 200 Hole steps, each a Boolean on a plate with more holes"
     },
     "open_freeze": {
       "small": 2,
@@ -365,9 +365,9 @@
     },
     "redo": {
       "small": 2,
-      "full": 44,
-      "growth": 4.5,
-      "known_slow": "part 7: every Hole step after the first is drilled again"
+      "full": 31,
+      "growth": 6.5,
+      "known_slow": "not planned yet: every Hole step after the first is drilled again, each a Boolean on a plate with more holes"
     },
     "redo_freeze": {
       "small": 2,
@@ -407,9 +407,9 @@
     },
     "undo": {
       "small": 2,
-      "full": 45,
-      "growth": 4.5,
-      "known_slow": "part 7: every Hole step after the first is drilled again"
+      "full": 25,
+      "growth": 5.5,
+      "known_slow": "not planned yet: every Hole step after the first is drilled again, each a Boolean on a plate with more holes"
     },
     "undo_freeze": {
       "small": 2,
