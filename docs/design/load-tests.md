@@ -303,6 +303,29 @@ background, not yet switched on in the app.
 Next, 6b: the 3D view and exports mesh shapes on the window's thread, writing
 into OCCT data a background rebuild may be reading. Then 6c switches the app on.
 
+**As built (Dec 22, 2026), part 6b:** kernel operations never write into the
+shapes they're given, now a rule in `IKernel`'s documentation. Three broke it:
+
+- **Meshing** (`tessellate()`, STL export) put triangles on the shape itself. It
+  now meshes a copy with its own faces and edges (the 3D view already drew a
+  copy).
+- **Booleans** let OCCT raise their inputs' tolerances to make them meet. The
+  Booleans on other steps' shapes (Boolean, `unite`, rib, thread) now run
+  non-destructively. No result, name or corpus value changed.
+- **Shell** (OCCT's thick solid) raised its input's tolerances. It hollows out
+  a copy, with its faces in the same order, so face numbers hold.
+
+`occtFingerprint()` (in `sb/kernel_occt/OcctShape.h`) sums up what an
+operation could change in place: tolerances, each edge's curves, which faces
+carry triangles. `test_inputs_unchanged_occt.cpp` runs every operation on shapes
+made by operations and checks their fingerprints don't change. Without the
+fixes it fails on meshing, `unite` and shell. A stress test rebuilds a 20-hole
+plate in the background twelve times while the test thread meshes, measures,
+exports and projects the last rebuild's shapes, and checks the result is right
+and the same as a rebuild in place. It and the background tests pass under
+ThreadSanitizer, which sees our code but not inside OCCT (a system library);
+the fingerprint test is what checks OCCT's side.
+
 A change that changes `sb_model`, `sb_kernel` or naming (parts 5 to 8) gets the
 usual line-by-line review.
 

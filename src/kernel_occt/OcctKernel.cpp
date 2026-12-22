@@ -11,6 +11,7 @@
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
@@ -39,6 +40,7 @@
 #include <BRepPrimAPI_MakeRevol.hxx>
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
+#include <BRep_TEdge.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
 #include <GC_MakeArcOfCircle.hxx>
@@ -124,6 +126,28 @@
 namespace sb::kernel {
 
 namespace {
+
+// Runs a Boolean without writing into its inputs: by default OCCT may raise their
+// tolerances to make them meet, but the inputs are other steps' shapes, which
+// another thread may be reading (a background rebuild, or the window's).
+template <class Op>
+void buildApart(Op& alg, const TopoDS_Shape& a, const TopoDS_Shape& b) {
+    TopTools_ListOfShape arguments, tools;
+    arguments.Append(a);
+    tools.Append(b);
+    alg.SetArguments(arguments);
+    alg.SetTools(tools);
+    alg.SetNonDestructive(Standard_True);
+    alg.Build();
+}
+
+// A copy of a shape to work on in place: its own faces and edges, in the same
+// order, sharing the curves and surfaces. Meshing writes triangles into the faces
+// it meshes, and some OCCT tools raise tolerances, but the shape's own faces may
+// be read by another thread (see buildApart()).
+TopoDS_Shape ownCopy(const TopoDS_Shape& s) {
+    return BRepBuilderAPI_Copy(s, Standard_False, Standard_False).Shape();
+}
 
 // OCCT's private shape representation behind a ShapeHandle.
 struct OcctShape final : ShapeImpl {
@@ -1532,7 +1556,8 @@ public:
                 }
                 from.push_back({slab.FirstShape(), {0, OriginKind::Start, -1}});
                 from.push_back({slab.LastShape(), {0, OriginKind::End, -1}});
-                BRepAlgoAPI_Cut cut(slab.Shape(), *target);
+                BRepAlgoAPI_Cut cut;
+                buildApart(cut, slab.Shape(), *target);
                 if (!cut.IsDone()) return std::nullopt;
                 for (TopExp_Explorer ex(cut.Shape(), TopAbs_SOLID); ex.More(); ex.Next()) {
                     const TopoDS_Shape& piece = ex.Current();
@@ -1946,7 +1971,8 @@ public:
                 tool = both.Shape();
             }
 
-            BRepAlgoAPI_Cut cut(*s, tool);
+            BRepAlgoAPI_Cut cut;
+            buildApart(cut, *s, tool);
             const auto bad = [] {
                 return failed(
                     "kernel.thread.failed",
@@ -2011,8 +2037,13 @@ public:
     }
 
     OpResult shell(const ShapeHandle& shape, const std::vector<int>& faces, double thickness) override {
-        const TopoDS_Shape* s = unwrap(shape);
-        if (!s) return failed("kernel.shell.input", "Shell needs a valid body.");
+        const TopoDS_Shape* given = unwrap(shape);
+        if (!given) return failed("kernel.shell.input", "Shell needs a valid body.");
+        // OCCT's thick solid raises its input's tolerances: hollow out a copy (its own
+        // faces and edges, in the same order, so face numbers and history hold), not
+        // the body another thread may be reading (see buildApart()).
+        const TopoDS_Shape own = ownCopy(*given);
+        const TopoDS_Shape* s = &own;
         if (faces.empty()) {
             return failed("kernel.shell.faces",
                           "Shell needs at least one face to leave open, like the top of a box. Pick a face.");
@@ -2108,15 +2139,18 @@ public:
             };
             switch (op) {
                 case BoolOp::Union: {
-                    BRepAlgoAPI_Fuse alg(*sa, *sb);
+                    BRepAlgoAPI_Fuse alg;
+                    buildApart(alg, *sa, *sb);
                     return run(alg);
                 }
                 case BoolOp::Cut: {
-                    BRepAlgoAPI_Cut alg(*sa, *sb);
+                    BRepAlgoAPI_Cut alg;
+                    buildApart(alg, *sa, *sb);
                     return run(alg);
                 }
                 case BoolOp::Intersect: {
-                    BRepAlgoAPI_Common alg(*sa, *sb);
+                    BRepAlgoAPI_Common alg;
+                    buildApart(alg, *sa, *sb);
                     return run(alg);
                 }
             }
@@ -2151,6 +2185,7 @@ public:
             BRepAlgoAPI_Fuse alg;
             alg.SetArguments(arguments);
             alg.SetTools(tools);
+            alg.SetNonDestructive(Standard_True);  // as buildApart()
             alg.Build();
             if (!alg.IsDone() || alg.Shape().IsNull()) {
                 return failed("kernel.unite.failed",
@@ -2303,8 +2338,10 @@ public:
 
     Mesh tessellate(const ShapeHandle& h, const MeshQuality& q) const override {
         Mesh mesh;
-        const TopoDS_Shape* s = unwrap(h);
-        if (!s) return mesh;
+        const TopoDS_Shape* given = unwrap(h);
+        if (!given) return mesh;
+        const TopoDS_Shape copy = ownCopy(*given);
+        const TopoDS_Shape* s = &copy;
         BRepMesh_IncrementalMesh mesher(*s, q.linearDeflection, Standard_False, q.angularDeflection);
         for (TopExp_Explorer ex(*s, TopAbs_FACE); ex.More(); ex.Next()) {
             const TopoDS_Face& face = TopoDS::Face(ex.Current());
@@ -2339,10 +2376,11 @@ public:
         try {
             switch (format) {
                 case ExportFormat::Stl: {
-                    BRepMesh_IncrementalMesh mesher(*s, 0.05, Standard_False, 0.35);
+                    const TopoDS_Shape copy = ownCopy(*s);
+                    BRepMesh_IncrementalMesh mesher(copy, 0.05, Standard_False, 0.35);
                     StlAPI_Writer writer;
                     writer.ASCIIMode() = Standard_False;
-                    if (!writer.Write(*s, file.c_str())) {
+                    if (!writer.Write(copy, file.c_str())) {
                         return {error("export.stl.failed", "The STL file could not be written.", file)};
                     }
                     return {};
@@ -2711,6 +2749,29 @@ public:
 
 const TopoDS_Shape* occtShape(const ShapeHandle& shape) {
     return unwrap(shape);
+}
+
+std::string occtFingerprint(const ShapeHandle& shape) {
+    const TopoDS_Shape* s = unwrap(shape);
+    if (!s) return {};
+    std::ostringstream out;
+    out.precision(17);
+    TopTools_IndexedMapOfShape vertices, edges, faces;
+    TopExp::MapShapes(*s, TopAbs_VERTEX, vertices);
+    TopExp::MapShapes(*s, TopAbs_EDGE, edges);
+    TopExp::MapShapes(*s, TopAbs_FACE, faces);
+    for (int i = 1; i <= vertices.Extent(); ++i)
+        out << "v" << BRep_Tool::Tolerance(TopoDS::Vertex(vertices(i))) << ";";
+    for (int i = 1; i <= edges.Extent(); ++i) {
+        const auto& tedge = *Handle(BRep_TEdge)::DownCast(edges(i).TShape());
+        out << "e" << tedge.Tolerance() << "," << tedge.Curves().Size() << ";";
+    }
+    for (int i = 1; i <= faces.Extent(); ++i) {
+        const TopoDS_Face& f = TopoDS::Face(faces(i));
+        TopLoc_Location where;
+        out << "f" << BRep_Tool::Tolerance(f) << "," << !BRep_Tool::Triangulation(f, where).IsNull() << ";";
+    }
+    return out.str();
 }
 
 std::unique_ptr<IKernel> makeOcctKernel() {
