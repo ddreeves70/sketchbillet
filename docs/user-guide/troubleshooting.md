@@ -143,6 +143,20 @@ Each message says what's wrong and how to fix it. The codes:
 
 The [Parameters](parameters.md) page has what a formula can have.
 
+## A big design is slow
+
+A change to an early step makes every step after it build again. With
+hundreds of holes or a long timeline that can take 10 s or more. The window
+keeps working while it rebuilds (the status bar says **Rebuilding...**), but
+you wait for the new shape. To make it quicker while you work:
+
+- Roll back the [timeline](timeline.md) to the step you're changing. The steps
+  after the marker don't build until you roll forward.
+- In the timeline, right-click a slow step, like a pattern of 200 holes, and pick **Turn off**
+  while you work on the rest. Turn it on again when you're done.
+- Use a smaller count while you design, like 4 holes not 200, as a
+  [parameter](parameters.md), and set the real number at the end.
+
 ## A plugin didn't load
 
 Run [`sketchbillet_cli plugins`](../cli/plugins.md): it lists each plugin with the reason.

@@ -182,6 +182,12 @@ void DemoPlayer::fail(const QString& why) {
 
 void DemoPlayer::next() {
     if (!problem_.isEmpty()) return;
+    // Like a student, it lets the design finish rebuilding before the next step
+    // (it may click what the rebuild makes).
+    if (shell_.rebuilding()) {
+        QTimer::singleShot(20, this, [this] { next(); });
+        return;
+    }
     if (at_ >= steps_.size()) {
         QTimer::singleShot(ms(1.5), this, [this] {
             log(QStringLiteral("end"));

@@ -16,6 +16,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QHBoxLayout>
 #include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -26,6 +27,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScreen>
@@ -33,6 +35,7 @@
 #include <QStatusBar>
 #include <QStyle>
 #include <QTabBar>
+#include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
 
@@ -218,6 +221,30 @@ Shell::Shell(plugin::PluginHost& host, AppUi& ui, QSettings& settings, QWidget* 
     problemLabel_->setObjectName(QStringLiteral("sb.shell.problems"));
     problemLabel_->setStyleSheet(QStringLiteral("color: #c42b1c"));
     statusBar()->addWidget(problemLabel_, 1);
+    // While a design rebuilds in the background: shown only once it's taken 0.3 s,
+    // so quick changes don't flicker it.
+    rebuildingBox_ = new QWidget(this);
+    rebuildingBox_->setObjectName(QStringLiteral("sb.shell.rebuilding"));
+    {
+        auto* row = new QHBoxLayout(rebuildingBox_);
+        row->setContentsMargins(0, 0, 0, 0);
+        auto* busy = new QProgressBar(rebuildingBox_);
+        busy->setRange(0, 0);  // moving to and fro: busy, for as long as it takes
+        busy->setMaximumWidth(80);
+        busy->setMaximumHeight(12);
+        busy->setTextVisible(false);
+        row->addWidget(new QLabel(tr("Rebuilding..."), rebuildingBox_));
+        row->addWidget(busy);
+        rebuildingBox_->setToolTip(
+            tr("SketchBillet is working out your design's new shape. You can keep working: "
+               "a new change starts it again from there."));
+    }
+    rebuildingBox_->hide();
+    statusBar()->addPermanentWidget(rebuildingBox_);
+    rebuildingTimer_ = new QTimer(this);
+    rebuildingTimer_->setSingleShot(true);
+    rebuildingTimer_->setInterval(300);
+    connect(rebuildingTimer_, &QTimer::timeout, this, [this] { showRebuilding(); });
     const auto v = sb::version();
     statusBar()->addPermanentWidget(new QLabel(
         tr("SketchBillet %1").arg(QString::fromUtf8(v.data(), static_cast<qsizetype>(v.size()))), this));
@@ -237,9 +264,14 @@ Shell::Shell(plugin::PluginHost& host, AppUi& ui, QSettings& settings, QWidget* 
     };
     subs_.push_back(host_.events().subscribe<DocumentChanged>([this, later](const DocumentChanged& e) {
         problemLabel_->clear();  // a change replaces the old problems
+        // The rebuild starts just after this: say so if it's still going in 0.3 s.
+        rebuildingTimer_->start();
         later(e);
     }));
-    subs_.push_back(host_.events().subscribe<RebuildFinished>(later));
+    subs_.push_back(host_.events().subscribe<RebuildFinished>([this, later](const RebuildFinished& e) {
+        showRebuilding();
+        later(e);
+    }));
     subs_.push_back(host_.events().subscribe<ActiveDocumentChanged>(later));
     subs_.push_back(host_.events().subscribe<SelectionChanged>(later));
     subs_.push_back(host_.events().subscribe<PickModeChanged>(later));
@@ -1306,6 +1338,7 @@ Diagnostics Shell::importPart(const std::filesystem::path& path) {
     }
     design = docs.find(doc);
     if (design && design->featureCount() > before) {
+        docs.waitForRebuilds();  // to say if the file had no part it could read
         const auto& step = design->featureAt(design->featureCount() - 1);
         host_.selection().set(doc, {step.id()});  // Properties shows it, with Reload from file
         const auto* report = docs.lastRebuild(doc);
@@ -1388,9 +1421,20 @@ std::optional<std::pair<std::string, QString>> Shell::bodyToUse(const model::Reb
     return std::nullopt;
 }
 
+void Shell::showRebuilding() {
+    const bool on = rebuilding();
+    rebuildingBox_->setVisible(on);
+    if (!on) rebuildingTimer_->stop();
+}
+
+bool Shell::rebuilding() const {
+    return host_.documents().rebuilding(activeDesign());
+}
+
 model::PrintCheckResult Shell::checkForPrinting() {
     model::PrintCheckResult result;
     auto& docs = host_.documents();
+    docs.waitForRebuilds();  // checks the design as it is now
     const auto* doc = docs.find(activeDesign());
     const auto* report = docs.lastRebuild(activeDesign());
     const auto* kernel = docs.kernel();
@@ -1419,6 +1463,7 @@ Diagnostics Shell::exportDesign(const std::filesystem::path& path) {
         return problems;
     };
     auto& docs = host_.documents();
+    docs.waitForRebuilds();  // exports the design as it is now
     const DocId id = activeDesign();
     const auto* doc = docs.find(id);
     const auto* report = docs.lastRebuild(id);

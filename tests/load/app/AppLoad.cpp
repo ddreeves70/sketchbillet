@@ -42,6 +42,10 @@ App::App() : kernel(kernel::makeOcctKernel()), solver(sketch::makePlaneGcsSolver
           plugins::timelinePlugin, plugins::measurePlugin, plugins::drawingsPlugin})
         host->addBuiltin(make());
     host->loadAll();
+    // Rebuilding in the background, as the app does (apps/sketchbillet/main.cpp).
+    host->documents().setBackground([](std::function<void()> work) {
+        QMetaObject::invokeMethod(qApp, std::move(work), Qt::QueuedConnection);
+    });
     shell = std::make_unique<app::Shell>(*host, ui, settings);
     shell->askUnsaved = [](const QString&) { return app::Shell::Unsaved::Discard; };
     shell->resize(1280, 800);
@@ -93,7 +97,9 @@ FreezeWatch::Times FreezeWatch::run(const std::function<void()>& work, const std
     const QDeadlineTimer limit(600'000);
     while (!done()) {
         if (limit.hasExpired()) FAIL("it didn't finish in 10 minutes");
-        QApplication::processEvents(QEventLoop::AllEvents, 10);
+        // Sleeps until something happens (the watch's timer wakes it every 10 ms):
+        // spinning would take a core from a rebuild in the background.
+        QApplication::processEvents(QEventLoop::AllEvents | QEventLoop::WaitForMoreEvents);
         tick();
     }
     Times times;

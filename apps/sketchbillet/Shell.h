@@ -21,6 +21,7 @@
 
 class QAction;
 class QLabel;
+class QTimer;
 class QMenu;
 class QSettings;
 
@@ -151,6 +152,11 @@ public:
 
     // True if edges (not faces) are picked.
     bool pickedEdges() const;
+
+    // True while the active design rebuilds in the background (main.cpp turns
+    // that on with DocumentList::setBackground()). After 0.3 s of it, the status
+    // bar says so.
+    bool rebuilding() const;
     // Whether some edges or faces (`kind`) are picked, and nothing else.
     bool pickedOnly(kernel::TopoKind kind) const;
 
@@ -236,6 +242,9 @@ private:
     std::vector<QString> overlayOrder_;  // as the plugins added them: the order they stack in  // panel id ->
                                          // how many copies were opened
     QLabel* problemLabel_ = nullptr;
+    QWidget* rebuildingBox_ = nullptr;   // "Rebuilding..." in the status bar
+    QTimer* rebuildingTimer_ = nullptr;  // shows it once a rebuild has taken 0.3 s
+    void showRebuilding();
     Ribbon* ribbon_ = nullptr;     // the toolbar: tabs of panels (Ribbon.h)
     QMenu* windowMenu_ = nullptr;  // View > Panels: show and hide panels
     QMenu* layoutMenu_ = nullptr;  // View > Layout: saved layouts

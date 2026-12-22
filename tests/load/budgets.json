@@ -296,9 +296,9 @@
     },
     "edit_first_freeze": {
       "small": 2,
-      "full": 91,
-      "growth": 4.5,
-      "known_slow": "part 7, as edit first; part 6 moves rebuilding off the window's thread"
+      "full": 1,
+      "growth": 3,
+      "known_slow": "not planned yet: when a rebuild finishes, the window redraws the new shape and refills its panels in one go (about 0.3 s for 200 holes); the rebuild itself runs in the background (part 6)"
     },
     "edit_last": {
       "small": 2,
@@ -309,7 +309,7 @@
       "small": 2,
       "full": 1,
       "growth": 3,
-      "known_slow": "part 6: a change freezes the window for as long as its rebuild"
+      "known_slow": "not planned yet: when a rebuild finishes, the window redraws the new shape and refills its panels in one go (about 0.3 s for 200 holes); the rebuild itself runs in the background (part 6)"
     },
     "memory_mb": {
       "small": 500,
@@ -317,15 +317,15 @@
     },
     "open": {
       "small": 2,
-      "full": 43,
+      "full": 40,
       "growth": 4,
       "known_slow": "part 7: the rebuild of 200 Hole steps"
     },
     "open_freeze": {
       "small": 2,
-      "full": 42,
-      "growth": 4.5,
-      "known_slow": "part 7: the rebuild of 200 Hole steps; part 6 moves rebuilding off the window's thread"
+      "full": 1,
+      "growth": 3,
+      "known_slow": "not planned yet: when a rebuild finishes, the window redraws the new shape and refills its panels in one go (about 0.3 s for 200 holes); the rebuild itself runs in the background (part 6)"
     },
     "pick_face": {
       "small": 2,
@@ -353,7 +353,7 @@
     },
     "pick_step": {
       "small": 2,
-      "full": 1.1,
+      "full": 1,
       "growth": 3,
       "known_slow": "not planned yet: picking a step freezes the window for 0.3 s with 200 holes"
     },
@@ -365,15 +365,15 @@
     },
     "redo": {
       "small": 2,
-      "full": 46,
+      "full": 44,
       "growth": 4.5,
       "known_slow": "part 7: every Hole step after the first is drilled again"
     },
     "redo_freeze": {
       "small": 2,
-      "full": 46,
-      "growth": 4.5,
-      "known_slow": "part 7, as redo; part 6 moves rebuilding off the window's thread"
+      "full": 1,
+      "growth": 3,
+      "known_slow": "not planned yet: when a rebuild finishes, the window redraws the new shape and refills its panels in one go (about 0.3 s for 200 holes); the rebuild itself runs in the background (part 6)"
     },
     "scroll_timeline": {
       "small": 2,
@@ -407,15 +407,15 @@
     },
     "undo": {
       "small": 2,
-      "full": 46,
+      "full": 45,
       "growth": 4.5,
       "known_slow": "part 7: every Hole step after the first is drilled again"
     },
     "undo_freeze": {
       "small": 2,
-      "full": 46,
-      "growth": 4.5,
-      "known_slow": "part 7, as undo; part 6 moves rebuilding off the window's thread"
+      "full": 1,
+      "growth": 3,
+      "known_slow": "not planned yet: when a rebuild finishes, the window redraws the new shape and refills its panels in one go (about 0.3 s for 200 holes); the rebuild itself runs in the background (part 6)"
     }
   },
   "app_robot": {
