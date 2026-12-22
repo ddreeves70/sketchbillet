@@ -326,6 +326,32 @@ and the same as a rebuild in place. It and the background tests pass under
 ThreadSanitizer, which sees our code but not inside OCCT (a system library);
 the fingerprint test is what checks OCCT's side.
 
+**As built (Dec 22, 2026), part 6c:** the desktop app rebuilds in the
+background (`main.cpp` turns it on, posting finished rebuilds back to the
+window's thread; `--smoke-test`, `--time-frames` and `--screenshot` keep
+rebuilding in place, so what they measure or draw is finished). While a
+rebuild runs:
+
+- The status bar shows "Rebuilding..." with a busy bar, after 0.3 s, so quick
+  changes don't flicker it.
+- Properties says "working it out..." for a step the last rebuild doesn't
+  have yet, not "didn't build".
+- Import, the print check and export wait for the rebuild first, so they use
+  the design as it is now. The demo player waits too.
+- Another change stops the rebuild and starts a new one (6a).
+
+The app load tests run the same way. At full size (200 holes) the window now
+freezes about 0.3 s on open, undo, redo and editing the first step, down from
+the whole rebuild (13 to 31 s); the freezes' ceilings came down to the 1 s
+floor and their growth limits to 3. What's left is the window catching up when
+a rebuild lands: it redraws the new shape and refills its panels at once (not
+planned yet). The rebuilds themselves are as slow as before (part 7). The
+fixture's wait loop now sleeps between events instead of spinning, which took
+a core from the rebuild; open's growth went from 4.3 back to 3.7, under its
+limit of 4. `tests/app/test_background.cpp` checks the window stays live
+while a slow solver takes 0.8 s a sketch, the indicator, Properties and that
+export waits.
+
 A change that changes `sb_model`, `sb_kernel` or naming (parts 5 to 8) gets the
 usual line-by-line review.
 

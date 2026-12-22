@@ -18,6 +18,10 @@
 //   sketchbillet --settings file.ini         keep layouts in this file instead of the user's settings
 //   sketchbillet --screenshot out.png        save a picture of the window and quit
 //   sketchbillet --smoke-test                build the window, check it, and quit (CI)
+//
+// Designs rebuild in the background (the window stays live), except with
+// --screenshot, --smoke-test and --time-frames, which want the finished shapes.
+//
 //   sketchbillet --time-frames 120           turn the 3D view once around the design in 120
 //                                      frames, say how fast it drew them, and quit
 //                                      (FrameTimer.h; tools/load/frames.py): 0 timed,
@@ -62,6 +66,7 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -291,6 +296,18 @@ int main(int argc, char** argv) {
 
     sb::app::Shell shell(host, ui, *settings);
     shell.setSamplesFolder(samplesFolder());
+
+    // Designs rebuild on a thread of their own, so the window stays live while a
+    // big one works out its shape (DocumentList::setBackground()). Not in a run
+    // that opens, acts and quits: it wants the finished shapes straight away.
+    const bool quits = args.contains(QStringLiteral("--smoke-test")) ||
+                       !option(args, QStringLiteral("--time-frames")).isEmpty() ||
+                       !option(args, QStringLiteral("--screenshot")).isEmpty();
+    if (!quits) {
+        host.documents().setBackground([](std::function<void()> work) {
+            QMetaObject::invokeMethod(qApp, std::move(work), Qt::QueuedConnection);
+        });
+    }
 
     // Designs to open, each in its own tab: every .sb file named, with --open or
     // without (as when several are opened together from the file manager). No

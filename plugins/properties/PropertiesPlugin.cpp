@@ -1129,7 +1129,9 @@ private:
                     constraints->setText(QString::number(sk.sketch().constraints.size()));
                     const auto* report = ctx_.documents().lastRebuild(ctx_.selection().doc());
                     const auto* r = report ? report->result(g.id()) : nullptr;
-                    if (!r || !r->sketch || r->sketch->freedom < 0) {
+                    if (!r && ctx_.documents().rebuilding(ctx_.selection().doc())) {
+                        freedom->setText(tr("working it out..."));
+                    } else if (!r || !r->sketch || r->sketch->freedom < 0) {
                         freedom->setText(tr("unknown: the sketch didn't solve"));
                     } else if (r->sketch->freedom == 0) {
                         freedom->setText(tr("0: fully constrained"));
@@ -2481,7 +2483,10 @@ private:
             const auto* shape = report ? report->shapeOf(g.id()) : nullptr;
             const auto* kernel = ctx_.documents().kernel();
             if (!shape || !kernel) {
-                const QString none = tr("none: this step didn't build");
+                // Not built yet, while the design rebuilds in the background: it will be.
+                const QString none = ctx_.documents().rebuilding(ctx_.selection().doc())
+                                         ? tr("working it out...")
+                                         : tr("none: this step didn't build");
                 volume->setText(none);
                 mass->setText(none);
                 cost->setText(none);

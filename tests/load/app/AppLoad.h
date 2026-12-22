@@ -24,7 +24,8 @@ class QTreeWidget;
 
 namespace sb::load {
 
-// The app as a student runs it: every built-in plugin, its panels docked.
+// The app as a student runs it: every built-in plugin, its panels docked, and
+// designs rebuilding in the background.
 struct App {
     QTemporaryDir dir;
     QSettings settings{dir.filePath(QStringLiteral("settings.ini")), QSettings::IniFormat};

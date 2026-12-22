@@ -472,6 +472,24 @@ Tips:
 - What you copy is plain text, so you can paste it into a message or a file and
   paste it back into SketchBillet later.
 
+## While a design rebuilds
+
+After each change SketchBillet rebuilds the design: it works out every step
+that changed again, and the steps after them. A small design takes a moment. A
+big one, like a plate with 200 holes, can take 10 s or more, so SketchBillet
+does it in the background and the window keeps working:
+
+- After 0.3 s the status bar shows **Rebuilding...** with a moving bar. It goes
+  away when the new shape is ready.
+- You can keep turning the view, picking steps and making changes. A new
+  change stops the rebuild and starts again from your change.
+- Properties shows "working it out..." for a new step until it's built.
+- Exporting, checking for printing and importing wait for the rebuild to
+  finish, so the file has your latest change.
+
+Tip: if rebuilding takes too long, see
+[A big design is slow](troubleshooting.md#a-big-design-is-slow).
+
 ## Undo and redo
 
 **Undo** (Ctrl+Z, or the curved arrow in the top row) takes back the last change,
