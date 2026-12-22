@@ -282,6 +282,27 @@ hidden lines themselves (showing the robot's sheet takes 9.5 s). Left for part
 7: changing the first hole in Properties still takes 30 s, twice as long as
 undoing it, so the "twice as slow in the app" isn't the drawing.
 
+**As built (Dec 22, 2026), part 6a:** the core of rebuilding in the
+background, not yet switched on in the app.
+
+- `Document::regenerate()` takes a stop flag, checked before each step and each
+  of an assembly's parts; a stopped report says so (`RebuildReport::stopped()`)
+  and isn't `ok()`.
+- `DocumentList::setBackground(post)` rebuilds on a thread of its own
+  (`std::async`), and sends `RebuildFinished` back on the list's thread through
+  `post`. Every change (`execute`, `undo`, `redo`, `markSaved`, `close`) first
+  stops a running rebuild and waits for it, which is at most the step being
+  built, so only one thread ever changes a design, and the rebuild's starting
+  point stays put. A stopped rebuild is dropped and the last whole one kept; one
+  that finished first is kept quietly, and the next change's rebuild announces
+  itself. `rebuilding()` says whether one runs; `waitForRebuilds()` finishes
+  them now. Without `post`, rebuilds run in place, as before.
+- Plugin API 101; the plugin guide says the rebuild may come after `run`
+  returns.
+
+Next, 6b: the 3D view and exports mesh shapes on the window's thread, writing
+into OCCT data a background rebuild may be reading. Then 6c switches the app on.
+
 A change that changes `sb_model`, `sb_kernel` or naming (parts 5 to 8) gets the
 usual line-by-line review.
 

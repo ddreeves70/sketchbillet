@@ -2,6 +2,7 @@ add_executable(sb_tests
   core/test_id.cpp
   core/test_units.cpp
   model/test_document.cpp
+  model/test_rebuild_stop.cpp
   model/test_assembly.cpp
   model/test_commands.cpp
   model/test_rebuild.cpp

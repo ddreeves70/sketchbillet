@@ -920,6 +920,18 @@ You can read a design directly, but you change it only with `run`, `execute`,
 `undo` and `redo`. Each change sends `DocumentChanged`, rebuilds the design and
 sends `RebuildFinished`.
 
+**The rebuild may come later.** The app can rebuild in the background, so the
+window stays live while a big design rebuilds. Then `run` returns before the
+rebuild is done, and until `RebuildFinished` comes, `lastRebuild` is still the
+one from before your change. So read the new shapes in a `RebuildFinished`
+listener, not straight after `run`. To know whether a rebuild is under way:
+
+```cpp
+if (docs.rebuilding(id)) ctx.log("still rebuilding...");
+```
+
+`sketchbillet_cli` and the tests rebuild in place, before `run` returns.
+
 **Editing a part in an assembly.** While the student edits one of an assembly's
 inside parts (**Assemble > Edit part**), `active()` is that part, so a plugin
 that works on "the design the student is on" works on the part, with nothing
