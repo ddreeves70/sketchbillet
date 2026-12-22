@@ -2,8 +2,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
+#include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "../model/FakeKernel.h"
@@ -11,6 +15,7 @@
 #include "sb/model/CommandRegistry.h"
 #include "sb/plugin/DocumentList.h"
 #include "sb/plugin/Events.h"
+#include "sb/sketch/Solver.h"
 
 using namespace sb;
 using namespace sb::plugin;
@@ -246,4 +251,178 @@ TEST_CASE("switching designs keeps a part being edited for when the assembly com
     REQUIRE(docs.setActive(wheel));
     CHECK(docs.activeDesign() == id);
     CHECK(docs.active() == wheel);
+}
+
+namespace {
+
+// The window's event loop, for background rebuilds: work posted from any thread
+// waits here until the test runs it.
+struct Posted {
+    std::mutex mutex;
+    std::vector<std::function<void()>> waiting;
+    DocumentList::Post post() {
+        return [this](std::function<void()> f) {
+            std::lock_guard lock(mutex);
+            waiting.push_back(std::move(f));
+        };
+    }
+    // Waits (up to 10 s) for something to be posted, then runs all of it.
+    void run() {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        std::vector<std::function<void()>> now;
+        while (now.empty()) {
+            {
+                std::lock_guard lock(mutex);
+                now.swap(waiting);
+            }
+            if (now.empty()) {
+                REQUIRE(std::chrono::steady_clock::now() < until);
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        }
+        for (auto& f : now) f();
+    }
+    std::size_t count() {
+        std::lock_guard lock(mutex);
+        return waiting.size();
+    }
+};
+
+// Takes a moment over each sketch, so a rebuild is still running when the test
+// makes its next change.
+struct SlowSolver final : sketch::ISketchSolver {
+    std::atomic<int> solves{0};
+    sketch::SolveResult solve(const sketch::Sketch& s) override {
+        ++solves;
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        sketch::SolveResult r;
+        r.status = sketch::SolveStatus::Solved;
+        r.entities = s.entities;
+        r.freedom = 0;
+        return r;
+    }
+    sketch::SolveResult drag(const sketch::Sketch& s, const std::vector<sketch::Pull>&) override {
+        return solve(s);
+    }
+};
+
+FeatureId lastStep(const DocumentList& docs, const DocId& id) {
+    const auto* doc = docs.find(id);
+    return doc->featureAt(doc->featureCount() - 1).id();
+}
+
+}  // namespace
+
+TEST_CASE("in the background, a change returns at once and RebuildFinished comes later",
+          "[plugin][documents]") {
+    EventBus bus;
+    test::FakeKernel kernel;
+    DocumentList docs(bus, model::CommandRegistry::builtin(), &kernel);
+    Posted posted;
+    docs.setBackground(posted.post());
+    Recorder rec(bus);
+
+    const DocId id = docs.add(std::make_unique<model::Document>());
+    CHECK(rec.log == std::vector<std::string>{"Opened", "Active"});
+    posted.run();
+    CHECK(rec.log == std::vector<std::string>{"Opened", "Active", "Rebuilt:ok"});
+    CHECK_FALSE(docs.rebuilding(id));
+    rec.log.clear();
+
+    REQUIRE(docs.run(id, "feature.add_box", {{"size", kernel::Vec3{10, 20, 30}}}).empty());
+    const auto box = lastStep(docs, id);
+    CHECK(rec.log == std::vector<std::string>{"Changed:Executed:Add Box1"});
+    // Until it's done, the last rebuild is the one before the change.
+    CHECK(docs.rebuilding(id));
+    REQUIRE(docs.lastRebuild(id));
+    CHECK(docs.lastRebuild(id)->result(box) == nullptr);
+    posted.run();
+    CHECK(rec.log == std::vector<std::string>{"Changed:Executed:Add Box1", "Rebuilt:ok"});
+    CHECK_FALSE(docs.rebuilding(id));
+    REQUIRE(docs.lastRebuild(id)->result(box));
+    CHECK(docs.lastRebuild(id)->result(box)->status == model::FeatureStatus::Ok);
+
+    // Undo and redo rebuild in the background too.
+    rec.log.clear();
+    REQUIRE(docs.undo(id));
+    posted.run();
+    CHECK(docs.lastRebuild(id)->result(box) == nullptr);
+    REQUIRE(docs.redo(id));
+    posted.run();
+    CHECK(docs.lastRebuild(id)->result(box) != nullptr);
+    CHECK(rec.log == std::vector<std::string>{"Changed:Undone:Add Box1", "Rebuilt:ok",
+                                              "Changed:Redone:Add Box1", "Rebuilt:ok"});
+}
+
+TEST_CASE("a change while a rebuild runs stops it; the last one is announced, once", "[plugin][documents]") {
+    EventBus bus;
+    test::FakeKernel kernel;
+    SlowSolver solver;
+    DocumentList docs(bus, model::CommandRegistry::builtin(), &kernel, &solver);
+    Posted posted;
+    docs.setBackground(posted.post());
+    const DocId id = docs.add(std::make_unique<model::Document>());
+    posted.run();
+    REQUIRE(docs.run(id, "feature.add_sketch", {}).empty());
+    posted.run();
+    Recorder rec(bus);
+
+    // Two changes, the second while the first's rebuild is solving the sketch:
+    // it's stopped, and only the second is rebuilt and announced.
+    REQUIRE(docs.run(id, "feature.add_box", {{"size", kernel::Vec3{10, 20, 30}}}).empty());
+    const auto first = lastStep(docs, id);
+    REQUIRE(docs.run(id, "feature.add_box", {{"size", kernel::Vec3{5, 5, 5}}}).empty());
+    const auto second = lastStep(docs, id);
+    // The stopped rebuild's message does nothing; the last one's announces it.
+    while (docs.rebuilding(id)) posted.run();
+    while (posted.count() > 0) posted.run();
+    CHECK(rec.log ==
+          std::vector<std::string>{"Changed:Executed:Add Box1", "Changed:Executed:Add Box2", "Rebuilt:ok"});
+    const auto* report = docs.lastRebuild(id);
+    REQUIRE(report);
+    CHECK_FALSE(report->stopped());
+    CHECK(report->result(first) != nullptr);
+    CHECK(report->result(second) != nullptr);
+}
+
+TEST_CASE("waitForRebuilds announces a background rebuild now", "[plugin][documents]") {
+    EventBus bus;
+    test::FakeKernel kernel;
+    DocumentList docs(bus, model::CommandRegistry::builtin(), &kernel);
+    Posted posted;
+    docs.setBackground(posted.post());
+    const DocId id = docs.add(std::make_unique<model::Document>());
+    Recorder rec(bus);
+    docs.waitForRebuilds();
+    CHECK(rec.log == std::vector<std::string>{"Rebuilt:ok"});
+    CHECK_FALSE(docs.rebuilding(id));
+    // Its message, when it's run, does nothing more.
+    posted.run();
+    CHECK(rec.log == std::vector<std::string>{"Rebuilt:ok"});
+}
+
+TEST_CASE("closing a design, or the list, while it rebuilds in the background is safe",
+          "[plugin][documents]") {
+    EventBus bus;
+    test::FakeKernel kernel;
+    SlowSolver solver;
+    Posted posted;
+    {
+        DocumentList docs(bus, model::CommandRegistry::builtin(), &kernel, &solver);
+        docs.setBackground(posted.post());
+        const DocId id = docs.add(std::make_unique<model::Document>());
+        posted.run();
+        REQUIRE(docs.run(id, "feature.add_sketch", {}).empty());
+        Recorder rec(bus);
+        CHECK(docs.rebuilding(id));
+        REQUIRE(docs.close(id));
+        posted.run();  // the closed design's message: nothing
+        CHECK(rec.log == std::vector<std::string>{"Closed", "Active:none"});
+
+        const DocId other = docs.add(std::make_unique<model::Document>());
+        posted.run();
+        REQUIRE(docs.run(other, "feature.add_sketch", {}).empty());
+        CHECK(docs.rebuilding(other));
+    }  // the list goes while it rebuilds
+    posted.run();  // its message comes after the list has gone: nothing happens
 }

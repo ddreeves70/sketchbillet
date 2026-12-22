@@ -258,7 +258,10 @@ class PluginContext;
 /// Version 98 adds threads on drawings (DrawnView::threads).
 /// Version 99 adds how long each step took to rebuild (FeatureResult::seconds).
 /// Version 100 adds joining many shapes at once (IKernel::unite).
-inline constexpr int kPluginApiVersion = 100;
+/// Version 101 adds rebuilding in the background (DocumentList::setBackground(),
+/// rebuilding(), waitForRebuilds(); Document::regenerate()'s stop and
+/// RebuildReport::stopped()).
+inline constexpr int kPluginApiVersion = 101;
 
 /// The function every plugin provides. SketchBillet calls it once, at start, to let the
 /// plugin add its commands and start listening to events.

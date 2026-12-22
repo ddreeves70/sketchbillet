@@ -213,13 +213,10 @@ const kernel::ShapeHandle* RebuildReport::shapeOf(const FeatureId& id) const {
 }
 
 bool RebuildReport::ok() const {
-    return std::all_of(results_.begin(), results_.end(),
-                       [](const auto& kv) {
-                           return kv.second.status == FeatureStatus::Ok ||
-                                  kv.second.status == FeatureStatus::Suppressed ||
-                                  kv.second.status == FeatureStatus::RolledBack;
-                       }) &&
-           std::all_of(parts_.begin(), parts_.end(), [](const auto& kv) { return kv.second->ok(); });
+    return !stopped_ && std::all_of(results_.begin(), results_.end(), [](const auto& kv) {
+        return kv.second.status == FeatureStatus::Ok || kv.second.status == FeatureStatus::Suppressed ||
+               kv.second.status == FeatureStatus::RolledBack;
+    }) && std::all_of(parts_.begin(), parts_.end(), [](const auto& kv) { return kv.second->ok(); });
 }
 
 const RebuildReport* RebuildReport::part(const DocId& id) const {
@@ -626,17 +623,28 @@ FeatureId Document::latestBody(const FeatureId& id) const {
 }
 
 RebuildReport Document::regenerate(kernel::IKernel& kernel, sketch::ISketchSolver* solver,
-                                   const RebuildReport* previous) const {
+                                   const RebuildReport* previous, const std::atomic<bool>* stop) const {
     RebuildReport report;
+    // Asked to stop (from another thread): the report says so, and has what's built.
+    const auto stopping = [&] {
+        if (!stop || !stop->load(std::memory_order_relaxed)) return false;
+        report.stopped_ = true;
+        return true;
+    };
     report.kernel_ = &kernel;
     report.solver_ = solver;
     report.unit_ = lengthUnit_;
     // An assembly builds each of its parts once, keeping a part's last build
     // where nothing in it changed.
     for (const auto& part : parts_) {
+        if (stopping()) return report;
         const RebuildReport* last = previous ? previous->part(part->id()) : nullptr;
-        report.parts_[part->id()] =
-            std::make_shared<const RebuildReport>(part->regenerate(kernel, solver, last));
+        auto built = std::make_shared<const RebuildReport>(part->regenerate(kernel, solver, last, stop));
+        if (built->stopped()) {
+            report.stopped_ = true;
+            return report;
+        }
+        report.parts_[part->id()] = std::move(built);
     }
     // Then where each component goes, along its joints.
     if (kind_ == DocKind::Assembly) placeComponents(report);
@@ -685,6 +693,7 @@ RebuildReport Document::regenerate(kernel::IKernel& kernel, sketch::ISketchSolve
     };
 
     for (std::size_t i = 0; i < features_.size(); ++i) {
+        if (stopping()) return report;
         const auto& f = features_[i];
         FeatureResult r;
         const auto started = std::chrono::steady_clock::now();

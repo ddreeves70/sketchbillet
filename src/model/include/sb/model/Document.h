@@ -3,6 +3,7 @@
 /// @file
 /// The Document: a design's features, its undo history and rebuilds.
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -73,8 +74,15 @@ public:
     const std::vector<FeatureId>& referenceBodies() const { return referenceBodies_; }
 
     /// Checks whether everything built.
-    /// @return True if every active (not suppressed) feature built successfully.
+    /// @return True if every active (not suppressed) feature built successfully,
+    ///     and the rebuild wasn't stopped.
     bool ok() const;
+
+    /// Says whether the rebuild was stopped partway (Document::regenerate()'s
+    /// `stop`). A stopped report has only the steps built before it stopped: keep
+    /// using the last whole one.
+    /// @return True if it was stopped.
+    bool stopped() const { return stopped_; }
 
     /// Gives how one of an assembly's parts built: each part is built once, however
     /// many components place it.
@@ -117,6 +125,7 @@ private:
     std::vector<FeatureId> bodies_;
     std::vector<FeatureId> referenceBodies_;
     std::vector<FeatureId> reused_;
+    bool stopped_ = false;
     // What each result was built from, so the next rebuild can tell what changed.
     std::map<FeatureId, std::uint64_t> revisions_;
     // How many of a result's issues, at the end, are worked out on every rebuild
@@ -461,9 +470,15 @@ public:
     /// @param solver The sketch solver for Sketch steps. Without one, Sketch steps fail.
     /// @param previous The last rebuild of this document, or nullptr to build everything.
     ///     A rebuild with another kernel, solver or length unit builds everything.
-    /// @return One result per feature, plus the finished bodies.
+    /// @param stop When given, checked before each step (and each of an assembly's
+    ///     parts): once it's true the rebuild stops there, and its report says so
+    ///     (RebuildReport::stopped()). Another thread may set it, to stop a rebuild
+    ///     running in the background (see plugin::DocumentList::setBackground()).
+    /// @return One result per feature, plus the finished bodies; or, if it was
+    ///     stopped, the steps built so far.
     RebuildReport regenerate(kernel::IKernel& kernel, sketch::ISketchSolver* solver = nullptr,
-                             const RebuildReport* previous = nullptr) const;
+                             const RebuildReport* previous = nullptr,
+                             const std::atomic<bool>* stop = nullptr) const;
 
     /// Says which version of a step this is. The number changes every time a
     /// command could have changed the step, and is never used again for another

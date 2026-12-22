@@ -3,6 +3,7 @@
 /// @file
 /// The list of open designs, and the one path for changing them.
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -30,6 +31,9 @@ namespace sb::plugin {
 /// editPart()), that part is the active design: find(), execute(), run(),
 /// undo(), redo() and lastRebuild() take its id too, and its changes are steps
 /// of the assembly. The assembly is still the open file (activeDesign()).
+///
+/// Rebuilds run where the change was made, before execute() returns, unless
+/// setBackground() moves them to another thread so the window stays live.
 ///
 /// @code
 /// DocId id = docs.add(std::make_unique<model::Document>());
@@ -156,9 +160,39 @@ public:
     bool markSaved(const DocId& id);
 
     /// Gives the result of a design's latest rebuild.
+    ///
+    /// While a rebuild runs in the background (rebuilding()), this is still the
+    /// one before it, of the design as it was; RebuildFinished says when there's
+    /// a new one.
     /// @param id The design, or a part being edited (its build, from its assembly's).
     /// @return The report, or nullptr if the design is not open or there is no kernel.
     const model::RebuildReport* lastRebuild(const DocId& id) const;
+
+    /// Runs a function on the thread that owns this list (the window's), soon,
+    /// after what that thread is doing now. Safe to call from any thread.
+    using Post = std::function<void(std::function<void()>)>;
+
+    /// From now on, rebuilds run on a thread of their own, so the window stays
+    /// live while a design rebuilds. Each change starts one and returns at once;
+    /// RebuildFinished is sent, on this list's thread through `post`, when it's
+    /// done. A change made while one runs stops it first (between steps: it waits
+    /// for the step being built), so only one thread ever changes a design.
+    ///
+    /// The kernel and the sketch solver are then used by two threads at once: by
+    /// the rebuild, and by whoever reads shapes on this thread.
+    /// @param post Runs a function on this list's thread, like QMetaObject::invokeMethod
+    ///        with a queued connection. Without it (the default) rebuilds run in place.
+    void setBackground(Post post);
+
+    /// Says whether a design is being rebuilt in the background now.
+    /// @param id The design, or a part being edited in it.
+    /// @return True from a change until its RebuildFinished.
+    bool rebuilding(const DocId& id) const;
+
+    /// Waits for every background rebuild to finish, and sends their
+    /// RebuildFinished now. For tests, and before reading shapes that must be
+    /// the latest.
+    void waitForRebuilds();
 
     /// Gives the kernel designs are rebuilt with, for questions about shapes
     /// such as their volume (see model::bodyMass()).
@@ -177,9 +211,11 @@ public:
     sketch::ISketchSolver* solver() const { return solver_; }
 
 private:
+    struct Job;  // a rebuild running in the background
     struct Entry {
         std::unique_ptr<model::Document> doc;
         std::optional<model::RebuildReport> rebuild;
+        std::shared_ptr<Job> job;      // the background rebuild running, if any
         DocId editing;                 // the part being edited in it, or nil
         model::ComponentId component;  // and the component picked to edit it
     };
@@ -189,6 +225,9 @@ private:
     void checkEditing(Entry& e);  // stops editing a part that's gone
     void changed(Entry& e, ChangeKind kind, std::string label);
     void rebuild(Entry& e);
+    void quiet(Entry& e);  // stops a background rebuild before the design changes
+    void finished(const DocId& id, const std::shared_ptr<Job>& job);  // on this thread
+    void adopt(Entry& e, bool announce);  // takes in a finished background rebuild
 
     EventBus& bus_;
     const model::CommandRegistry& commands_;
@@ -197,6 +236,8 @@ private:
     std::vector<DocId> order_;
     std::map<DocId, Entry> docs_;
     DocId active_;
+    Post post_;
+    std::shared_ptr<int> alive_ = std::make_shared<int>(0);  // posted work checks it
 };
 
 }  // namespace sb::plugin
