@@ -20,6 +20,12 @@ namespace sb::kernel {
 ///  - Never throw across this boundary; report problems in OpResult::issues.
 ///  - Never expose kernel-specific types in this header.
 ///  - Be deterministic: same inputs, same output.
+///  - Never change a shape once it's made: read the shapes you're given, and work
+///    on copies where the underlying kernel would change them in place (meshing,
+///    raised tolerances). A design rebuilds on one thread while another reads,
+///    meshes and exports the shapes of its last rebuild, and the two share faces
+///    and edges (see plugin::DocumentList::setBackground()). Two threads may call
+///    one kernel at once.
 ///
 /// Phase 0 covers primitives, Booleans, meshing and export; moving came next, then
 /// faces from sketch shapes and extrude. Phase 2 added faces, edges and vertices
