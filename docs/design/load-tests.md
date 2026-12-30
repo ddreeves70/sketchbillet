@@ -386,6 +386,25 @@ changed. In the app, changing the first hole in Properties went from 30.8 s
 to 12.5 s, against 8.3 s to undo it: 1.5 times, not 2, still not known why
 (part 7c).
 
+**As built (Dec 30, 2026), part 7b:** a Pattern or Mirror whose steps all
+cut (holes) joins every copy into one tool and cuts it once; one whose steps
+all join, or that copies the whole body, joins everything in one `unite()`.
+Cuts can be made in any order with the same result, and so can joins; steps
+that mix the two still go one copy at a time, in order. A copy cut something
+when a face of the result comes from it alone (traced back through the
+joined tool's history); only a copy with no such face is cut alone to see
+whether it really missed, so the warning names the same copies as before. A
+test checks a pattern of holes makes the same plate as one Hole step drilling
+each hole: volume, faces, edges, valid, a warning for each copy off the plate,
+and a name for every face, with holes apart, overlapping and off the edge.
+
+The pattern plate's rebuild went from about 9 s to 1.4 s at full size, and
+cutting its holes from 8.7 s to 0.7 s. Cutting the holes grows 2.2 to 2.4
+times when they double, so it's no longer known slow. The rest still grows
+by 2.6 to 3.6, a little faster than the holes (OCCT splitting a face with
+many holes): their growth limits came down to 3.5 and 4.5, their ceilings
+from 31 to 36 s to 4.3 to 5.6 s.
+
 A change that changes `sb_model`, `sb_kernel` or naming (parts 5 to 8) gets the
 usual line-by-line review.
 

@@ -64,9 +64,9 @@
   "pattern_plate": {
     "edit_hole": {
       "small": 2,
-      "full": 32,
-      "growth": 5.5,
-      "known_slow": "part 7b: the pattern cuts its copies one at a time"
+      "full": 4.6,
+      "growth": 3.5,
+      "known_slow": "not planned yet: the one cut of all the copies grows a little faster than the number of holes (OCCT splitting a face with many holes)"
     },
     "export_step": {
       "small": 2,
@@ -89,21 +89,19 @@
     },
     "rebuild": {
       "small": 2,
-      "full": 31,
-      "growth": 6.0,
-      "known_slow": "part 7b: the pattern cuts its copies one at a time"
+      "full": 4.3,
+      "growth": 3.5,
+      "known_slow": "not planned yet: the one cut of all the copies grows a little faster than the number of holes (OCCT splitting a face with many holes)"
     },
     "rebuild_holes": {
       "small": 2,
-      "full": 31,
-      "growth": 6.5,
-      "known_slow": "part 7b: the pattern cuts its copies one at a time"
+      "full": 2.2
     },
     "redo": {
       "small": 2,
-      "full": 36,
-      "growth": 6.5,
-      "known_slow": "part 7b: the pattern cuts its copies one at a time"
+      "full": 5.6,
+      "growth": 4.5,
+      "known_slow": "not planned yet: the one cut of all the copies grows a little faster than the number of holes (OCCT splitting a face with many holes)"
     },
     "save": {
       "small": 2,
@@ -112,9 +110,9 @@
     },
     "undo": {
       "small": 2,
-      "full": 31,
-      "growth": 6.0,
-      "known_slow": "part 7b: the pattern cuts its copies one at a time"
+      "full": 4.6,
+      "growth": 3.5,
+      "known_slow": "not planned yet: the one cut of all the copies grows a little faster than the number of holes (OCCT splitting a face with many holes)"
     }
   },
   "traced_panel": {

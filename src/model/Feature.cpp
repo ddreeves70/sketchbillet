@@ -1656,6 +1656,73 @@ Built movedCopy(kernel::IKernel& kernel, const kernel::ShapeHandle& shape, const
     return carried(kernel, copy.move(shape), {renamed.get()}, step);
 }
 
+// `body` with every one of `parts` joined to it, in one Boolean. `failed` gives
+// the message if it doesn't work.
+Built joinAll(kernel::IKernel& kernel, Built body, const std::vector<Built>& parts, const FeatureId& id,
+              const std::function<Built()>& failed) {
+    if (parts.empty()) return body;
+    std::vector<kernel::ShapeHandle> shapes{body.op.shape};
+    std::vector<const ShapeNames*> names{body.names.get()};
+    for (const auto& p : parts) {
+        shapes.push_back(p.op.shape);
+        names.push_back(p.names.get());
+    }
+    auto joined = kernel.unite(shapes);
+    if (!joined.ok()) return failed();
+    return carried(kernel, std::move(joined), names, id);
+}
+
+// `body` with every one of `tools` cut out of it, in one Boolean: the tools are
+// joined first (they're usually apart, which is quick), then cut once. A tool
+// that cut nothing gets the warning `missed` gives for its label; `failed` gives
+// the message if a cut doesn't work.
+Built cutAll(kernel::IKernel& kernel, Built body, const std::vector<Built>& tools,
+             const std::vector<std::string>& labels, const FeatureId& id,
+             const std::function<Built(const std::string&)>& failed,
+             const std::function<Diagnostic(const std::string&)>& missed) {
+    if (tools.empty()) return body;
+    Built tool = tools.front();
+    if (tools.size() > 1) {
+        tool = joinAll(kernel, tools.front(), {tools.begin() + 1, tools.end()}, id,
+                       [&] { return failed(labels.front()); });
+        if (!tool.op.ok()) return tool;
+    }
+    // Which tool each face of the joined tool came from (one tool: all of it).
+    std::vector<std::vector<int>> toolOf;
+    for (const auto& origins : tool.op.history.faces) {
+        std::vector<int> from;
+        for (const auto& o : origins) from.push_back(tools.size() > 1 ? o.input : 0);
+        toolOf.push_back(std::move(from));
+    }
+    auto cut = kernel.boolean(kernel::BoolOp::Cut, body.op.shape, tool.op.shape);
+    if (!cut.ok()) return failed(labels.front());
+    // A tool cut something when a face of the result comes from it alone (a
+    // hole's wall), as in cutNothing().
+    std::vector<bool> hit(tools.size(), false);
+    for (const auto& origins : cut.history.faces) {
+        if (origins.empty() || !std::all_of(origins.begin(), origins.end(),
+                                            [](const kernel::Origin& o) { return o.input == 1; }))
+            continue;
+        for (const auto& o : origins) {
+            if (o.index < 0 || static_cast<std::size_t>(o.index) >= toolOf.size()) continue;
+            for (int t : toolOf[static_cast<std::size_t>(o.index)])
+                if (t >= 0 && static_cast<std::size_t>(t) < hit.size())
+                    hit[static_cast<std::size_t>(t)] = true;
+        }
+    }
+    Diagnostics notes;
+    for (std::size_t t = 0; t < tools.size(); ++t) {
+        // No face of its own: it missed, or it swallowed a separate piece whole.
+        // Cutting it alone says which (rare: only for a tool that seems to miss).
+        if (hit[t]) continue;
+        auto alone = kernel.boolean(kernel::BoolOp::Cut, body.op.shape, tools[t].op.shape);
+        if (alone.ok() && cutNothing(kernel, body.op.shape, alone)) notes.push_back(missed(labels[t]));
+    }
+    auto out = carried(kernel, std::move(cut), {body.names.get(), tool.names.get()}, id);
+    out.op.issues.insert(out.op.issues.end(), notes.begin(), notes.end());
+    return out;
+}
+
 // What a Pattern and a Mirror share: copies of what `steps` did (their holes,
 // joins and cuts) made on `body`, or, with no steps, copies of `body` itself
 // joined to it. `verb` ("pattern", "mirror") starts the codes; `hint` says what to
@@ -1669,18 +1736,16 @@ Built copyInto(kernel::IKernel& kernel, const ResultLookup& earlier, const Featu
     Built out{
         kernel::OpResult{*shape, {}, {}}, names ? std::make_shared<const ShapeNames>(*names) : nullptr, {}};
     if (steps.empty()) {
-        // Copies of the whole body, joined where they touch.
+        // Copies of the whole body, joined where they touch, all in one go.
+        std::vector<Built> moved;
         for (const auto& c : copies) {
             auto copy = movedCopy(kernel, *shape, names, c, id);
             if (!copy.op.ok()) return copy;
-            auto joined = kernel.boolean(kernel::BoolOp::Union, out.op.shape, copy.op.shape);
-            if (!joined.ok()) {
-                return stepFailed(verb + ".join_failed",
-                                  name + " couldn't join its " + c.label + " to the body. " + hint);
-            }
-            out = carried(kernel, std::move(joined), {out.names.get(), copy.names.get()}, id);
+            moved.push_back(std::move(copy));
         }
-        return out;
+        return joinAll(kernel, std::move(out), moved, id, [&] {
+            return stepFailed(verb + ".join_failed", name + " couldn't join its copies to the body. " + hint);
+        });
     }
 
     // Copies of what the steps did: their holes, joins and cuts, again at each copy.
@@ -1697,6 +1762,42 @@ Built copyInto(kernel::IKernel& kernel, const ResultLookup& earlier, const Featu
         }
         for (const auto& t : r->tools) tools.push_back(&t);
     }
+    // Cuts can be made in any order with the same result, and so can joins. So
+    // when every step cuts (holes), or every one joins, all the copies go in one
+    // Boolean: a plate with 200 holes isn't 200 cuts, each on a plate with more
+    // holes than the last. Steps that mix the two keep their order.
+    const bool allCut = std::all_of(tools.begin(), tools.end(), [](const StepTool* t) { return t->cut; });
+    const bool allJoin = std::none_of(tools.begin(), tools.end(), [](const StepTool* t) { return t->cut; });
+    if (allCut || allJoin) {
+        std::vector<Built> moved;
+        std::vector<std::string> labels;  // for each moved copy, which copy it is
+        for (const auto& c : copies) {
+            for (const auto* tool : tools) {
+                auto copy = movedCopy(kernel, tool->shape, tool->names.get(), c, id);
+                if (!copy.op.ok()) return copy;
+                moved.push_back(std::move(copy));
+                labels.push_back(c.label);
+            }
+        }
+        if (allJoin) {
+            return joinAll(kernel, std::move(out), moved, id, [&] {
+                return stepFailed(verb + ".combine_failed", name + " couldn't join its copies. " + hint);
+            });
+        }
+        return cutAll(
+            kernel, std::move(out), moved, labels, id,
+            [&](const std::string& label) {
+                return stepFailed(verb + ".combine_failed",
+                                  name + " couldn't cut its " + label + ". " + hint);
+            },
+            [&](const std::string& label) {
+                return Diagnostic{verb + ".copy_missed",
+                                  Severity::Warning,
+                                  name + "'s " + label + " isn't on the body, so it cut nothing. " + hint,
+                                  {}};
+            });
+    }
+
     Diagnostics notes;
     for (const auto& c : copies) {
         for (const auto* tool : tools) {
