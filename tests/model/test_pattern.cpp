@@ -120,6 +120,7 @@ TEST_CASE("a ring of bolt holes: one hole, patterned round a circle", "[model][p
     auto report = d.rebuild();
     REQUIRE(report.ok());
     CHECK(report.bodies() == std::vector<FeatureId>{ring});  // the plate with its holes, one body
+    CHECK(report.result(ring)->issues.empty());              // every copy cut something
     const double hole34 = kPi * 1.7 * 1.7 * 5;
     CHECK(d.volume(report, ring) == Approx(18000 - 6 * hole34));
     CHECK(d.kernel->validate(*report.shapeOf(ring)).empty());

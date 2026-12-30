@@ -144,6 +144,9 @@ Each part is one pull request:
 7. **Faster long timelines,** if parts 1 to 6 show it's still needed: find
    where the square comes from (the cuts themselves, naming, or copying
    shapes), and fix that.
+   Done in three: 7a (naming and the missed-cut check), 7b (a pattern cuts
+   its copies in one Boolean), 7c (why a change in the app's Properties takes
+   longer than undoing it).
 8. **Faster drawings of big assemblies** (added when part 1 found it): the
    hidden lines of a drawing of many components. And (found by part 4a) lay
    out a sheet only when it's shown, once, not again for every change while
@@ -351,6 +354,37 @@ a core from the rebuild; open's growth went from 4.3 back to 3.7, under its
 limit of 4. `tests/app/test_background.cpp` checks the window stays live
 while a slow solver takes 0.8 s a sketch, the indicator, Properties and that
 export waits.
+
+**As built (Dec 22, 2026), part 7a:** sampling the 200-hole pegboard's
+rebuild (gdb stacks, Release) showed three things growing with the number of
+holes, each done once per Hole step:
+
+- **Weighing the whole body** before and after each cut (about a fifth of the
+  time), only to warn when a hole misses. A cut that took something away
+  leaves a face that comes from the tool alone (a hole's wall), which the
+  cut's history says. Only when it doesn't (a miss, or a cut that swallows a
+  separate piece whole) are the volumes compared. Holes, extrude cuts and
+  patterns.
+- **Measuring every face again** for naming (about a fifth): each step's
+  result keeps its input's faces, the very same ones, but `elements()`
+  measured each one's area and center again. The OCCT kernel now keeps each
+  face's measurements while the face is in use (up to 50,000 faces, then it
+  starts again), and gives back exactly what it measured before. A test
+  checks a kernel that has measured before always agrees with a new one,
+  kept, moved and mirrored faces included.
+- **OCCT's Boolean** on a plate with more holes: splitting and classifying a
+  face with many holes and rebuilding the solid. That's OCCT's own work, the
+  rest of the time now. It can't be helped for 200 separate Hole steps; a
+  pattern can cut all its copies in one Boolean (part 7b).
+
+The pegboard's rebuild went from 11.6 s to about 8 s at 200 holes, and from
+2.9 s to 1.6 s at 100. Since 100 holes sped up more, growth went up: 3.6 to
+5.9 times across three runs on 2 cores. The growth limits of the known slow
+entries were set again from those runs by the usual rule (the user agreed),
+and their ceilings came down from 52 to 59 s to 27 to 36 s. No corpus value
+changed. In the app, changing the first hole in Properties went from 30.8 s
+to 12.5 s, against 8.3 s to undo it: 1.5 times, not 2, still not known why
+(part 7c).
 
 A change that changes `sb_model`, `sb_kernel` or naming (parts 5 to 8) gets the
 usual line-by-line review.

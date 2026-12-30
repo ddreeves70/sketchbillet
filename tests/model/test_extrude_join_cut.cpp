@@ -229,3 +229,33 @@ TEST_CASE("join and cut save and open", "[model][extrude][occt][file]") {
     CHECK(d.kernel->massProps(*report.shapeOf(hole)).volume == Approx(before));
     CHECK(before == Approx(8000 - kPi * 16 * 6));
 }
+
+TEST_CASE("a cut that takes away a whole separate piece cut something: no warning",
+          "[model][extrude][cut][occt]") {
+    // A cut usually leaves some of its own walls on the body, which is how a
+    // rebuild knows quickly that it cut something. Swallowing a whole piece
+    // leaves none: the volumes decide (bug guard for the faster check).
+    Design d;
+    d.run("feature.add_box", {{"size", kernel::Vec3{40, 20, 10}}});
+    const auto block = d.last();
+    d.run("feature.add_box", {{"size", kernel::Vec3{10, 10, 10}}, {"corner", kernel::Vec3{60, 0, 0}}});
+    const auto cube = d.last();
+    d.run("feature.add_boolean", {{"operation", std::string("union")}, {"a", block}, {"b", cube}});
+    const auto both = d.last();
+    REQUIRE(d.volume(d.rebuild(), both) == Approx(8000 + 1000));
+    d.run("feature.add_sketch", {});
+    const auto sketch = d.last();
+    d.run("sketch.add_rectangle",
+          {{"sketch", sketch}, {"from", sketch::Point2{55, -5}}, {"to", sketch::Point2{75, 15}}});
+    d.run("feature.add_extrude", {{"sketch", sketch},
+                                  {"distance", 40.0},
+                                  {"operation", std::string("cut")},
+                                  {"body", both},
+                                  {"side", std::string("both")}});
+    const auto cut = d.last();
+    const auto report = d.rebuild();
+    const auto* r = report.result(cut);
+    REQUIRE(r->status == FeatureStatus::Ok);
+    CHECK(r->issues.empty());
+    CHECK(d.volume(report, cut) == Approx(8000));
+}

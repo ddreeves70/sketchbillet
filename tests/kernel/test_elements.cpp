@@ -350,3 +350,52 @@ TEST_CASE("fillets and chamfers that can't be made say why", "[kernel][occt][fil
     CHECK(tooBig.issues.at(0).code == "kernel.fillet.failed");
     CHECK(tooBig.issues.at(0).message.find("smaller") != std::string::npos);
 }
+
+TEST_CASE("faces measured before are measured the same: kept, moved and mirrored",
+          "[kernel][occt][elements]") {
+    // The kernel keeps what it measured of each face and reuses it while the face
+    // is the same one (a cut keeps most of its input's faces). A kernel that has
+    // measured nothing yet must always agree with it, exactly.
+    auto warm = makeOcctKernel();
+    auto same = [&](const ShapeHandle& shape) {
+        const auto fresh = makeOcctKernel()->elements(shape);
+        const auto mine = warm->elements(shape);
+        REQUIRE(mine.faces.size() == fresh.faces.size());
+        for (std::size_t i = 0; i < fresh.faces.size(); ++i) {
+            INFO("face " << i);
+            const auto& a = mine.faces[i];
+            const auto& b = fresh.faces[i];
+            CHECK(a.geom == b.geom);
+            CHECK((a.center.x == b.center.x && a.center.y == b.center.y && a.center.z == b.center.z));
+            CHECK((a.direction.x == b.direction.x && a.direction.y == b.direction.y &&
+                   a.direction.z == b.direction.z));
+            CHECK(a.size == b.size);
+            CHECK(a.radius == b.radius);
+        }
+        return mine;
+    };
+    // A plate drilled one hole at a time: each result keeps the walls before it.
+    ShapeHandle plate = warm->makeBox({0, 0, 0}, 100, 20, 5).shape;
+    same(plate);
+    for (int i = 0; i < 12; ++i) {
+        const auto drill = warm->makeCylinder({5.0 + 8 * i, 10, -1}, {0, 0, 1}, 2, 7);
+        const auto cut = warm->boolean(BoolOp::Cut, plate, drill.shape);
+        REQUIRE(cut.ok());
+        plate = cut.shape;
+        same(plate);
+    }
+    const auto before = same(plate);
+    CHECK(before.faces.size() == 6 + 12);
+    // Moved 50 mm: the same faces somewhere else. Each center moves with them.
+    const auto moved = warm->transform(plate, Motion{{0, 0, 50}, {0, 0, 0}, {0, 0, 1}, 0});
+    REQUIRE(moved.ok());
+    const auto after = same(moved.shape);
+    for (std::size_t i = 0; i < after.faces.size(); ++i)
+        CHECK(after.faces[i].center.z == Approx(before.faces[i].center.z + 50));
+    // Mirrored: flat faces face the other way.
+    const auto mirrored = warm->mirror(plate, {0, 0, 0}, {0, 0, 1});
+    REQUIRE(mirrored.ok());
+    same(mirrored.shape);
+    // And the plate itself still measures as it did.
+    same(plate);
+}
