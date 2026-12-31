@@ -288,9 +288,9 @@
   "app_pegboard": {
     "edit_first": {
       "small": 2,
-      "full": 38,
+      "full": 35,
       "growth": 4.5,
-      "known_slow": "every Hole step after it is drilled again, each a Boolean on a plate with more holes (not planned yet); and a change made in Properties takes longer than undoing it (12.5 s against 8.3 s for 200 holes), not known why yet: part 7c"
+      "known_slow": "not planned yet: every Hole step after the first is drilled again, each a Boolean on a plate with more holes"
     },
     "edit_first_freeze": {
       "small": 2,
