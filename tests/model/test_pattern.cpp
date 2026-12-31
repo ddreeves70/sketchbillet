@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <memory>
 #include <numbers>
+#include <set>
 
 #include "sb/io/SketchBilletFile.h"
 #include "sb/kernel_occt/OcctKernel.h"
@@ -348,4 +349,51 @@ TEST_CASE("Pattern saves and opens, a row or a circle", "[model][pattern][occt][
     REQUIRE(report.ok());
     CHECK(d.kernel->massProps(*report.shapeOf(stack)).volume == Approx(before));
     CHECK(before == Approx(2 * (18000 - 3 * kPi * 1.7 * 1.7 * 5)));
+}
+
+TEST_CASE("a pattern of holes makes the same plate as drilling each hole", "[model][pattern][occt]") {
+    // A pattern cuts all its copies in one go (they're joined first). It must
+    // make what one Hole step drilling every hole makes, one at a time: the same
+    // volume, faces and edges, and still a valid solid. Apart, overlapping each
+    // other, and running off the plate.
+    for (const double spacing : {8.0, 3.0, 12.0}) {
+        INFO("holes " << spacing << " mm apart");
+        constexpr int count = 6;
+        Design patterned;
+        patterned.run("feature.add_box", {{"size", kernel::Vec3{60, 20, 5}}});
+        const auto sketch = patterned.sketchOnTop(patterned.last());
+        patterned.run("sketch.add_point", {{"sketch", sketch}, {"at", sketch::Point2{5, 10}}});
+        patterned.run("feature.add_hole", {{"sketch", sketch}, {"diameter", 5.0}});
+        patterned.run(
+            "feature.add_pattern",
+            {{"steps", std::vector{patterned.last()}}, {"count", std::int64_t{count}}, {"spacing", spacing}});
+        const auto a = patterned.rebuild();
+        const auto* pa = a.result(patterned.last());
+        REQUIRE(pa->status == FeatureStatus::Ok);
+
+        Design drilled;
+        drilled.run("feature.add_box", {{"size", kernel::Vec3{60, 20, 5}}});
+        const auto sketch2 = drilled.sketchOnTop(drilled.last());
+        int on = 0;
+        for (int i = 0; i < count; ++i) {
+            const double x = 5 + spacing * i;
+            drilled.run("sketch.add_point", {{"sketch", sketch2}, {"at", sketch::Point2{x, 10}}});
+            if (x - 2.5 < 60) ++on;
+        }
+        drilled.run("feature.add_hole", {{"sketch", sketch2}, {"diameter", 5.0}});
+        const auto b = drilled.rebuild();
+
+        CHECK(patterned.volume(a, patterned.last()) ==
+              Approx(drilled.volume(b, drilled.last())).epsilon(1e-9));
+        const auto ea = patterned.kernel->elements(*a.shapeOf(patterned.last()));
+        const auto eb = drilled.kernel->elements(*b.shapeOf(drilled.last()));
+        CHECK(ea.faces.size() == eb.faces.size());
+        CHECK(ea.edges.size() == eb.edges.size());
+        CHECK(patterned.kernel->validate(*a.shapeOf(patterned.last())).empty());
+        // A warning for each copy that misses the plate, and only those.
+        CHECK(pa->issues.size() == static_cast<std::size_t>(count - on));
+        // Every face has a name of its own.
+        const auto& names = pa->names->faces;
+        CHECK(std::set<std::string>(names.begin(), names.end()).size() == names.size());
+    }
 }
