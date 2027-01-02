@@ -266,9 +266,9 @@
     },
     "layout_robot": {
       "small": 2,
-      "full": 23,
+      "full": 13,
       "growth": 8,
-      "known_slow": "part 8: the hidden lines of a drawing of many components"
+      "known_slow": "part 8c: the first layout of a drawing of many components works out each view's hidden lines, one view after another"
     },
     "memory_mb": {
       "small": 130,
@@ -283,6 +283,10 @@
       "small": 2,
       "full": 1,
       "growth": 3
+    },
+    "relayout_robot": {
+      "small": 2,
+      "full": 1
     }
   },
   "app_pegboard": {
@@ -453,15 +457,23 @@
     },
     "show_drawing": {
       "small": 2,
-      "full": 26,
+      "full": 13,
       "growth": 8.5,
-      "known_slow": "part 8: the hidden lines of a drawing of many components"
+      "known_slow": "part 8c: the first layout of a drawing of many components works out each view's hidden lines, one view after another"
     },
     "show_drawing_freeze": {
       "small": 2,
-      "full": 26,
+      "full": 13,
       "growth": 8.5,
-      "known_slow": "part 8: the hidden lines of a drawing of many components"
+      "known_slow": "part 8c: the first layout of a drawing of many components works out each view's hidden lines, one view after another"
+    },
+    "move_view": {
+      "small": 2,
+      "full": 1
+    },
+    "move_view_freeze": {
+      "small": 2,
+      "full": 1
     }
   }
 }

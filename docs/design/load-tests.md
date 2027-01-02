@@ -418,6 +418,27 @@ with part 7a, which took the weighing out of each Hole step; why it was
 bigger in the app than in the library wasn't found. The edit's ceiling came down
 from 38 to 35 s; no code changed.
 
+**As built (Jan 1, 2027), part 8b:** a drawing is laid out again after every
+change to its design, drawing changes too (moving a view, adding a size), and
+each view worked out its hidden lines again, the slow part (OCCT's exact
+hidden-line removal: about 56% hiding each edge behind the faces in front of
+it, the rest loading the shapes and finding their outlines). The OCCT kernel
+now keeps the 24 views it drew last, by the shapes drawn, the direction and
+the options, and gives back exactly what it drew. A layout moves each
+component into place afresh: the same shape with the same numbers, but a
+placement of its own, which OCCT's `IsEqual()` tells apart, so placements are
+compared by their numbers. A test checks a kernel that has drawn before always
+agrees with a new one: again, moved, moved the same way afresh, each option,
+another direction, two shapes both ways round, and after more views than it
+keeps (it fails if placements or the hidden option are left out).
+
+New measures: `relayout_robot` (library) and `move_view` (app) move the
+robot sheet's front view and lay it out again. At 200 components that's
+0.004 s in the library and 0.015 s in the app, against 4.2 s before. Showing
+the drawing in the app laid it out twice; now the second is kept: 8.4 s to
+4.2 s. Left for part 8c: the first layout, which still works out each view's
+hidden lines one after another on the window's thread.
+
 A change that changes `sb_model`, `sb_kernel` or naming (parts 5 to 8) gets the
 usual line-by-line review.
 

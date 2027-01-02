@@ -321,3 +321,49 @@ TEST_CASE("Shapes seen together hide each other, and each line says which it's o
     CHECK(k->project(std::vector<ShapeHandle>{front, ShapeHandle{}}, kFront, {}).issues.front().code ==
           "project.input");
 }
+
+TEST_CASE("Views drawn before are drawn the same, and a change is drawn afresh", "[kernel][project]") {
+    // The kernel keeps views it drew lately, by the very shapes and how they were
+    // drawn, since a drawing is laid out again after every change. What it gives
+    // back must always be what a kernel that has drawn nothing yet gives.
+    auto warm = makeOcctKernel();
+    auto fresh = [](const std::vector<ShapeHandle>& shapes, const ViewDirection& look,
+                    const ProjectOptions& o) { return makeOcctKernel()->project(shapes, look, o); };
+    auto same = [&](const std::vector<ShapeHandle>& shapes, const ViewDirection& look,
+                    const ProjectOptions& o) {
+        const auto mine = warm->project(shapes, look, o);
+        const auto theirs = fresh(shapes, look, o);
+        CHECK(text(mine.visible) == text(theirs.visible));
+        CHECK(text(mine.hidden) == text(theirs.hidden));
+        return mine;
+    };
+    const auto block = blockWithHole(*warm);
+    const auto base = same({block}, kFront, {});
+    CHECK_FALSE(base.hidden.empty());  // the hole, behind the front
+    same({block}, kFront, {});         // again: kept
+    // Placed somewhere else: moved lines, not the kept ones.
+    const Motion over{{30, 0, 0}, {0, 0, 0}, {0, 0, 1}, 0};
+    const auto moved = warm->transform(block, over).shape;
+    const auto there = same({moved}, kFront, {});
+    CHECK(text(there.visible) != text(base.visible));
+    // Moved the same way again, afresh (as a drawing's layout does): the same lines.
+    same({warm->transform(block, over).shape}, kFront, {});
+    // Drawn another way: without hidden lines, smooth edges, more closely, from the top.
+    ProjectOptions noHidden;
+    noHidden.hidden = false;
+    CHECK(same({block}, kFront, noHidden).hidden.empty());
+    ProjectOptions smooth;
+    smooth.smooth = true;
+    same({block}, kFront, smooth);
+    ProjectOptions close;
+    close.tolerance = 0.001;
+    same({block}, kFront, close);
+    same({block}, kTop, {});
+    // Two shapes, both ways round: which shape each line is on follows the order.
+    const auto other = warm->makeBox({0, -30, 0}, 10, 10, 10).shape;
+    same({block, other}, kFront, {});
+    same({other, block}, kFront, {});
+    // More views than it keeps, then the first again.
+    for (int i = 0; i < 30; ++i) same({block}, ViewDirection{{1, 1, -1.0 - i}, {0, 0, 1}}, {});
+    same({block}, kFront, {});
+}

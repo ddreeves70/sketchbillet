@@ -3,6 +3,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+
 #include <QScrollBar>
 #include <QTreeWidget>
 
@@ -64,6 +66,26 @@ TEST_CASE("app: the robot assembly open in the desktop app", "[load][app_robot]"
                     drawings->findChild<QWidget*>(QStringLiteral("sb.drawings.canvas")));
                 const auto* drawn = canvas && canvas->isVisible() ? canvas->drawn() : nullptr;
                 return drawn && drawn->partsList && drawn->partsList->rows.size() == 10;
+            });
+        // Move the front view on the sheet: until it's laid out again there. The
+        // bodies are as they were.
+        auto* canvas = static_cast<plugins::SheetCanvas*>(
+            drawings->findChild<QWidget*>(QStringLiteral("sb.drawings.canvas")));
+        REQUIRE(canvas);
+        timeIt(
+            results, watch, "move_view", n,
+            [&] {
+                REQUIRE(app.host->documents()
+                            .run(app.shell->activeDesign(), "drawing.move_view",
+                                 {{"view", std::string("Front")}, {"at", sketch::Point2{150, 150}}})
+                            .empty());
+            },
+            [&] {
+                const auto* drawn = canvas->drawn();
+                if (!drawn) return false;
+                const auto front = std::find_if(drawn->views.begin(), drawn->views.end(),
+                                                [](const model::DrawnView& v) { return v.name == "Front"; });
+                return front != drawn->views.end() && front->at.x == 150 && !front->visible.empty();
             });
         results.record("memory_mb", n, peakMemoryMb());
     }

@@ -758,6 +758,33 @@ private:
         ElementInfo info;
     };
     static constexpr std::size_t kFacesKept = 50'000;
+
+    // Views drawn lately (project()), by the very shapes drawn, which they hold
+    // on to, and how. Shapes are never changed in place (see IKernel), so a view
+    // of the same shapes stays right. 4 sheets of 6 views.
+    struct Projected {
+        std::vector<TopoDS_Shape> shapes;
+        ViewDirection look;
+        ProjectOptions options;
+        ProjectedView view;
+    };
+    static constexpr std::size_t kProjectedKept = 24;
+    mutable std::mutex projectMutex_;
+    mutable std::vector<Projected> projected_;
+    static bool equal(const Vec3& a, const Vec3& b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
+    // The same shape data, the same way out, placed exactly the same. A layout
+    // moves each component into place afresh (transform()), with the same
+    // numbers but a new placement of its own, which OCCT's IsEqual() tells apart.
+    static bool samePlaced(const TopoDS_Shape& a, const TopoDS_Shape& b) {
+        if (a.TShape() != b.TShape() || a.Orientation() != b.Orientation()) return false;
+        if (a.Location().IsEqual(b.Location())) return true;
+        const gp_Trsf ta = a.Location().Transformation(), tb = b.Location().Transformation();
+        if (ta.Form() != tb.Form() || ta.ScaleFactor() != tb.ScaleFactor()) return false;
+        for (int r = 1; r <= 3; ++r)
+            for (int c = 1; c <= 4; ++c)
+                if (ta.Value(r, c) != tb.Value(r, c)) return false;
+        return true;
+    }
     mutable std::mutex faceMutex_;
     mutable std::unordered_map<const void*, std::vector<FaceMeasured>> faces_;
     mutable std::size_t facesKept_ = 0;
@@ -2541,7 +2568,30 @@ public:
             }
             shapes.push_back(*s);
         }
-        return occt::project(shapes, look, options);
+        // A drawing is laid out again after every change, a size added or a view
+        // moved too, with the bodies just as they were: hidden lines take a while
+        // (seconds for 200 components), so views drawn lately are kept.
+        auto same = [&](const Projected& p) {
+            if (p.shapes.size() != shapes.size() || p.options.hidden != options.hidden ||
+                p.options.smooth != options.smooth || p.options.tolerance != options.tolerance ||
+                !equal(p.look.look, look.look) || !equal(p.look.up, look.up))
+                return false;
+            for (std::size_t i = 0; i < shapes.size(); ++i)
+                if (!samePlaced(p.shapes[i], shapes[i])) return false;
+            return true;
+        };
+        {
+            std::lock_guard lock(projectMutex_);
+            for (const auto& p : projected_)
+                if (same(p)) return p.view;
+        }
+        auto view = occt::project(shapes, look, options);  // outside the lock: it takes a while
+        std::lock_guard lock(projectMutex_);
+        if (std::none_of(projected_.begin(), projected_.end(), same)) {
+            if (projected_.size() >= kProjectedKept) projected_.erase(projected_.begin());  // the oldest
+            projected_.push_back({std::move(shapes), look, options, view});
+        }
+        return view;
     }
 
     Closest distance(const ElementOf& a, const ElementOf& b) const override {
