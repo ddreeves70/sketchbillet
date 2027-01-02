@@ -51,6 +51,18 @@ TEST_CASE("drawing: big designs on drawing sheets", "[load][drawing]") {
             REQUIRE(sheet.partsList);
             REQUIRE(sheet.partsList->rows.size() == 10);
             for (const auto& row : sheet.partsList->rows) CHECK(row.count == n / 10);
+            // Move a view, and lay the sheet out again: the bodies are as they were.
+            m.run("drawing.move_view", {{"view", std::string("Front")}, {"at", sketch::Point2{150, 150}}});
+            m.rebuild();  // as the app does: nothing to build again
+            results.time("relayout_robot", n, [&] {
+                sheet = model::drawSheet(*m.doc, *m.last, *m.kernel, m.doc->drawings().sheets.at(0));
+            });
+            const auto front = std::find_if(sheet.views.begin(), sheet.views.end(),
+                                            [](const model::DrawnView& v) { return v.name == "Front"; });
+            REQUIRE(front != sheet.views.end());
+            CHECK(!front->visible.empty());
+            CHECK(front->at.x == 150);
+            CHECK(front->at.y == 150);
             std::string pdf;
             results.time("pdf_robot", n, [&] { pdf = io::pdfBytes({sheet}, "Robot"); });
             CHECK(pdf.rfind("%PDF", 0) == 0);
