@@ -405,6 +405,19 @@ by 2.6 to 3.6, a little faster than the holes (OCCT splitting a face with
 many holes): their growth limits came down to 3.5 and 4.5, their ceilings
 from 31 to 36 s to 4.3 to 5.6 s.
 
+**As built (Dec 31, 2026), part 7c:** why changing the first hole in the
+app's Properties took longer than undoing it (2 times before part 7a, 1.5
+times after). Logging every change and timing each background rebuild in the
+app test showed one change and one rebuild for each, doing the same Booleans
+(stack samples). Over three full-size runs the edit's rebuild took 9.8 to
+11.5 s at 200 holes, undo's 9.0 to 10.0 s and redo's 8.7 to 11.1 s; at 100
+holes 2.5 to 2.6 s against 2.3 to 2.4 s. What's left is run-to-run noise,
+plus perhaps 5 to 10% for being the first rebuild to hold two whole 200-hole
+results at once (new memory), which isn't worth chasing. The gap shrank
+with part 7a, which took the weighing out of each Hole step; why it was
+bigger in the app than in the library wasn't found. The edit's ceiling came down
+from 38 to 35 s; no code changed.
+
 A change that changes `sb_model`, `sb_kernel` or naming (parts 5 to 8) gets the
 usual line-by-line review.
 
